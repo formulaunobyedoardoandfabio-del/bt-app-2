@@ -1,6 +1,6 @@
 {
  "weekend": {
-  "h": "e169ab615e9e",
+  "h": "07462edcd022",
   "races": [
    1,
    2,
@@ -45,7 +45,8 @@
    18,
    19,
    20,
-   21
+   21,
+   22
   ],
   "practice": [
    "qa-2004",
@@ -55,18 +56,18 @@
  },
  "ghosts": [
   {
+   "id": "qa-2004-2026-q",
+   "circuitId": "qa-2004",
+   "round": 22,
+   "place": "Lusail",
+   "h": "4e52e68da7d9"
+  },
+  {
    "id": "us-2023-2026-q",
    "circuitId": "us-2023",
    "round": 21,
    "place": "Las Vegas",
    "h": "80480d66cb01"
-  },
-  {
-   "id": "br-1940-2026-q",
-   "circuitId": "br-1940",
-   "round": 20,
-   "place": "San Paolo",
-   "h": "08104a40e6ce"
   }
  ],
  "source": "TracingInsights (github.com/TracingInsights/2026), dati FastF1 dal live timing di Formula 1"
