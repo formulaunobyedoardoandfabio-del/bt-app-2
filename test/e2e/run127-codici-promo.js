@@ -69,7 +69,9 @@ run({
     // 21/11 (Edoardo): "Codice promo" subito sotto "Offrici un caffè"
     const order = await p.evaluate(() => [...document.querySelectorAll('[data-profile-row]')].map(e => e.getAttribute('data-profile-row')));
     // 22/11 (Edoardo): "Collega PC" subito sopra "Codice promo", tutti e due sotto "Offrici un caffè"
-    assert(order.indexOf('Collega PC') === order.indexOf('Offrici un caffè') + 1 && order.indexOf('Codice promo') === order.indexOf('Collega PC') + 1, 'Offrici un caffè, Collega PC, Codice promo: ' + order.join(' | '));
+    // 29/11 (Edoardo: nuovo design del Profilo): "Collega PC" e poi "Codice promo" nel gruppo "Collega e sblocca"
+    const grp = await p.evaluate(() => { const g = document.querySelector('[data-profile-group="Collega e sblocca"]'); return g ? [...g.querySelectorAll('[data-profile-row]')].map(e => e.getAttribute('data-profile-row')) : []; });
+    assert(grp.join('|') === 'Collega PC|Codice promo' && order.indexOf('Codice promo') === order.indexOf('Collega PC') + 1, 'Collega e sblocca: Collega PC, Codice promo: ' + order.join(' | '));
     // Il codice dà le Funzioni Pro, non il Premium: niente "Sei B&T Premium" e il tasto in alto resta "Premium" da prendere.
     const card = await p.evaluate(() => document.body.innerText.includes('Sei B&T Premium'));
     await tapSel(p, '[aria-label="Indietro"]'); await w(p, 600);

@@ -10688,6 +10688,56 @@ function ScrollFadeCol({ size = 40, shrink = 0.03, children, style = null, ...re
   return <div ref={ref} className="scrollcol" data-scroll-fade="" style={{ height: "100%", ...(style || {}) }} {...rest}>{children}</div>;
 }
 
+// 29/11 (Edoardo: "usa questo design nel profilo: B&T: Nuovo Profilo"): fondo nero, schede #0F0F12, casco grande sul
+// piedistallo con la luce dall'alto, trofei con le tacche e le tre medaglie, voci in gruppi (Il tuo account, Collega e
+// sblocca, Aiuto e community, Informazioni). Animazione del casco da "Modifica casco: animazione": cade sul piedistallo,
+// rimbalza, la visiera si chiude, due anelli e un lampo; poi galleggia. Solo transform e opacity; ferma con "Rimuovi
+// animazioni".
+const PF = { bg: "#000000", card: "#0F0F12", line: "#232329", line2: "#2E2E35", key: "#16161A", text: "#F4F4F5", muted: "#A1A1AA", gold: "#F5B83D", green: "#34D399" };
+const PF_CSS = `
+@keyframes pfDrop{0%{transform:translateY(-170px) rotate(-5deg);opacity:0}12%{opacity:1}62%{transform:translateY(-6px) rotate(0deg);opacity:1}74%{transform:translateY(3px)}100%{transform:translateY(0);opacity:1}}
+.pf-drop{animation:pfDrop 1.1s cubic-bezier(.2,.9,.3,1) both}
+@keyframes pfVisor{0%,55%{transform:rotate(-26deg)}70%{transform:rotate(3deg)}82%,100%{transform:rotate(0deg)}}
+.pf-drop .helmet-visor{animation:pfVisor 1.5s cubic-bezier(.3,.7,.2,1) both}
+@keyframes pfRing{0%{transform:scale(.4);opacity:0}10%{opacity:.65}100%{transform:scale(2.4);opacity:0}}
+.pf-ring{opacity:0;animation:pfRing 1.6s ease-out .75s 2 both}
+.pf-ring2{animation-delay:1.25s}
+@keyframes pfBurst{0%{transform:scale(.3);opacity:0}15%{opacity:.8}100%{transform:scale(2.6);opacity:0}}
+.pf-burst{opacity:0;animation:pfBurst .9s ease-out .7s both}
+@keyframes pfFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.pf-float{animation:pfFloat 4s ease-in-out 1.2s infinite}
+@media (prefers-reduced-motion:reduce){.pf-drop,.pf-drop .helmet-visor,.pf-ring,.pf-burst,.pf-float{animation:none}}
+`;
+// Una voce del Profilo nel nuovo design: icona in un quadrato, nome, sotto la scritta grigia, freccia (o interruttore).
+function PfRow({ r, first }) {
+  const sep = first ? "none" : `1px solid ${PF.line}`;
+  const tile = (
+    <span aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: r.sub ? 34 : 40, height: r.sub ? 34 : 40, borderRadius: 12, flexShrink: 0, background: r.ig ? "linear-gradient(135deg,#F58529,#DD2A7B 55%,#8134AF)" : PF.key }}>
+      <Icon name={r.icon} size={r.sub ? 17 : 20} color={r.ig ? "#fff" : PF.text} />
+    </span>
+  );
+  const pad = r.sub ? "0 16px 0 26px" : "0 16px";
+  if (r.toggle) return (
+    <div data-profile-row={r.label} data-sf="" data-settings-sub={r.sub ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 14, minHeight: r.sub ? 56 : 64, padding: pad, borderTop: sep, background: r.sub ? "rgba(255,255,255,.02)" : undefined }}>
+      {tile}
+      <span style={{ flex: 1, minWidth: 0, textWrap: "balance", fontFamily: F_BODY, fontWeight: 700, fontSize: r.sub ? 14 : 15, color: PF.text }}>{r.label}</span>
+      <Toggle on={!!r.toggle.on} onChange={v => r.toggle.onChange && r.toggle.onChange(v)} label={r.label} />
+    </div>
+  );
+  return (
+    <div data-profile-row={r.label} data-sf="" style={{ borderTop: sep }}>
+      <button className="press" data-settings-group={r.group ? "" : undefined} data-settings-sub={r.sub ? "" : undefined} data-ig-big={r.ig ? "" : undefined} aria-expanded={r.group ? !!r.open : undefined} onClick={r.onClick || undefined} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: r.sub ? 56 : 64, padding: pad, textAlign: "left", background: r.sub ? "rgba(255,255,255,.02)" : undefined }}>
+        {tile}
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ display: "block", textWrap: "balance", fontFamily: F_BODY, fontWeight: 700, fontSize: r.sub ? 14 : 15, color: PF.text }}>{r.label}</span>
+          {r.value && <span style={{ display: "block", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: F_BODY, fontWeight: 500, fontSize: 12, color: PF.muted }}>{r.value}</span>}
+        </span>
+        {r.badge && <span style={{ flexShrink: 0, whiteSpace: "nowrap", padding: "3px 8px", borderRadius: 6, background: "rgba(245,184,61,.16)", fontFamily: F_BODY, fontWeight: 800, fontSize: 10, color: PF.gold, letterSpacing: .4 }}>{r.badge}</span>}
+        {r.chevron && <span style={{ display: "inline-flex", transform: r.group && r.open ? "rotate(90deg)" : undefined, transition: "transform .2s ease" }}><Icon name="chevron" size={20} color={PF.muted} sw={2.2} /></span>}
+      </button>
+    </div>
+  );
+}
 function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
@@ -10724,6 +10774,12 @@ function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, o
   const waiting = !!account && account.loaded === false;
   const noAbout = !waiting && !!aboutMe && aboutMe.fan == null && aboutMe.follow == null;   // account di oggi senza "Su di te"
   const [persOpen, setPersOpen] = useState(false);   // 8/11: la voce "Personalizza l'app" aperta
+  // 29/11: il casco cade sul piedistallo all'apertura del Profilo; "Modifica profilo" lo fa ricadere (dropKey).
+  const [dropKey, setDropKey] = useState(0);
+  const replayDrop = () => setDropKey(k => k + 1);
+  const dropColor = cleanHelmet(helmet).base || C.accent;
+  const nameLen = account && account.name ? account.name.length : 0;
+  const nameSize = nameLen <= 12 ? 30 : nameLen <= 18 ? 26 : 22;
   const [trophyPage, setTrophyPage] = useState(false);   // 7/11: pagina "I miei trofei"
   useBack(trophyPage, () => setTrophyPage(false));
   // 8/11 (Edoardo): nel tuo profilo niente "Su di te" e "I miei preferiti" (li vedono gli altri quando aprono il tuo
@@ -10767,6 +10823,15 @@ function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, o
     // Scelte sul consenso degli annunci (UE): Google chiede che si possano cambiare quando servono (Termini, punto 7).
     ...(onAdPrivacy ? [{ icon: "lock", label: "Preferenze privacy annunci", onClick: onAdPrivacy, chevron: true }] : []),
     { icon: "doc", label: "Termini e Condizioni", onClick: onTerms, chevron: true },
+  ];
+  // 29/11: le stesse voci nei gruppi del nuovo design; Instagram diventa una voce di "Aiuto e community".
+  const pick = (...ls) => ls.map(l => rows.find(r => r.label === l)).filter(Boolean);
+  const igRow = ig && onOpenIg ? [{ icon: "instagram", label: "Seguici su Instagram", value: `@${ig.handle}${ig.followers != null && ig.followers !== "" ? ` · ${fmtK(ig.followers)} follower` : ""}`, onClick: onOpenIg, ig: true, chevron: true }] : [];
+  const pfGroups = [
+    { title: "Il tuo account", rows: [...pick("Profilo pubblico", "Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },
+    { title: "Collega e sblocca", rows: pick("Collega PC", "Codice promo") },
+    { title: "Aiuto e community", rows: [...pick("Assistenza", "Invia feedback"), ...igRow, ...pick("Offrici un caffè")] },
+    { title: "Informazioni", rows: pick("Info su B&T", "Privacy Policy", "Preferenze privacy annunci", "Termini e Condizioni") },
   ];
   if (trophyPage && !guest) return <TrofeiPage items={trophyItems(trophyList, trophies, trophyProg)} onBack={() => setTrophyPage(false)} now={nowMs()} />;
   // 22/11 (Edoardo: "fai diventare questa la sezione profilo (anche quella visibile agli altri): B&T: Profilo pubblico").
@@ -10908,50 +10973,78 @@ function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, o
   }
   return (
     <>
-    <ScrollFadeCol>
-      <SubHeader title="PROFILO" onBack={onBack} />
+    <ScrollFadeCol data-profile-v2="" style={{ background: PF.bg, color: PF.text }}>
+      <style>{PF_CSS}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, height: 48, padding: "16px 20px 0" }}>
+        <button className="press" aria-label="Indietro" onClick={onBack} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 44, height: 44, borderRadius: "50%", background: PF.key, border: `1px solid ${PF.line}`, flexShrink: 0 }}><Icon name="back" size={22} color={PF.text} sw={2.2} /></button>
+        <h1 style={{ margin: 0, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 700, fontSize: 22, textTransform: "uppercase", color: PF.text }}>Profilo</h1>
+      </div>
+      <div style={{ padding: "0 20px 32px" }}>
       {guest ? (
-        <div style={{ margin: "6px 20px 22px", padding: "22px 18px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, textAlign: "center" }}>
-          <div style={{ width: 64, height: 64, borderRadius: "50%", background: "rgba(255,255,255,.07)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}><Icon name="person" size={26} color={C.muted} /></div>
-          <h2 style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 17, color: C.text, margin: "0 0 4px" }}>Stai navigando come ospite</h2>
-          <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 16px" }}>Crea un account per scrivere in chat, giocare a FantaF1 e ricevere le notizie sulla tua scuderia e sul tuo pilota del cuore.</p>
-          <button className="press" onClick={onLogin} style={{ display: "block", width: "100%", padding: "13px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13.5, color: "#fff" }}>ACCEDI O REGISTRATI</button>
+        <div style={{ marginTop: 18, padding: "22px 18px", borderRadius: 24, background: PF.card, border: `1px solid ${PF.line}`, textAlign: "center" }}>
+          <div style={{ width: 64, height: 64, borderRadius: "50%", background: PF.key, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}><Icon name="person" size={26} color={PF.muted} /></div>
+          <h2 style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 18, color: PF.text, margin: "0 0 4px" }}>Stai navigando come ospite</h2>
+          <p style={{ fontFamily: F_BODY, fontSize: 13, color: PF.muted, lineHeight: 1.5, margin: "0 0 16px" }}>Crea un account per scrivere in chat, giocare a FantaF1 e ricevere le notizie sulla tua scuderia e sul tuo pilota del cuore.</p>
+          <button className="press" onClick={onLogin} style={{ display: "block", width: "100%", height: 48, borderRadius: 16, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: "#fff" }}>ACCEDI O REGISTRATI</button>
         </div>
       ) : (
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "14px 24px 22px" }}>
-        <div style={{ position: "relative" }}>
-          <div data-profile-avatar="" style={{ width: 84, height: 84, borderRadius: "50%", background: C.accent, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <button className="press" aria-label="Modifica il casco" onClick={onHelmet} style={{ width: 78, height: 78, borderRadius: "50%", background: "#111114", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <HelmetArt spec={helmet} size={64} />
-            </button>
+        // 29/11 (Edoardo: "usa questo design: B&T: Nuovo Profilo", e l'animazione di "Modifica casco: animazione" sul casco
+        // della prima scheda quando si apre il Profilo o si tocca Modifica profilo): il casco cade dall'alto sul
+        // piedistallo, rimbalza, due anelli col suo colore e un lampo; poi galleggia. Il casco si cambia come prima.
+        <div data-profile-hero="" style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", marginTop: 10 }}>
+          <div aria-hidden="true" style={{ position: "absolute", left: "50%", top: 0, marginLeft: -120, width: 240, height: 256, clipPath: "polygon(34% 0,66% 0,100% 100%,0 100%)", background: "linear-gradient(rgba(255,255,255,.09),rgba(255,255,255,0))", pointerEvents: "none" }} />
+          <div key={dropKey} data-helmet-drop={dropKey} style={{ position: "relative", width: 200, height: 164, display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 2 }}>
+            <span aria-hidden="true" className="pf-ring" style={{ position: "absolute", left: "50%", top: "52%", width: 136, height: 136, margin: "-68px 0 0 -68px", borderRadius: "50%", border: `2px solid ${alpha(dropColor, .9)}` }} />
+            <span aria-hidden="true" className="pf-ring pf-ring2" style={{ position: "absolute", left: "50%", top: "52%", width: 136, height: 136, margin: "-68px 0 0 -68px", borderRadius: "50%", border: `2px solid ${alpha(dropColor, .9)}` }} />
+            <span aria-hidden="true" className="pf-burst" style={{ position: "absolute", left: "50%", top: "70%", width: 100, height: 100, margin: "-50px 0 0 -50px", borderRadius: "50%", background: "radial-gradient(circle,rgba(255,255,255,.75),rgba(255,255,255,0) 70%)" }} />
+            <div className="pf-drop">
+              <div className="pf-float">
+                <div data-profile-avatar="" style={{ display: "flex" }}>
+                  <button className="press" aria-label="Modifica il casco" onClick={onHelmet} style={{ display: "block", background: "none", padding: 0 }}>
+                    <HelmetArt spec={helmet} size={187} />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
-          {!waiting && <button className="press" aria-label={editing ? "Salva profilo" : "Modifica profilo"} onClick={() => (editing ? saveName() : (setName(account ? account.name : ""), setEditing(true)))} style={{ position: "absolute", bottom: -2, right: -2, width: 30, height: 30, borderRadius: "50%", background: editing ? C.accent : C.card, border: `2px solid ${C.bg}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Icon name={editing ? "check" : "edit"} size={13} color={editing ? "#fff" : C.text} sw={2.3} />
-          </button>}
+          <svg width="230" height="55" viewBox="0 0 270 64" aria-hidden="true" style={{ display: "block", marginTop: -26, flexShrink: 0, position: "relative", zIndex: 1 }}>
+            <path d="M20 22 V40 C20 54 70 62 135 62 C200 62 250 54 250 40 V22" fill="#101013" stroke="#26262C" strokeWidth="2" />
+            <ellipse cx="135" cy="22" rx="115" ry="19" fill="#17171B" stroke="#2C2C33" strokeWidth="2" />
+            <ellipse cx="135" cy="22" rx="88" ry="13" fill="none" stroke={dropColor} strokeWidth="2" opacity=".5" />
+            <ellipse cx="135" cy="20" rx="46" ry="6" fill="#000" opacity=".65" />
+          </svg>
+          {editing ? (
+            <div style={{ width: "100%", marginTop: 18 }}>
+              <label style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: PF.muted, marginBottom: 6 }} htmlFor="pfName">Nome</label>
+              <input id="pfName" value={name} onChange={e => setName(e.target.value)} style={{ width: "100%", boxSizing: "border-box", height: 48, padding: "0 14px", borderRadius: 14, background: PF.card, border: `1px solid ${PF.line}`, fontFamily: F_BODY, fontSize: 15, color: PF.text, marginBottom: 12 }} />
+              <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: PF.muted, marginBottom: 6 }}>Email</span>
+              <div style={{ display: "flex", alignItems: "center", height: 48, padding: "0 14px", borderRadius: 14, background: "rgba(255,255,255,.03)", border: `1px solid ${PF.line}`, fontFamily: F_BODY, fontSize: 15, color: PF.muted, marginBottom: 6 }}>{email}</div>
+              <p style={{ margin: "0 0 12px", fontFamily: F_BODY, fontSize: 12, color: PF.muted }}>L'email è quella con cui accedi e non si può cambiare.</p>
+              {nameErr && <p role="alert" style={{ margin: "0 0 10px", fontFamily: F_BODY, fontSize: 13, color: "#FF6B5C" }}>{nameErr}</p>}
+              <div style={{ display: "flex", gap: 10 }}>
+                <button className="press" onClick={() => { setEditing(false); setNameErr(""); }} style={{ flex: 1, height: 48, borderRadius: 16, border: `1px solid ${PF.line2}`, fontFamily: F_BODY, fontWeight: 800, fontSize: 14, color: PF.text }}>Annulla</button>
+                <button className="press" aria-label="Salva profilo" onClick={saveName} style={{ flex: 2, height: 48, borderRadius: 16, background: PF.text, fontFamily: F_BODY, fontWeight: 800, fontSize: 14, color: "#000" }}>Salva</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* 29/11 (Edoardo): sotto il nome niente riga di medaglie; resta solo la matita per cambiare il nome */}
+              <div style={{ position: "relative", maxWidth: "100%", margin: "18px 0 0", padding: waiting ? 0 : "0 46px" }}>
+                <h2 data-profile-name={waiting ? "waiting" : ""} style={{ margin: 0, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 700, fontSize: nameSize, lineHeight: 1.1, color: waiting ? PF.muted : PF.text, textAlign: "center", overflowWrap: "anywhere" }}>{waiting ? "Profilo in caricamento…" : account ? account.name : ""}</h2>
+                {!waiting && <button className="press" aria-label="Modifica profilo" onClick={() => { setName(account ? account.name : ""); setEditing(true); replayDrop(); }} style={{ position: "absolute", right: 0, top: "50%", marginTop: -20, display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, background: PF.key, border: `1px solid ${PF.line}` }}><Icon name="edit" size={17} color={PF.muted} sw={2.2} /></button>}
+              </div>
+              <div style={{ marginTop: 10, fontFamily: F_BODY, fontSize: 13, fontWeight: 500, color: PF.muted }}>{email}</div>
+              {!waiting && <button className="press" data-helmet-edit="" onClick={onHelmet} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", height: 48, marginTop: 18, borderRadius: 16, border: `1px solid ${PF.line2}`, fontFamily: F_BODY, fontWeight: 800, fontSize: 14, color: PF.text }}><Icon name="edit" size={18} color={PF.text} sw={2.2} />Modifica casco</button>}
+            </>
+          )}
         </div>
-        {editing ? (
-          <div style={{ width: "100%", marginTop: 18 }}>
-            <label style={{ display: "block", fontFamily: F_BODY, fontWeight: 600, fontSize: 11.5, color: C.muted, marginBottom: 5 }} htmlFor="pfName">Nome</label>
-            <input id="pfName" value={name} onChange={e => setName(e.target.value)} style={{ width: "100%", padding: "11px 13px", borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 13, color: C.text, marginBottom: 10 }} />
-            <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 600, fontSize: 11.5, color: C.muted, marginBottom: 5 }}>Email</span>
-            <div style={{ padding: "11px 13px", borderRadius: 12, background: "rgba(255,255,255,.03)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 13, color: C.muted, marginBottom: 6 }}>{email}</div>
-            <p style={{ margin: "0 0 12px", fontFamily: F_BODY, fontSize: 11, color: C.dim }}>L'email è quella con cui accedi e non si può cambiare.</p>
-            {nameErr && <p role="alert" style={{ margin: "0 0 10px", fontFamily: F_BODY, fontSize: 12, color: "#ff6b6b" }}>{nameErr}</p>}
-            <button className="press" onClick={saveName} style={{ display: "block", width: "100%", padding: "12px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: "#fff", textAlign: "center" }}>SALVA</button>
-          </div>
-        ) : (
-          <>
-            <h2 data-profile-name={waiting ? "waiting" : ""} style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 18, color: waiting ? C.muted : C.text, margin: "14px 0 3px" }}>{waiting ? "Profilo in caricamento…" : account ? account.name : ""}{!waiting && <Medal medal={medalOf(Object.keys(trophies).length)} size={18} style={{ marginLeft: 7, verticalAlign: "-2px" }} />}</h2>
-            <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>{email}</span>
-          </>
-        )}
-      </div>
       )}
-      {ig && onOpenIg && <IgBigButton ig={ig} onOpen={onOpenIg} />}
-      {!guest && noAbout && <button type="button" className="press" data-about-missing="" onClick={() => setPubPage(true)} style={{ display: "block", width: "calc(100% - 40px)", textAlign: "left", margin: "0 20px 10px", padding: "10px 14px", borderRadius: 12, background: "rgba(231,179,76,.1)", border: "1px solid rgba(231,179,76,.3)", fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.45 }}>Completa il tuo profilo: che tifoso sei e da quanti anni segui la F1</button>}
-      {!guest && waiting && <p data-profile-waiting="" role="status" style={{ margin: "0 20px 14px", padding: "10px 14px", borderRadius: 12, background: "rgba(255,255,255,.04)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.45 }}>{ACCOUNT_MSG["not-loaded"]}</p>}
-      {!guest && !waiting && <TrophyCase trophies={trophies} helmet={helmet} defs={trophyList} onOpen={() => setTrophyPage(true)} />}
+      {!guest && noAbout && <button type="button" className="press" data-about-missing="" onClick={() => setPubPage(true)} style={{ display: "block", width: "100%", textAlign: "left", marginTop: 16, padding: "12px 14px", borderRadius: 16, background: "rgba(245,184,61,.08)", border: "1px solid rgba(245,184,61,.35)", fontFamily: F_BODY, fontSize: 13, color: PF.text, lineHeight: 1.45 }}>Completa il tuo profilo: che tifoso sei e da quanti anni segui la F1</button>}
+      {!guest && waiting && <p data-profile-waiting="" role="status" style={{ margin: "16px 0 0", padding: "12px 14px", borderRadius: 16, background: PF.card, border: `1px solid ${PF.line}`, fontFamily: F_BODY, fontSize: 13, color: PF.muted, lineHeight: 1.45 }}>{ACCOUNT_MSG["not-loaded"]}</p>}
+      {/* 29/11 (Edoardo): trofei e Premium restano con la grafica di prima */}
+      {!guest && !waiting && <div style={{ margin: "22px -20px 0" }}><TrophyCase trophies={trophies} helmet={helmet} defs={trophyList} onOpen={() => setTrophyPage(true)} /></div>}
 
+      <div style={{ margin: "0 -20px" }}>
       <button className="press cta-shine" onClick={onPremium} style={{ position: "relative", overflow: "hidden", display: "block", textAlign: "left", width: "calc(100% - 40px)", margin: "0 20px 22px", padding: 16, borderRadius: 18, background: "rgba(231,179,76,.1)", border: "1px solid rgba(231,179,76,.3)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 6 }}>
           <Icon name="star" size={16} color={C.gold} />
@@ -10964,72 +11057,57 @@ function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, o
           : isPremium ? "Grazie per il supporto: tutti i contenuti esclusivi sono sbloccati."
           : trialUsed ? "Rimuovi la pubblicità e sblocca tutti i contenuti esclusivi B&T." : "Prova gratis per 2 settimane: niente pubblicità e tutti i contenuti esclusivi B&T."}</p>
       </button>
+      </div>
 
+      {pfGroups.filter(g => g.rows.length > 0).map((g, gi) => (
+        <React.Fragment key={g.title}>
+          <div style={{ margin: `${gi ? 26 : 4}px 0 10px 4px`, fontFamily: F_BODY, fontSize: 12, fontWeight: 800, letterSpacing: 1, color: PF.muted, textTransform: "uppercase" }}>{g.title}</div>
+          <div data-profile-group={g.title} style={{ borderRadius: 22, background: PF.card, border: `1px solid ${PF.line}`, overflow: "hidden" }}>
+            {g.rows.map((r, i) => <PfRow key={r.label} r={r} first={i === 0} />)}
+          </div>
+        </React.Fragment>
+      ))}
 
       {blocked.length > 0 && <>
-        <div style={{ padding: "0 24px 10px" }}><span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>UTENTI BLOCCATI</span></div>
-        <div style={{ margin: "0 20px 18px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
+        <div style={{ margin: "26px 0 10px 4px", fontFamily: F_BODY, fontSize: 12, fontWeight: 800, letterSpacing: 1, color: PF.muted, textTransform: "uppercase" }}>Utenti bloccati</div>
+        <div style={{ borderRadius: 22, background: PF.card, border: `1px solid ${PF.line}`, overflow: "hidden" }}>
           {blocked.map((b, i) => (
-            <div key={(b.aid || "") + ":" + b.name}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px" }}>
-                <div style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(255,255,255,.06)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="no" size={16} /></div>
-                <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 600, fontSize: 14, color: C.text }}>{b.name}</span>
-                <button className="press" onClick={() => onUnblock && onUnblock(b)} style={{ padding: "8px 14px", borderRadius: 10, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted }}>Sblocca</button>
-              </div>
-              {i < blocked.length - 1 && <div style={{ height: 1, background: C.divider, margin: "0 14px" }} />}
+            <div key={(b.aid || "") + ":" + b.name} style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 64, padding: "0 16px", borderTop: i ? `1px solid ${PF.line}` : "none" }}>
+              <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: PF.key, flexShrink: 0 }}><Icon name="no" size={18} color={PF.text} /></span>
+              <span style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: PF.text }}>{b.name}</span>
+              <button className="press" onClick={() => onUnblock && onUnblock(b)} style={{ height: 40, padding: "0 14px", borderRadius: 12, border: `1px solid ${PF.line2}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: PF.text }}>Sblocca</button>
             </div>
           ))}
         </div>
       </>}
 
-      <div style={{ padding: "0 24px 10px" }}><span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>IMPOSTAZIONI</span></div>
-      <div style={{ margin: "0 20px 18px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-        {rows.map((r, i) => (
-          <div key={r.label} data-profile-row={r.label} data-sf="">
-            {r.toggle ? (
-              <div data-settings-sub={r.sub ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: r.sub ? "11px 14px 11px min(30px, 5vw)" : 14, background: r.sub ? "rgba(255,255,255,.02)" : undefined }}>
-                <div style={{ width: r.sub ? 30 : 36, height: r.sub ? 30 : 36, borderRadius: 10, background: "rgba(255,255,255,.06)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={r.icon} size={r.sub ? 14 : 16} /></div>
-                <span style={{ flex: 1, minWidth: 0, textWrap: "balance", fontFamily: F_BODY, fontWeight: 600, fontSize: r.sub ? "min(13.5px, 3.8vw)" : 14, color: C.text }}>{r.label}</span>
-                <Toggle on={!!r.toggle.on} onChange={v => r.toggle.onChange && r.toggle.onChange(v)} label={r.label} />
-              </div>
-            ) : (
-            <button className="press" data-settings-group={r.group ? "" : undefined} data-settings-sub={r.sub ? "" : undefined} aria-expanded={r.group ? !!r.open : undefined} onClick={r.onClick || undefined} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: r.sub ? "11px 14px 11px min(30px, 5vw)" : 14, textAlign: "left", background: r.sub ? "rgba(255,255,255,.02)" : undefined }}>
-              <div style={{ width: r.sub ? 30 : 36, height: r.sub ? 30 : 36, borderRadius: 10, background: "rgba(255,255,255,.06)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={r.icon} size={r.sub ? 14 : 16} /></div>
-              {/* 21/11: il nome della riga resta intero; la scritta grigia a destra, se non c'è spazio, si accorcia coi puntini */}
-              <span style={{ flex: r.value ? "1 0 auto" : 1, minWidth: 0, textWrap: "balance", fontFamily: F_BODY, fontWeight: 600, fontSize: r.sub ? "min(13.5px, 3.8vw)" : 14, color: C.text }}>{r.label}</span>
-              {r.badge && <span style={{ flexShrink: 0, whiteSpace: "nowrap", padding: "2px 8px", borderRadius: 6, background: "rgba(231,179,76,.16)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 9, color: C.gold, letterSpacing: .4 }}>{r.badge}</span>}
-              {r.value && <span style={{ flex: "0 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", fontFamily: F_BODY, fontSize: 12, color: C.muted, whiteSpace: "nowrap" }}>{r.value}</span>}
-              {r.chevron && <span style={{ display: "inline-flex", transform: r.group && r.open ? "rotate(90deg)" : undefined, transition: "transform .2s ease" }}><Icon name="chevron" size={16} color={C.dim} /></span>}
-            </button>
-            )}
-            {i < rows.length - 1 && <div style={{ height: 1, background: C.divider, margin: "0 14px" }} />}
-          </div>
-        ))}
-      </div>
-
-      <div style={{ margin: "0 20px 14px" }}><ChangelogCard releases={CHANGELOG} onOpen={onChangelog} fontHead={F_HEAD} fontBody={F_BODY} colors={{ card: C.card, border: C.border, text: C.text, muted: C.muted, accent: C.accent }} /></div>
+      <div style={{ marginTop: 26 }}><ChangelogCard releases={CHANGELOG} onOpen={onChangelog} fontHead={F_HEAD} fontBody={F_BODY} colors={{ card: PF.card, border: PF.line, text: PF.text, muted: PF.muted, accent: C.accent }} /></div>
 
       {onHack && (
-        <button className="press" data-hack-open="" onClick={onHack} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 40px)", margin: "0 20px 10px", padding: 14, borderRadius: 18, background: "#030806", border: "1px solid rgba(61,255,122,.35)", textAlign: "left" }}>
-          <div aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(61,255,122,.08)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontFamily: 'ui-monospace, "Roboto Mono", monospace', fontWeight: 700, fontSize: 13, color: "#3DFF7A" }}>&gt;_</div>
+        <button className="press" data-hack-open="" onClick={onHack} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 64, marginTop: 26, padding: "0 16px", borderRadius: 20, background: "rgba(52,211,153,.06)", border: "1px solid rgba(52,211,153,.4)", textAlign: "left" }}>
+          <span aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: "rgba(52,211,153,.12)", flexShrink: 0, fontFamily: 'ui-monospace, "Roboto Mono", monospace', fontWeight: 700, fontSize: 14, color: PF.green }}>&gt;_</span>
           <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ display: "block", fontFamily: 'ui-monospace, "Roboto Mono", monospace', fontWeight: 700, fontSize: 14, color: "#3DFF7A", letterSpacing: 2 }}>ADMIN</span>
-            <span style={{ display: "block", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, marginTop: 1 }}>Terminale del box. Hai un codice?</span>
+            <span style={{ display: "block", fontFamily: 'ui-monospace, "Roboto Mono", monospace', fontWeight: 700, fontSize: 14, color: PF.green, letterSpacing: 2 }}>ADMIN</span>
+            <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 12, fontWeight: 500, color: "#D4D4D8" }}>Terminale del box. Hai un codice?</span>
           </span>
-          <Icon name="chevron" size={16} color="rgba(61,255,122,.6)" />
+          <Icon name="chevron" size={20} color={PF.green} sw={2.2} />
         </button>
       )}
-      <button className="press" onClick={guest ? onLogin : onLogout} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 40px)", margin: "0 20px", padding: 14, borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, textAlign: "left" }}>
-        <div style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(255,255,255,.06)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="logout" size={16} /></div>
-        <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 600, fontSize: 14, color: C.text }}>{guest ? "Accedi" : "Esci"}</span>
-      </button>
+      <div style={{ marginTop: 14, borderRadius: 22, background: PF.card, border: `1px solid ${PF.line}`, overflow: "hidden" }}>
+        <button className="press" onClick={guest ? onLogin : onLogout} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 64, padding: "0 16px", textAlign: "left" }}>
+          <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: PF.key, flexShrink: 0 }}><Icon name="logout" size={20} color={PF.text} /></span>
+          <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: PF.text }}>{guest ? "Accedi" : "Esci"}</span>
+          <Icon name="chevron" size={20} color={PF.muted} sw={2.2} />
+        </button>
+      </div>
       {!guest && (
-        <button className="press" onClick={() => setConfirmDel(true)} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 40px)", margin: "10px 20px 0", padding: 14, borderRadius: 18, border: `1px solid ${C.border}`, textAlign: "left" }}>
-          <div style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(255,255,255,.04)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="trash" size={16} color={C.muted} /></div>
-          <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 600, fontSize: 14, color: C.muted }}>Elimina account</span>
+        <button className="press" onClick={() => setConfirmDel(true)} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 20, border: "1px solid rgba(255,24,1,.4)", textAlign: "left" }}>
+          <Icon name="trash" size={20} color="#FF6B5C" />
+          <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: "#FF6B5C" }}>Elimina account</span>
         </button>
       )}
-      <p style={{ textAlign: "center", fontFamily: F_BODY, fontSize: 10, color: C.dim, lineHeight: 1.55, padding: "18px 28px 22px", margin: 0 }}>{F1_DISCLAIMER}{madeTag()}</p>
+      <p style={{ textAlign: "center", fontFamily: F_BODY, fontSize: 12, fontWeight: 500, color: PF.muted, lineHeight: "18px", margin: "22px 0 0" }}>{F1_DISCLAIMER}{madeTag()}</p>
+      </div>
     </ScrollFadeCol>
       {confirmDel && (
         <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.85)", zIndex: 650, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>

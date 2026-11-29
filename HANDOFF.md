@@ -1625,3 +1625,19 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   replay-f1.yml non è su main (GitHub fa partire da soli solo i workflow di main). Senza, la notifica della gara apre
   l'elenco delle gare, non il replay. Serve il sì di Edoardo per copiare replay-f1.yml (e archivio-f1.yml) su main.
 - Prove: unit auto-news (6), run99 (6, una nuova col Ghost Lap di Sepang), run96 (2).
+
+## 29/11 notte: Profilo col design "B&T: Nuovo Profilo"
+- ProfiloScreen: fondo nero, intestazione col tasto tondo, casco grande sul piedistallo con la luce dall'alto (proporzioni
+  della schermata "1 Piedistallo" all'85%), nome più piccolo e non tutto maiuscolo con la matita accanto (Modifica
+  profilo, cambia il nome come prima), email, "Modifica casco" (apre l'editor del casco di prima, onHelmet).
+- Animazione del casco da "Modifica casco: animazione": cade sul piedistallo, rimbalza, la visiera si chiude, due anelli
+  col colore del casco e un lampo, poi galleggia (PF_CSS: pfDrop, pfVisor, pfRing, pfBurst, pfFloat). Parte quando si
+  apre il Profilo e quando si tocca la matita (dropKey). Con "Rimuovi animazioni" tutto fermo.
+- Edoardo: NIENTE riga di medaglie sotto il nome; trofei (TrophyCase) e bottone Premium (cta-shine) con la grafica di
+  prima, uguali.
+- Voci in gruppi (PfRow, stessi data-profile-row / data-settings-group / data-settings-sub / toggle): Il tuo account
+  (Profilo pubblico, Notifiche, Personalizza l'app e le sue voci), Collega e sblocca (Collega PC, Codice promo), Aiuto e
+  community (Assistenza, Invia feedback, Seguici su Instagram con data-ig-big, Offrici un caffè), Informazioni. Poi
+  Utenti bloccati, Novità, ADMIN verde, Esci, Elimina account rosso, avviso F1.
+- Prove: run127 aggiornata (Collega PC e Codice promo nel gruppo "Collega e sblocca"); verdi run59, run68, run127,
+  run14, run9, run13, run8, run20, run73, run93, run119, run136, run88. run15-19 e run21-23 girate dopo il commit.
