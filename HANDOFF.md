@@ -1508,33 +1508,14 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
 - Prove: unit auto-news (6), run99 (5), run85 promemoria (2, aggiornate al tocco), run100, run102, run103, run136,
   run137, run10-run19 verdi. La prova completa non è stata rifatta.
 
-## 22/11 notte (2): DA FARE (chiesti da Edoardo, non iniziati: uso settimanale al 95%)
-1. Funzione box (quadrante con le auto che girano in senso orario) anche durante la gara live.
-2. Replay e funzioni delle gare passate anche per quelle appena corse (es. Las Vegas), in automatico per tutte.
-   Visto: public/data/replay/index.json fermo al 15/11; replay-f1.yml gira lunedì e martedì alle 6:17 UTC, quindi
-   Las Vegas dovrebbe arrivare da sola lunedì 23/11 (da controllare). L'archivio 2026 (src/data/real-weekend.js) ha i
-   round 1-16: capire perché dati-f1.yml non aggiunge 17-21 e farlo andare da solo dopo ogni gara.
-3. Ordine personalizzabile degli elementi di ogni pagina (Home, Race, Fanta, Profilo...): da progettare (elenco
-   sezioni per pagina, "Modifica ordine" con trascinamento, salvato in account/telefono).
-
-## 22/11 notte (2): replay anche la domenica sera; da fare (95% dell'uso settimanale)
+## 22/11 notte (2): replay anche la domenica sera
 - Replay delle gare: è già automatico per tutte le gare dell'anno finite (tools/openf1_replay.py prende da OpenF1 ogni
   gara con date_end passata). Las Vegas mancava solo perché il workflow girava lunedì e martedì alle 6:17 UTC: aggiunta
   la corsa della domenica alle 21:17 UTC (.github/workflows/replay-f1.yml) e lanciato a mano il 22/11.
-- Da fare (Edoardo, 22/11 notte, non iniziati per l'uso settimanale al 95%):
-  1. Box durante la gara live con le auto che girano come nel replay: la vista "Box" in diretta c'è già (LivePitDial, canDial =
-     gara + tracciato con lunghezza); da capire sul telefono cosa manca (tracciato assente in diretta? auto che saltano tra un
-     aggiornamento e l'altro invece di girare lisce come in MapReplay).
-  2. "Tutte le funzioni delle altre gare" anche per le gare appena corse: src/data/real-weekend.js (ghost lap, telemetria)
-     è fermo al round 16 (ultimo aggiornamento 04/10): controllare il workflow dati-f1.yml (TracingInsights) e farlo
-     arrivare da solo alle gare nuove.
-  3. Ordine di tutti gli elementi di ogni pagina scelto dall'utente: grande (ogni pagina); idea: elenco di sezioni per
-     pagina con id fissi, ordine salvato in look/account, modalità "Modifica ordine" con trascina o frecce su/giù.
 - 22/11 notte, TROVATO: GitHub fa partire da soli (cron e "Run workflow") solo i workflow che sono sul ramo principale
-  (main). Su main ci sono apk-prova, dati-f1 e social; replay-f1.yml e archivio-f1.yml no: per questo il replay di Las
-  Vegas non è arrivato da solo. Da fare (serve il sì di Edoardo, tocca main): copiare i due file su main, poi
-  `gh workflow run replay-f1.yml --ref tappa-3`. Da controllare anche che il dati-f1.yml di main sia uguale a quello di
-  tappa-3 (real-weekend.js fermo al round 16).
+  (main). Su main ci sono apk-prova, dati-f1 e social; replay-f1.yml e archivio-f1.yml no.
+- 29/11: la lista "da fare più avanti" del 22/11 (box in diretta, funzioni per le gare appena corse, ordine degli
+  elementi delle pagine, workflow su main) cancellata su richiesta di Edoardo.
 
 ## 22/11 notte (3): suoni delle notifiche
 - Suoni di Edoardo in resources/sounds (copiati in res/raw da scripts/prepare_android.py): bt_news.ogg (fruscio F1, 3 s)
