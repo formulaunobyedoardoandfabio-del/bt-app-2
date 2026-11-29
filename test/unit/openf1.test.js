@@ -130,6 +130,32 @@ t('diretta senza il giro in corso: le auto restano sparse sulla pista e si muovo
   assert.strictEqual(r.totalLaps, 51, 'giri totali previsti');
 });
 
+// 29/11 (Edoardo, diretta: "ogni giro i primi che attraversano il traguardo si bloccano lì finché altri 4 pallini non
+// sono bloccati lì tutti assieme e poi si teletrasportano"): il giro stimato si fermava al 98% aspettando il giro vero,
+// che OpenF1 scrive in ritardo. Ora l'auto passa la linea e continua col suo passo finché non arriva il dato.
+t('diretta: sul traguardo le auto non si fermano ad aspettare il giro vero', () => {
+  const ms = x => Date.parse(x);
+  const cut = ms(FX.session.date_start) + 50 * 60000;
+  const laps = FX.laps.filter(l => l.date_start && l.lap_duration && ms(l.date_start) + l.lap_duration * 1000 <= cut);
+  const upTo = list => (list || []).filter(x => !x.date || ms(x.date) <= cut);
+  const raw = { ...FX, laps, session_result: [], position: upTo(FX.position), intervals: upTo(FX.intervals), race_control: upTo(FX.race_control), pit: upTo(FX.pit), team_radio: upTo(FX.team_radio), weather: upTo(FX.weather), session: { ...FX.session, date_end: '2099-01-01T00:00:00+00:00' } };
+  const r = buildReplay(raw, track, { ...ctx, live: true, laps: 51 });
+  r.jumpTo(r.duration);
+  // in gara: un giro chiuso negli ultimi 200 s (ALO e STR a quell'ora sono già fermi, ritirati)
+  const racing = new Set(laps.filter(l => cut - (ms(l.date_start) + l.lap_duration * 1000) < 200000).map(l => l.driver_number));
+  const still = {}, worst = {};
+  let prev = null;
+  for (let k = 0; k < 30; k++) {   // 90 s senza dati nuovi, meno di un giro di Baku
+    const now = {};
+    r.state().cars.filter(c => !c.dnf && !c.pit && racing.has(c.number)).forEach(c => { now[c.code] = Math.round(c.x) + ',' + Math.round(c.y); });
+    if (prev) Object.keys(now).forEach(code => { still[code] = now[code] === prev[code] ? (still[code] || 0) + 1 : 0; worst[code] = Math.max(worst[code] || 0, still[code]); });
+    prev = now;
+    r.advance(3);
+  }
+  const stuck = Object.keys(worst).filter(code => worst[code] >= 2);
+  assert.ok(Object.keys(worst).length >= 12 && !stuck.length, 'ferme sulla pista per 6 s o più: ' + stuck.map(c => c + ' ' + worst[c] * 3 + ' s').join(', '));
+});
+
 t('Baku: alla fine vince Russell, 51 giri', () => {
   const r = buildReplay(FX, track, ctx);
   r.jumpTo(r.duration);

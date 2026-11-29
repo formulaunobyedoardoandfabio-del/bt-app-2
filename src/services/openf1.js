@@ -389,14 +389,19 @@ function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = 
     const pits = pitBy.get(num) || [];
     const inPit = pits.some(p => p.t <= at && at < p.t + p.dur);
     const typical = M.typical || refLap || 100;
-    const frac = inLap ? clamp((at - cur.start) / (cur.dur || typical), 0, 0.9999) : 0;
+    // 29/11 (Edoardo: "sul traguardo i pallini si bloccano finché altri 4 non sono lì, poi si teletrasportano"): OpenF1
+    // scrive il giro in ritardo, e il giro stimato si fermava sulla linea ad aspettarlo. Ora si stima col passo
+    // dell'ultimo giro del pilota (entro limiti ragionevoli) e oltre la linea si continua nel giro dopo.
+    const prevG = nDone ? M[nDone - 1] : null;
+    const pace = prevG && prevG.dur ? clamp(prevG.dur, typical * 0.92, typical * 1.5) : typical;
+    const frac = inLap ? (cur.dur ? clamp((at - cur.start) / cur.dur, 0, 0.9999) : clamp((at - cur.start) / pace, 0, 1.98)) : 0;
     // 1/11 notte (Edoardo: "i punti dei piloti non si vedono"): in diretta OpenF1 scrive il giro solo quando è chiuso,
     // quindi dopo l'ultimo giro chiuso ogni auto finiva sulla linea del traguardo, tutte una sopra l'altra. Ora si stima
     // il giro in corso dalla fine dell'ultimo (giro tipico), finché non arriva quello vero; mai ai box, ritirata o a
     // gara finita.
     const lastG = !inLap && nDone ? M[nDone - 1] : null, lastEnd = lastG ? (lastG.done != null ? lastG.done : lastG.start + (lastG.dur || typical)) : null;
     const ghost = isRace && lastEnd != null && !dnf && !inPit && at >= lastEnd && at - lastEnd < 2 * typical && !raceFinished(at);
-    const gfrac = ghost ? clamp((at - lastEnd) / typical, 0, 0.98) : 0;
+    const gfrac = ghost ? clamp((at - lastEnd) / pace, 0, 1.98) : 0;
     let best = null;
     for (let i = 0; i < nDone; i++) { const r = R[i]; if (r.time != null && (!isRace || r.lapNo > 1) && (!best || r.time < best.time)) best = { lapNo: r.lapNo, time: r.time }; }
     if (!best) best = resultBest(num);
@@ -421,14 +426,14 @@ function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = 
     const garage = !isRace && !inLap;
     return {
       id: d.id, code: d.code, number: d.number, color: d.color, pos: 0, grid: P.length ? P[0].position : null, x: 0, y: 0,
-      speed: inLap && !inPit && !dnf ? L / (cur.dur || typical) : ghost ? L / typical : 0, dist: dnf ? nDone * L : inLap ? (nStarted - 1 + frac) * L : ghost ? (nDone + gfrac) * L : nDone * L,
+      speed: inLap && !inPit && !dnf ? L / (cur.dur || pace) : ghost ? L / pace : 0, dist: dnf ? nDone * L : inLap ? (nStarted - 1 + frac) * L : ghost ? (nDone + gfrac) * L : nDone * L,
       gap: null, interval: null, lapsDown: 0, lap: isRace ? Math.max(1, nStarted) : nDone + 1,
       last: nDone ? R[nDone - 1] : null, best, sectors, minis,
       pit: !dnf && (inPit || garage), out: false, outIn: null, tyre: tyreRec ? tyreRec.tyre : null,
       tyreAge: tyreRec && tyreRec.age != null ? tyreRec.age + (inLap || !nDone ? 0 : 1) : null, finished,   // fuori dal giro: compreso l'ultimo fatto
       tyreLife: null, wear: null, stops: pits.filter(p => p.t <= at).length, dnf,
       _pos: fromResult ? resultPos(num) : pi >= 0 ? P[pi].position : null, _first: P.length ? P[0].position : null, _iv: ii >= 0 ? IV[ii] : null,
-      _s: inLap && !inPit && !dnf ? frac * L : ghost ? gfrac * L : 0, _pre: isRace && nStarted === 0, _done: nDone, _dnfT: D ? D.t : 0,
+      _s: inLap && !inPit && !dnf ? (frac % 1) * L : ghost ? (gfrac % 1) * L : 0, _pre: isRace && nStarted === 0, _done: nDone, _dnfT: D ? D.t : 0,
     };
   }
 

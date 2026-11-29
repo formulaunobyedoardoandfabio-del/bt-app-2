@@ -1641,3 +1641,13 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   Utenti bloccati, Novità, ADMIN verde, Esci, Elimina account rosso, avviso F1.
 - Prove: run127 aggiornata (Collega PC e Codice promo nel gruppo "Collega e sblocca"); verdi run59, run68, run127,
   run14, run9, run13, run8, run20, run73, run93, run119, run136, run88. run15-19 e run21-23 girate dopo il commit.
+
+## 29/11 notte: diretta, i pallini non si fermano più sul traguardo
+- Edoardo: "ogni giro i primi che attraversano il traguardo si bloccano lì finché altri 4 pallini non sono lì, poi si
+  teletrasportano". Causa: in src/services/openf1.js (carAt) il giro stimato (ghost) si fermava al 98% aspettando il
+  giro vero, che OpenF1 scrive in ritardo; i giri arrivano a gruppi, quindi più auto scattavano insieme.
+- Ora: passo dell'ultimo giro del pilota (tra 0,92 e 1,5 volte il suo giro tipico), il pallino passa la linea e continua
+  nel giro dopo (fino a quasi 2 giri senza dati, poi si ferma come prima); stessa cosa per un giro con inizio ma senza
+  durata. Con il dato vero la posizione si corregge di poco.
+- Prova nuova: unit openf1 "diretta: sul traguardo le auto non si fermano ad aspettare il giro vero" (Baku tagliata a 50
+  minuti, 90 s senza dati: prima auto ferme fino a 48 s, ora nessuna). Unit openf1 (26), live-api, pit-wall verdi.
