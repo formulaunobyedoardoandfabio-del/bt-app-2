@@ -14865,7 +14865,8 @@ function App() {
           setOf1Live(null); setOf1({ status: "empty", raceId: realLiveId });
           return;
         }
-        const sim = buildReplay(raw, track, { drivers: LIVE_DRIVERS, of1: OF1, live: liveNow, laps: race && CIRCUIT_INFO[race.circuitId] ? CIRCUIT_INFO[race.circuitId].laps : null });
+        // now (29/11): nelle prove e in qualifica in diretta il tempo segue l'ora vera anche quando non arrivano giri
+        const sim = buildReplay(raw, track, { drivers: LIVE_DRIVERS, of1: OF1, live: liveNow, now: nowMs, laps: race && CIRCUIT_INFO[race.circuitId] ? CIRCUIT_INFO[race.circuitId].laps : null });
         // ongoing (31/10): dati della diretta (api/live) con la sessione non ancora finita: non è "finita" anche se si
         // vede l'ultimo momento arrivato. Solo allora si ricarica ogni 15 s (una sessione passata presa da api/live no).
         const endAt = endOf(target);

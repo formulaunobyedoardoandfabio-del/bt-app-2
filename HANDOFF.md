@@ -1651,3 +1651,15 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   durata. Con il dato vero la posizione si corregge di poco.
 - Prova nuova: unit openf1 "diretta: sul traguardo le auto non si fermano ad aspettare il giro vero" (Baku tagliata a 50
   minuti, 90 s senza dati: prima auto ferme fino a 48 s, ora nessuna). Unit openf1 (26), live-api, pit-wall verdi.
+
+## 29/11 notte: prove e qualifiche in diretta, niente blocco e niente scacchi in anticipo
+- Edoardo: "nelle prove libere o in qualifica si blocca e c'è la bandiera a scacchi anche se la sessione non è finita".
+- Blocco: in diretta il tempo arrivava al massimo 90 s oltre gli ultimi dati (LIVE_AHEAD_S); nelle prove e in
+  qualifica (auto ai box, rossa) per minuti non arriva un giro e orologio e mappa restavano fermi. Ora buildReplay
+  riceve now (App: now: nowMs) e fuori dalla gara il tempo segue l'ora vera, mai oltre (maxT in src/services/openf1.js).
+  In gara resta come prima (90 s).
+- Scacchi: in diretta i messaggi possono arrivare senza qualifying_phase e le scacchi di Q1 chiudevano la qualifica.
+  Ora in diretta (prove comprese, se la fase non c'è) chiude solo una bandiera a scacchi negli ultimi 12 minuti
+  dell'orario previsto o dopo, oppure in qualifica la terza. Sessione finita e rivista: come prima.
+- Prove nuove (unit openf1, 28 verdi): "qualifiche in diretta senza la fase nei messaggi..." e "diretta: senza giri
+  nuovi il tempo della sessione segue l'orologio...". Verdi anche live-api, pit-wall, gp-trophies, archive, track-replay.

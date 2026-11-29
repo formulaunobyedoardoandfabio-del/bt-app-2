@@ -179,7 +179,7 @@ function resample(seg) {
   return Array.from({ length: PER }, (_, i) => SEGMENT[a[Math.min(a.length - 1, Math.floor(i * a.length / PER))]] || "none");
 }
 
-function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = false, laps = null } = {}) {
+function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = false, laps = null, now = null } = {}) {
   raw = raw || {};
   const session = raw.session || {};
   const type = sessionType(session);
@@ -246,7 +246,14 @@ function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = 
   // le scacchi di Q1 e Q2 non chiudono niente: vale quella di Q3 (qualifying_phase di OpenF1; senza, come prima).
   const isQualiType = type === "QUALI" || type === "SQ";
   const hasPhase = rc.some(({ m }) => isNum(m.qualifying_phase));
-  const chequers = rc.filter(({ m }) => String(m.flag || "").toUpperCase() === "CHEQUERED" && (!isQualiType || !hasPhase || m.qualifying_phase === 3)).map(x => x.t);
+  let chequers = rc.filter(({ m }) => String(m.flag || "").toUpperCase() === "CHEQUERED" && (!isQualiType || !hasPhase || m.qualifying_phase === 3)).map(x => x.t);
+  // 29/11 (Edoardo: "nelle prove o in qualifica si blocca e c'è la bandiera a scacchi anche se non è finita"): in diretta
+  // i messaggi possono arrivare senza qualifying_phase. Allora (prove comprese) chiude solo una bandiera a scacchi negli
+  // ultimi 12 minuti dell'orario previsto o dopo, oppure in qualifica la terza (Q3). Sessione finita: come prima.
+  if (live && !isRace && !(isQualiType && hasPhase)) {
+    const sched = endMs != null ? (endMs - startMs) / 1000 : null;
+    chequers = chequers.filter((t, i) => (sched != null && t >= sched - 12 * 60) || (isQualiType && i >= 2));
+  }
   const chequeredT = chequers.length ? (isRace ? chequers[0] : chequers[chequers.length - 1]) : null;
 
   // Soste, stint, posizioni, distacchi e risultato di ogni pilota.
@@ -365,6 +372,14 @@ function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = 
   const nums = [...info.keys()].filter(n => (metaBy.get(n) || []).length || (posBy.get(n) || []).length);
 
   let x = duration;   // la sessione rivista parte dalla fine
+  // Fin dove può andare il tempo: in diretta 90 s oltre gli ultimi dati. 29/11: nelle prove e in qualifica per minuti
+  // non arriva un giro (auto ai box, rossa) e l'orologio restava fermo: lì il tempo segue l'ora vera (now), mai oltre.
+  const maxT = () => {
+    const m = duration + (live ? LIVE_AHEAD_S : 0);
+    if (!live || isRace || typeof now !== "function") return m;
+    const n = (now() - startMs) / 1000;
+    return isFinite(n) ? Math.max(m, n) : m;
+  };
   const done = (num, at) => { const M = metaBy.get(num) || []; let k = 0; while (k < M.length && M[k].done != null && M[k].done <= at) k++; return k; };
   const startedN = (num, at) => { const M = metaBy.get(num) || []; let k = 0; while (k < M.length && M[k].start <= at) k++; return k; };
   function bestLapAt(at) {
@@ -514,8 +529,8 @@ function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = 
     // bandiera di un momento, per misurare il tempo perso ai pit della gara in corso.
     tOf, flagAt: at => flagAt(at).flag,
     get t() { return x; },
-    advance(sec) { x = clamp(x + (isNum(sec) ? sec : 0), 0, duration + (live ? LIVE_AHEAD_S : 0)); },
-    jumpTo(v) { x = clamp(isNum(v) ? v : 0, 0, duration + (live ? LIVE_AHEAD_S : 0)); },
+    advance(sec) { x = clamp(x + (isNum(sec) ? sec : 0), 0, maxT()); },
+    jumpTo(v) { x = clamp(isNum(v) ? v : 0, 0, maxT()); },
     // All'inizio dell'ultimo giro del vincitore (in prove e qualifiche: all'ultimo minuto).
     jumpToLastLap() {
       if (isRace && totalLaps) {

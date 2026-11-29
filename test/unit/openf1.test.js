@@ -383,6 +383,43 @@ t('qualifiche: la bandiera a scacchi di Q1 o Q2 non chiude la sessione, solo que
   q3.jumpTo(35 * 60);
   assert.strictEqual(q3.state().finished, false);
 });
+// 29/11 (Edoardo: "nelle prove libere o in qualifica si blocca e c'è la bandiera a scacchi anche se la sessione non è
+// finita"): in diretta i messaggi possono non avere qualifying_phase: le scacchi di Q1 e Q2 chiudevano la qualifica.
+t('qualifiche in diretta senza la fase nei messaggi: Q1 e Q2 non chiudono, Q3 (vicino alla fine prevista) sì', () => {
+  const at = min => new Date(Date.parse(QRF.session.date_start) + min * 60000).toISOString();
+  const msg = (min, flag) => ({ date: at(min), category: 'Flag', flag, scope: 'Track', qualifying_phase: null, message: flag + ' FLAG', lap_number: null, sector: null, driver_number: null });
+  const base = QRF.race_control.map(m => ({ ...m, qualifying_phase: null }));
+  // (i giri della fixture finiscono al minuto 2 e la sessione arriva fino a 47 minuti: tempi compressi)
+  const rc = [...base, msg(14, 'CHEQUERED'), msg(18, 'GREEN'), msg(24, 'CHEQUERED'), msg(28, 'GREEN')];
+  const q2 = buildReplay({ ...QRF, race_control: rc }, trackBR, { ...ctx, live: true });
+  q2.jumpTo(q2.duration);
+  assert.deepStrictEqual([q2.state().finished, q2.state().bg, q2.ended], [false, 'green', false], 'dopo Q2');
+  const q3 = buildReplay({ ...QRF, race_control: [...rc, msg(36, 'CHEQUERED')] }, trackBR, { ...ctx, live: true });
+  q3.jumpTo(q3.duration);
+  assert.deepStrictEqual([q3.state().finished, q3.state().bg, q3.ended], [true, 'chequered', true], 'dopo Q3');
+  // prove libere in diretta: una bandiera a scacchi lontana dalla fine prevista non chiude
+  const fp = buildReplay({ ...QRF, session: { ...QRF.session, session_name: 'Practice 2', session_type: 'Practice' }, race_control: [...base, msg(20, 'CHEQUERED')] }, trackBR, { ...ctx, live: true });
+  fp.jumpTo(fp.duration);
+  assert.deepStrictEqual([fp.state().finished, fp.state().bg, fp.ended], [false, 'green', false], 'prove libere');
+  // sessione finita e rivista (non in diretta): come prima, conta l'ultima
+  const old = buildReplay({ ...QRF, race_control: [...base, msg(20, 'CHEQUERED')] }, trackBR, ctx);
+  assert.strictEqual(old.ended, true);
+});
+// 29/11: in diretta il tempo si fermava 90 s dopo l'ultimo dato; nelle prove e in qualifica (auto ai box, rossa) per
+// minuti non arriva un giro e l'orologio della sessione restava fermo. Con l'ora vera (now) il tempo scorre.
+t('diretta: senza giri nuovi il tempo della sessione segue l\'orologio, non si ferma dopo 90 s', () => {
+  const start = Date.parse(QRF.session.date_start);
+  const r0 = buildReplay(QRF, trackBR, { ...ctx, live: true });
+  const now = start + (r0.duration + 600) * 1000;
+  const r = buildReplay(QRF, trackBR, { ...ctx, live: true, now: () => now });
+  r.jumpTo(r.duration);
+  r.advance(300);
+  const st = r.state();
+  assert.ok(st.t >= r.duration + 299, 'tempo fermo: ' + st.t + ' su ' + r.duration);
+  assert.strictEqual(st.clockText, LiveSim.fmtClock(3600 - st.t), 'orologio della sessione');
+  r.advance(1000);
+  assert.ok(r.state().t <= r.duration + 600 + 0.001, 'mai oltre l\'ora vera: ' + r.state().t);
+});
 t('bandiera rossa: la toglie solo il verde (o la ripresa), non TRACK CLEAR; la Safety Car invece sì', () => {
   const at = s => new Date(Date.parse(QRF.session.date_start) + s * 1000).toISOString();
   const m = (s, category, flag, message, scope = 'Track') => ({ date: at(s), category, flag, scope, message, qualifying_phase: 1, lap_number: null, sector: null, driver_number: null });
