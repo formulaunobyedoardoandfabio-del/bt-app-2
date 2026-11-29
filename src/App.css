@@ -381,3 +381,9 @@
 .article-in{animation:articleIn .3s cubic-bezier(.2,.8,.2,1)}
 @keyframes articleIn{from{opacity:0;transform:translateY(22px)}}
 @media (prefers-reduced-motion: reduce){ .brk-dot,.article-in{animation:none} .news-amb,[data-home].focus-on [data-news-row],[data-home].focus-on .news-focus{transition:none} }
+/* 29/11 (Edoardo: "carica altre dieci, a carosello: sfocate, la prima fa zoom in avanti e poi quella dopo a seguire"):
+   ogni notizia nuova arriva da lontano, sfocata, e si mette a fuoco venendo avanti; le dieci partono una dopo l'altra
+   (ritardo nello stile). Il blur è voluto da Edoardo: dura 0,6 s e solo sulle notizie appena caricate. */
+.news-in{animation:newsIn .62s cubic-bezier(.16,.84,.24,1) both}
+@keyframes newsIn{0%{opacity:0;filter:blur(10px);transform:perspective(700px) translateZ(-170px) translateY(16px)}60%{opacity:1;filter:blur(1.5px)}100%{opacity:1;filter:blur(0);transform:none}}
+@media (prefers-reduced-motion: reduce){ .news-in{animation:none} }

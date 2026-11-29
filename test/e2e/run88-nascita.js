@@ -103,7 +103,8 @@ run({
     // 8/11: nel mio profilo niente "Livello del tifoso" (lo vedono gli altri) né "Funzioni Pro coi trofei"; sei impostazioni in una voce
     assert(!unl.pro && !unl.level && unl.subs === 0 && /Personalizza l'app/.test(unl.group || ''), 'profilo: ' + JSON.stringify(unl));
     // 22/11: "Promemoria sul telefono" è passato nelle impostazioni delle notifiche (run136)
-    assert(['Colori dell\'app', 'Suoni', 'Vibrazioni', 'Temi delle feste', 'Pit Board in tutta l\'app'].every(x => open8.some(t => t.startsWith(x))) && !open8.some(t => t.startsWith('Promemoria sul telefono')), 'dentro "Personalizza l\'app": ' + JSON.stringify(open8));
+    // 22/11 (Edoardo): "Colori dell'app" è diventato "Colori, icona e avvio"
+    assert(['Colori, icona e avvio', 'Suoni', 'Vibrazioni', 'Temi delle feste', 'Pit Board in tutta l\'app'].every(x => open8.some(t => t.startsWith(x))) && !open8.some(t => t.startsWith('Promemoria sul telefono')), 'dentro "Personalizza l\'app": ' + JSON.stringify(open8));
     // 8/11 (nuovo design 2): titolo nuovo, telemetria d'esempio, quattro cose che sblocchi
     assert(prem.title === 'Vedi la gara come un ingegnere di pista' && prem.tele && prem.perks === 4, 'Premium: ' + JSON.stringify(prem));
     assert(prem.sel.join(',') === 'annual:true,month:false' && /Risparmi il \d+%/.test(prem.saving || '') && prem.after, 'piani: ' + JSON.stringify(prem));

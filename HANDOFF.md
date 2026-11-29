@@ -1604,3 +1604,14 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   stagione e mese) e prodotto caffe; prova con Test delle licenze e app installata dal Play Store.
 - Prossimo passo di codice possibile: controllo degli acquisti dal server (Google Play Developer API con l'account di
   servizio) e regole di Firestore che proteggono il Premium.
+
+## 29/11 sera: notizie 10 alla volta con "Carica altre"
+- Edoardo: la lista del 22/11 non serve più (box in diretta già c'è, funzioni delle gare nuove vanno bene così,
+  ordine delle pagine scartato).
+- Home (HomeScreen): 10 notizie alla volta contando quella in grande (NEWS_PAGE); tasto "Carica altre 10 notizie"
+  (data-news-more, dice quante ne restano se meno di 10). Con un filtro o una ricerca nuova si riparte da 10.
+- Le notizie appena caricate entrano "a carosello": da lontano e sfocate, si mettono a fuoco venendo avanti, una dopo
+  l'altra ogni 90 ms (.news-in in App.css; il blur lo ha chiesto Edoardo, 0,6 s solo su quelle nuove). Ferme con
+  Rimuovi animazioni. L'IntersectionObserver del fuoco guarda anche le nuove (moreTick).
+- Prove: run141 (2) nuova; run112, run123, run17, run55, run56, run77, run66, run88 (aggiornata: "Colori, icona e
+  avvio"), run91, run99 verdi.

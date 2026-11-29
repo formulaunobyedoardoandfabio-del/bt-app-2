@@ -255,6 +255,7 @@ function Icon({ name, size = 18, color = C.text, sw = 2 }) {
   const s = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: color, strokeWidth: sw, strokeLinecap: "round", strokeLinejoin: "round" };
   switch (name) {
     case "back": return <svg {...s}><polyline points="15,18 9,12 15,6" /></svg>;
+    case "chevronDown": return <svg {...s}><polyline points="6,9 12,15 18,9" /></svg>;   // 29/11: "Carica altre notizie"
     case "tv": return <svg {...s}><rect x="3" y="5" width="18" height="12" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>;
     case "close": return <svg {...s}><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>;
     case "moon": return <svg {...s}><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" /></svg>;
@@ -2580,6 +2581,7 @@ function TyreFilter({ value, onChange }) {
   );
 }
 
+const NEWS_PAGE = 10;   // 29/11: notizie per volta nella Home ("Carica altre 10")
 function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, holidayTop = null, pitSwipe = null, social = [], onOpenSocial = null, ig, onOpenIg, highlights = [], ytHighlights = [], articles, tagFilter, onTag, onClearTag, onOpenArticle, isPremium, onPremium, onToast, onLiveTrack, onGoFanta, saved = [], onToggleSave, savedOnly = false, setSavedOnly, onOpenCircuit, homePoll = null, homeVote = null, onVote, hidden = [], onHide, onUnhideAll, onSwipeSave, onRefresh }) {
   const [q, setQ] = useState("");
   const homeRef = useRef(null);
@@ -2595,6 +2597,7 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
   // lo fa il browser da solo (CSS scroll-driven, App.css .news-focus); lo scatto è "proximity": aiuta a fermarsi sulla
   // notizia, non frena chi scorre veloce.
   const newsKey = articles.map(a => a.id).join(",");
+  const [moreTick, setMoreTick] = useState(0);   // 29/11: cresce a ogni "Carica altre notizie"
   useEffect(() => {
     const root = homeRef.current;
     if (!root || typeof IntersectionObserver === "undefined") return undefined;
@@ -2612,7 +2615,7 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
       root.classList.add("focus-on");
       setAmbColor(colorOf(el));
     };
-    if (first) focus(first);
+    if (first && root.scrollTop <= 24) focus(first);   // 29/11: con "Carica altre" il fuoco resta dov'è
     const io = new IntersectionObserver(es => { const hit = es.filter(e => e.isIntersecting).pop(); if (hit) focus(hit.target); }, { root, rootMargin: "-48% 0px -48% 0px", threshold: 0 });
     root.querySelectorAll("[data-news-item], [data-featured]").forEach(el => io.observe(el));
     // 7/11 sera (Edoardo: "torno su e anche all'inizio l'ultima notizia resta buia"): in cima la prima notizia e in fondo
@@ -2628,7 +2631,7 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(ends); };
     root.addEventListener("scroll", onScroll, { passive: true });
     return () => { io.disconnect(); root.removeEventListener("scroll", onScroll); if (raf) cancelAnimationFrame(raf); if (lit) lit.classList.remove("news-center"); };
-  }, [newsKey]);
+  }, [newsKey, moreTick]);   // 29/11: moreTick = "Carica altre": si guardano anche le notizie nuove
   const [tyre, setTyre] = useState(null);     // filtro a gomma (G09): soft | medium | hard | inter
   const [lane, setLane] = useState("all");    // Pit Lane (G10): all | teams | drivers | tech
   const published = articles.filter(a => a.published !== false);
@@ -2656,6 +2659,16 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
   const featured = listMode ? null : sorted[0] || null;
   const featuredImg = useImageSrc(featured ? featured.image : "", 360);   // 15/11: ultima notizia: copia "m"   // finché la foto non arriva, il riquadro B&T
   const rest = listMode ? sorted : sorted.slice(1);
+  // 29/11 (Edoardo: "per non far caricare e scrollare sempre tutte le notizie, dopo 10 notizie un qualcosa per dire
+  // carica altre dieci"): 10 notizie alla volta (contando quella in grande). Con un filtro o una ricerca nuova si riparte
+  // da 10. from = da dove partono quelle appena caricate (solo loro fanno l'entrata a carosello).
+  const filterKey = [tagFilter ? tagFilter.key : "", nq, savedOnly ? 1 : 0, tyre || "", lane].join("|");
+  const [page, setPage] = useState({ key: filterKey, shown: NEWS_PAGE, from: -1 });
+  const pg = page.key === filterKey ? page : { key: filterKey, shown: NEWS_PAGE, from: -1 };
+  const restMax = Math.max(0, pg.shown - (featured ? 1 : 0));
+  const restShown = rest.slice(0, restMax);
+  const moreLeft = rest.length - restShown.length;
+  const loadMore = () => { setPage({ key: filterKey, shown: pg.shown + NEWS_PAGE, from: restShown.length }); setMoreTick(n => n + 1); fx.play("tick"); };
   return (
     <div data-news-look="" style={{ position: "relative", height: "100%", overflow: "hidden" }}>
     <div aria-hidden="true" data-news-ambient={amb[amb.on] || ""} style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
@@ -2757,11 +2770,11 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
       {pitSwipe /* 1/11: al posto del riquadro di Instagram (che resta nel Profilo) */}
 
       {savedOnly && !nq && savedView === "griglia" && rest.length > 0 ? <SavedTiles items={rest} onOpen={onOpenArticle} /> : (
-      <div data-news-list="list">
-      {rest.map(a => (
+      <div data-news-list="list" data-news-shown={restShown.length}>
+      {restShown.map((a, i) => (
         <SwipeRow key={a.id} id={a.id} onSave={onSwipeSave} onHide={onHide}>
         <SaveBtn a={a} saved={saved.includes(a.id)} onToggle={onToggleSave} style={{ top: 8, right: 24 }} />
-        <button className="press" data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
+        <button className={pg.from >= 0 && i >= pg.from ? "press news-in" : "press"} data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ ...(pg.from >= 0 && i >= pg.from ? { animationDelay: (i - pg.from) * 90 + "ms" } : null), scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
           <div style={{ width: 92, minHeight: 92, flexShrink: 0, position: "relative", background: a.image ? "#111" : "linear-gradient(155deg,#1a1a2e 0%,#0f0f12 70%)" }}>
             {a.image && <StoredImg data-news-img="" src={a.image} w={92} loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />}
             <span style={{ position: "absolute", top: 8, left: 8, padding: "3px 8px", borderRadius: 6, background: a.premium ? "rgba(231,179,76,.2)" : "rgba(255,255,255,.12)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 8, letterSpacing: .8, color: a.premium ? C.gold : "#fff" }}>{a.cat}</span>
@@ -2774,6 +2787,12 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
         </button>
         </SwipeRow>
       ))}
+      {moreLeft > 0 && (
+        <button className="press" data-news-more={moreLeft} onClick={loadMore} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "calc(100% - 32px)", minHeight: 48, margin: "4px 16px 18px", borderRadius: 14, background: C.card, border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, letterSpacing: .3, color: C.text }}>
+          Carica altre {Math.min(NEWS_PAGE, moreLeft)} {Math.min(NEWS_PAGE, moreLeft) === 1 ? "notizia" : "notizie"}
+          <Icon name="chevronDown" size={15} color={C.accentInk} />
+        </button>
+      )}
       </div>
       )}
       {hiddenCount > 0 && (
