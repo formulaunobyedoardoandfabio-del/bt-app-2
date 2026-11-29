@@ -49,16 +49,25 @@
   const emailKey = e => { const n = normEmail(e); return /^[^@\s]+@[^@\s]+$/.test(n) ? sha256(n) : null; };
 
   // Documento shared/bt-promo: { codes: [{ code, to, days, at }] }, dal più vecchio al più recente.
+  // 25/11 (Edoardo: "un codice promo 123456 solo per i nuovi account, una volta sola su quel dispositivo"): codice per
+  // tutti i nuovi account, to: "nuovi" e fresh = quanti giorni al massimo ha l'account. Solo nell'app Android: una
+  // volta per account e una per telefono, e lo controlla il server (api/promo.js), non solo il telefono.
+  const OPEN = "nuovi";
   function cleanPromo(v) {
     const seen = new Set(), codes = [];
     for (const c of isObj(v) && Array.isArray(v.codes) ? v.codes : []) {
       if (!isObj(c) || typeof c.code !== "string" || !CODE_RE.test(c.code) || seen.has(c.code)) continue;
-      if (typeof c.to !== "string" || !KEY_RE.test(c.to) || typeof c.days !== "number" || !(c.days >= 1)) continue;
+      const open = c.to === OPEN;
+      if (typeof c.to !== "string" || !(open || KEY_RE.test(c.to)) || typeof c.days !== "number" || !(c.days >= 1)) continue;
       seen.add(c.code);
-      codes.push({ code: c.code, to: c.to, days: Math.min(365, Math.floor(c.days)), at: typeof c.at === "number" && isFinite(c.at) && c.at > 0 ? c.at : 0 });
+      const x = { code: c.code, to: c.to, days: Math.min(365, Math.floor(c.days)), at: typeof c.at === "number" && isFinite(c.at) && c.at > 0 ? c.at : 0 };
+      if (open) x.fresh = typeof c.fresh === "number" && c.fresh >= 1 ? Math.min(365, Math.floor(c.fresh)) : 7;
+      codes.push(x);
     }
     return { codes: codes.slice(-MAX_CODES) };
   }
+  // Account abbastanza nuovo per un codice "nuovi": creato da al massimo fresh giorni.
+  const freshEnough = (hit, created, now) => typeof created === "number" && created > 0 && now - created <= hit.fresh * DAY;
   // Nell'account (users/<email>.app2.promo): Funzioni Pro fino a until; used: codici già usati.
   function cleanUserPromo(v) {
     const until = isObj(v) && typeof v.until === "number" && isFinite(v.until) && v.until > 0 ? v.until : 0;
@@ -66,19 +75,24 @@
     return { until, used };
   }
   const proActive = (mine, now = Date.now()) => cleanUserPromo(mine).until > now;
-  // { ok: true, code, days, until, mine } oppure { ok: false, why: "formato" | "ospite" | "nessuno" | "altro" | "usato" }
-  function redeem({ promo, code, email, mine, now = Date.now() } = {}) {
+  // { ok: true, code, days, until, mine, open } oppure { ok: false, why: "formato" | "ospite" | "nessuno" | "altro" |
+  // "usato" | "vecchio" | "app" }. Con open: true (codice dei nuovi account) l'app chiede prima il permesso al server
+  // e salva mine solo se il server dice di sì. created: quando è nato l'account (ms); native: siamo nell'APK.
+  function redeem({ promo, code, email, mine, now = Date.now(), created = 0, native = false } = {}) {
     const c = typeof code === "string" ? code.trim() : "";
     if (!CODE_RE.test(c)) return { ok: false, why: "formato" };
     const key = emailKey(email);
     if (!key) return { ok: false, why: "ospite" };
     const hit = cleanPromo(promo).codes.find(x => x.code === c);
     if (!hit) return { ok: false, why: "nessuno" };
-    if (hit.to !== key) return { ok: false, why: "altro" };
+    const open = hit.to === OPEN;
+    if (!open && hit.to !== key) return { ok: false, why: "altro" };
     const m = cleanUserPromo(mine);
     if (m.used.includes(c)) return { ok: false, why: "usato" };
+    if (open && !native) return { ok: false, why: "app" };
+    if (open && !freshEnough(hit, created, now)) return { ok: false, why: "vecchio" };
     const until = Math.max(now, m.until) + hit.days * DAY;
-    return { ok: true, code: c, days: hit.days, until, mine: { until, used: [...m.used, c].slice(-MAX_USED) } };
+    return { ok: true, code: c, days: hit.days, until, ...(open ? { open: true } : {}), mine: { until, used: [...m.used, c].slice(-MAX_USED) } };
   }
   // Codice nuovo a caso (non comincia con 0, si detta meglio), mai uno che c'è già.
   function newCode(rand = Math.random, taken = []) {
@@ -95,8 +109,17 @@
     if (!(typeof days === "number" && days >= 1 && days <= 365)) throw new Error("giorni da 1 a 365");
     return cleanPromo({ codes: [...d.codes, { code, to, days: Math.floor(days), at }] });
   }
+  // Codice per tutti i nuovi account (fresh: età massima dell'account in giorni).
+  function addOpenCode(doc, { code, days, fresh = 7, at = Date.now() } = {}) {
+    const d = cleanPromo(doc);
+    if (typeof code !== "string" || !CODE_RE.test(code)) throw new Error("il codice deve avere 6 cifre (non comincia con 0)");
+    if (d.codes.some(x => x.code === code)) throw new Error("questo codice c'è già");
+    if (!(typeof days === "number" && days >= 1 && days <= 365)) throw new Error("giorni da 1 a 365");
+    if (!(typeof fresh === "number" && fresh >= 1 && fresh <= 365)) throw new Error("età dell'account da 1 a 365 giorni");
+    return cleanPromo({ codes: [...d.codes, { code, to: OPEN, days: Math.floor(days), fresh: Math.floor(fresh), at }] });
+  }
   const dropCode = (doc, code) => { const d = cleanPromo(doc); return { codes: d.codes.filter(x => x.code !== code) }; };
 
-  const api = { CODE_RE, sha256, emailKey, cleanPromo, cleanUserPromo, proActive, redeem, newCode, addCode, dropCode };
+  const api = { CODE_RE, OPEN, sha256, emailKey, cleanPromo, cleanUserPromo, proActive, freshEnough, redeem, newCode, addCode, addOpenCode, dropCode };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BtPromo = api;
 })(typeof window !== "undefined" ? window : this);

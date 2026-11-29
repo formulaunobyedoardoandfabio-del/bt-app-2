@@ -41,6 +41,7 @@ const pwStrength = pw => {
   return (s.length >= 12 || /[^a-z0-9]/i.test(s)) && /[a-z]/.test(s) && /[A-Z]/.test(s) ? 3 : 2;
 };
 const LAST_KEY = "bt-last-account", LOGOUT_KEY = "bt-logout-pending";
+const PASS_NONE = "bt-f1pass-none", PASS_DROP = "bt-f1pass-drop";   // 25/11 F1 Pass (keepPass più sotto)
 // 14/11 (avvio lento): profilo dell'ultima volta sul telefono (nome, "su di te", Premium di una volta; mai i dati
 // personali né la password). All'avvio, con la sessione salvata, l'app parte subito con questo e il profilo vero arriva
 // appena Firestore risponde. "Esci" e "Elimina account" lo dimenticano.
@@ -101,6 +102,7 @@ function createAccount({
   getAuth = FB.getAuth, dbGet = FB.dbGet, dbSet = FB.dbSet, dbDelete = FB.dbDelete, local = FB.local, cleanups = [],
   credential = (email, pw) => window.firebase.auth.EmailAuthProvider.credential(email, pw),
   storage = () => (typeof window !== "undefined" ? window.localStorage : null),
+  pass = null,   // 25/11 F1 Pass (src/services/f1pass.js): null sul sito e nelle prove che non lo usano
 } = {}) {
   let current = null, admin = false, started = null, busy = 0;   // busy: accesso, uscita… in corso (li gestiscono loro)
   let adminKnown = false, retrying = null;   // admins/<email> letto davvero; rilettura del profilo in corso
@@ -215,6 +217,45 @@ function createAccount({
     return retrying;
   }
 
+  // ── 25/11 F1 Pass: "Mantieni il mio F1 Pass" all'iscrizione e all'accesso ──
+  // On: il server lega questo telefono all'account e dopo una reinstallazione si rientra da soli. Off: il legame di
+  // questo telefono si toglie. "Esci" ed "Elimina account" lo tolgono sempre; se non c'è rete si riprova all'avvio
+  // (PASS_DROP) e intanto l'app non rientra da sola (PASS_NONE).
+  const passOk = () => !!(pass && pass.available && pass.available());
+  async function idToken() {
+    try { const a = await getAuth(); const u = a && a.currentUser; return u && u.getIdToken ? await u.getIdToken() : null; } catch (e) { return null; }
+  }
+  async function keepPass(on) {
+    if (!passOk()) return false;
+    if (on) {
+      const ok = await pass.save(await idToken()).catch(() => false);
+      if (ok) { local.del(PASS_NONE); local.del(PASS_DROP); }
+      return ok;
+    }
+    const ok = await pass.drop().catch(() => false);
+    if (!ok) local.set(PASS_DROP, true);
+    return ok;
+  }
+  function forgetPass() {
+    if (!passOk()) return;
+    local.set(PASS_NONE, true);
+    pass.drop().then(ok => { if (ok) local.del(PASS_DROP); else local.set(PASS_DROP, true); }, () => local.set(PASS_DROP, true));
+  }
+  // All'avvio senza sessione: se questo telefono ha un F1 Pass si rientra col gettone del server. true = accesso
+  // partito (onAuthStateChanged arriva di nuovo, con l'account).
+  async function passLogin(auth) {
+    if (!passOk() || local.get(PASS_NONE) || local.get(LOGOUT_KEY)) return false;
+    if (local.get(PASS_DROP)) { const ok = await pass.drop().catch(() => false); if (ok) local.del(PASS_DROP); local.set(PASS_NONE, true); return false; }
+    const r = await pass.login().catch(() => null);
+    if (!r) return false;                                  // senza rete: si riprova alla prossima apertura
+    if (r.none) { local.set(PASS_NONE, true); return false; }
+    try { await auth.signInWithCustomToken(r.token); return true; } catch (e) { return false; }
+  }
+  // Quando è nato l'account (ms), da Authentication: per i codici promo dei nuovi account.
+  async function createdAt() {
+    try { const a = await getAuth(); const u = a && a.currentUser; const t = u && u.metadata && Date.parse(u.metadata.creationTime); return isFinite(t) ? t : 0; } catch (e) { return 0; }
+  }
+
   async function login(email, pw) {
     const em = normEmail(email);
     if (!em || !pw) throw mkErr("empty");
@@ -292,6 +333,7 @@ function createAccount({
   }
 
   async function logout() {
+    forgetPass();
     const auth = await getAuth();
     if (auth) { try { await auth.signOut(); } catch (e) {} }
     else local.set(LOGOUT_KEY, true);   // senza rete: la sessione di Firebase si chiude alla prossima apertura
@@ -319,6 +361,7 @@ function createAccount({
       ]).finally(() => clearTimeout(timer));
     } catch (e) { throw mkErr("delete-failed"); }
     try { await fbUser.delete(); } catch (e) { throw mkErr("delete-failed"); }
+    forgetPass();
     local.del("bt-blocked");
     local.del(LAST_KEY); local.del(PROFILE_KEY);
     const ls = storage();
@@ -341,7 +384,7 @@ function createAccount({
       // "Esci" senza rete: la sessione salvata di Firebase si chiude ora.
       if (local.get(LOGOUT_KEY)) { try { await auth.signOut(); local.del(LOGOUT_KEY); } catch (e) {} }
       await new Promise(res => {
-        let first = true;
+        let first = true, triedPass = false;
         auth.onAuthStateChanged(async fbUser => {
           if (busy && !first) return;
           const email = fbUser && fbUser.email ? normEmail(fbUser.email) : null;
@@ -362,7 +405,11 @@ function createAccount({
             await loadProfile(email, fbUser.uid);
           }
           else if (!email && current) { current = null; admin = false; adminKnown = false; notify(); }
-          else if (first && !email) notify();
+          else if (first && !email) {
+            // 25/11 F1 Pass: dopo una reinstallazione si rientra da soli; l'avviso con l'account arriva subito dopo.
+            if (!triedPass) { triedPass = true; if (await passLogin(auth)) return; }
+            notify();
+          }
           if (first) { first = false; res(); }
         });
       });
@@ -392,7 +439,7 @@ function createAccount({
 
   return {
     login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount),
-    start, retry, updateName, updateAbout,
+    start, retry, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
     current: () => current,
     isAdmin: () => !!current && admin,
     // 31/10: rilegge admins/<email> (aprendo il Profilo): un admin nominato con l'app aperta vede subito il pannello.

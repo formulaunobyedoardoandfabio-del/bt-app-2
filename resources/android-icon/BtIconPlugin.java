@@ -46,6 +46,21 @@ public class BtIconPlugin extends Plugin {
         }
     }
 
+    // 25/11 F1 Pass e codice promo dei nuovi account: l'ID di Android di questa app su questo telefono (ANDROID_ID).
+    // Resta uguale se si disinstalla e reinstalla l'app (stessa firma); cambia col ripristino del telefono. Le altre
+    // app non lo vedono (da Android 8 ognuna ha il suo).
+    @PluginMethod
+    public void deviceId(PluginCall call) {
+        try {
+            String id = android.provider.Settings.Secure.getString(getContext().getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            JSObject o = new JSObject();
+            o.put("id", id == null ? "" : id);
+            call.resolve(o);
+        } catch (Throwable t) {
+            call.reject("ID del telefono non disponibile");
+        }
+    }
+
     @PluginMethod
     public void available(PluginCall call) {
         try {

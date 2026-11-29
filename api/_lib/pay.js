@@ -74,7 +74,7 @@ function createGoogle({ fetchImpl = (...a) => fetch(...a), env = process.env, no
     if (tok && now() < exp - 60000) return tok;
     const a = account(), iat = Math.floor(now() / 1000);
     const head = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-    const claim = b64u(JSON.stringify({ iss: a.client_email, scope: "https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 }));
+    const claim = b64u(JSON.stringify({ iss: a.client_email, scope: "https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/identitytoolkit", aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 }));
     const sig = crypto.createSign("RSA-SHA256").update(head + "." + claim).sign(a.private_key);
     const r = await fetchImpl("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: head + "." + claim + "." + b64u(sig) }).toString() });
     let j = null;
@@ -126,7 +126,56 @@ function createGoogle({ fetchImpl = (...a) => fetch(...a), env = process.env, no
     const r = await fetchImpl(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account().project_id)}/messages:send`, { method: "POST", headers: await auth(), body: JSON.stringify(msg) });
     return { ok: !!r.ok, status: r.status };
   }
-  return { token, patchUser, getShared, claim, release, fcm };
+  // ── 25/11 F1 Pass e codice promo dei nuovi account (api/f1pass.js, api/promo.js); scope identitytoolkit in token() ──
+  const fieldsOf = data => Object.fromEntries(Object.entries(data).map(([k, x]) => [k, val(x)]));
+  // Documento <col>/<id>: i campi come valori normali, null se non c'è.
+  async function getDoc(col, id) {
+    const r = await fetchImpl(`${base()}/${col}/${encodeURIComponent(id)}`, { headers: await auth() });
+    if (r.status === 404) return null;
+    if (!r.ok) throw Object.assign(new Error("firestore"), { code: "firestore" });
+    const j = await r.json();
+    return Object.fromEntries(Object.entries((j && j.fields) || {}).map(([k, x]) => [k, unval(x)]));
+  }
+  // Scrive (o riscrive) <col>/<id> con questi campi semplici.
+  async function putDoc(col, id, data) {
+    const r = await fetchImpl(`${base()}/${col}/${encodeURIComponent(id)}`, { method: "PATCH", headers: await auth(), body: JSON.stringify({ fields: fieldsOf(data) }) });
+    if (!r.ok) throw Object.assign(new Error("firestore"), { code: "firestore" });
+    return true;
+  }
+  // Crea <col>/<id> solo se non c'è: false se c'era già (Firestore risponde 409).
+  async function createDoc(col, id, data) {
+    const r = await fetchImpl(`${base()}/${col}?documentId=${encodeURIComponent(id)}`, { method: "POST", headers: await auth(), body: JSON.stringify({ fields: fieldsOf(data) }) });
+    if (r.status === 409) return false;
+    if (!r.ok) throw Object.assign(new Error("firestore"), { code: "firestore" });
+    return true;
+  }
+  async function delDoc(col, id) {
+    const r = await fetchImpl(`${base()}/${col}/${encodeURIComponent(id)}`, { method: "DELETE", headers: await auth() });
+    return r.ok || r.status === 404;
+  }
+  // Account di Authentication, dal gettone dell'app (idToken) o dall'uid: { uid, email, created, disabled } o null.
+  async function lookup(sel) {
+    const r = await fetchImpl(`https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(account().project_id)}/accounts:lookup`, { method: "POST", headers: await auth(), body: JSON.stringify(sel) });
+    if (r.status === 400) return null;   // gettone scaduto o falso
+    if (!r.ok) throw Object.assign(new Error("auth-lookup"), { code: "auth" });
+    const j = await r.json(), u = j && Array.isArray(j.users) ? j.users[0] : null;
+    if (!u || !u.localId) return null;
+    return { uid: u.localId, email: u.email ? String(u.email).toLowerCase() : null, created: Number(u.createdAt) || 0, disabled: !!u.disabled };
+  }
+  const userOfToken = idToken => (typeof idToken === "string" && idToken.length > 20 && idToken.length < 5000 ? lookup({ idToken }) : Promise.resolve(null));
+  const userOfUid = uid => lookup({ localId: [String(uid)] });
+  // Gettone personalizzato di Firebase (auth.signInWithCustomToken), firmato con la chiave dell'account di servizio:
+  // vale un'ora.
+  function customToken(uid) {
+    const a = account(), iat = Math.floor(now() / 1000);
+    const head = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+    const body = b64u(JSON.stringify({ iss: a.client_email, sub: a.client_email, aud: "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit", iat, exp: iat + 3600, uid: String(uid) }));
+    const sig = crypto.createSign("RSA-SHA256").update(head + "." + body).sign(a.private_key);
+    return head + "." + body + "." + b64u(sig);
+  }
+  // Impronta segreta (HMAC con la chiave privata): l'ID del telefono non si salva mai in chiaro.
+  const secretHash = (kind, v) => crypto.createHmac("sha256", account().private_key).update(kind + ":" + String(v)).digest("hex");
+  return { token, patchUser, getShared, claim, release, fcm, getDoc, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash };
 }
 
 module.exports = { SITE, EMAIL, send, rawBody, jsonBody, form, stripeSigOk, createGoogle, cfgErr };

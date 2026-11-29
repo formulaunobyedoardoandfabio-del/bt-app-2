@@ -1567,3 +1567,20 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   android:required="false" />` (vale per l'APK di prova e per l'AAB di Codemagic "B&T - Play Store").
 - Da fare: Edoardo rifà l'AAB su Codemagic, lo carica in una release nuova (versionCode più alto) e Play non dà più
   l'avviso. Prova: unit prepare-android-icons (5).
+
+## 29/11: F1 Pass e codice promo dei nuovi account (parte 1: server, logica, servizio)
+- Richiesta di Edoardo (25/11): codice promo 123456 solo per i nuovi account, una volta per account e una per
+  telefono; casella "Mantieni il mio F1 Pass" che tiene dentro dopo una reinstallazione; prezzo e sconti facili da
+  cambiare da Firebase e visibili nell'app (-50%).
+- Nota: il lavoro del 25/11 non era salvato su git ed è andato perso col cambio di ambiente: rifatto da capo.
+- ID del telefono: BtIconPlugin.deviceId() (ANDROID_ID: uguale dopo una reinstallazione con la stessa firma).
+- api/f1pass.js (save/login/drop) e api/promo.js (codici "nuovi"): Firestore f1pass/, promouse/, promodev/ scritti
+  solo dal server; l'ID del telefono solo come impronta segreta (HMAC con la chiave dell'account di servizio).
+  api/_lib/pay.js: getDoc/putDoc/createDoc/delDoc, lookup su Identity Toolkit (scope identitytoolkit), gettone
+  personalizzato (RS256). Se si cambia la chiave dell'account di servizio, gli F1 Pass vecchi non valgono più.
+- src/logic/promo.js: to "nuovi" + fresh (età massima dell'account), addOpenCode, redeem({ created, native }).
+- src/services/f1pass.js + account.js: keepPass(on), passLogin all'avvio (una prova sola se il telefono non ha un F1
+  Pass: bt-f1pass-none), "Esci" ed "Elimina account" tolgono il legame (bt-f1pass-drop se manca la rete).
+- Prove: unit f1pass-promo (8), promo (10), account (34), push-api (6).
+- Manca (parte 2): casella nella schermata di accesso, uso del codice nell'app e nel terminale, pannello admin,
+  sconto da Firebase.
