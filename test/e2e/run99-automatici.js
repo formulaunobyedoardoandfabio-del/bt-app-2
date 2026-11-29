@@ -53,13 +53,35 @@ run({
     await p.screenshot({ path: '/tmp/bt/run99-notifiche.png' });
     await ctx.close();
     assert(!/Antonelli vince il GP/.test(t) && !/Russell in pole al GP/.test(t), 'niente notizie automatiche in Home: ' + t.slice(0, 400));
-    assert(n.length === 2 && n[0].a === 'res:race:20' && /Antonelli vince il GP/.test(n[0].text) && /Replay/.test(n[0].text), 'notifica della gara: ' + JSON.stringify(n));
-    assert(n[1].a === 'res:quali:20' && /Russell in pole al GP/.test(n[1].text) && /griglia di partenza/.test(n[1].text), 'notifica della qualifica: ' + JSON.stringify(n));
+    // 29/11 (Edoardo): qualifica → Ghost Lap; gara → Riguarda una gara
+    assert(n.length === 2 && n[0].a === 'res:race:20' && /Antonelli vince il GP/.test(n[0].text) && /Riguarda una gara/.test(n[0].text), 'notifica della gara: ' + JSON.stringify(n));
+    assert(n[1].a === 'res:quali:20' && /Russell in pole al GP/.test(n[1].text) && /Ghost Lap delle qualifiche/.test(n[1].text), 'notifica della qualifica: ' + JSON.stringify(n));
     assert(hl && hl.n === 2 && /HIGHLIGHTS UFFICIALI F1/.test(hl.text) && /Gara · 2026 São Paulo Grand Prix/.test(hl.text), 'highlights: ' + JSON.stringify(hl));
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'tocco sulle notifiche: qualifica → pagina Race; gara senza Premium → Premium'(b) {
+  async 'qualifica coi giri del Ghost Lap (Sepang, round 16): dalla notifica si apre il Ghost Lap di quelle qualifiche'(b) {
+    const q16 = { 'https://api.jolpi.ca/**': r => {
+      const u = r.request().url();
+      const json = x => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(x) });
+      const one = (field, rows) => ({ MRData: { total: rows ? '1' : '0', RaceTable: { season: '2026', Races: rows ? [{ season: '2026', round: '16', [field]: rows }] : [] } } });
+      if (/\/2026\/qualifying\.json/.test(u)) return json(one('QualifyingResults', QUALI));
+      if (/\/2026\/(results|sprint)\.json/.test(u)) return json(one('Results', null));
+      return r.abort();
+    } };
+    const { ctx, p, errs } = await open(b, { now: '2026-10-05T10:00:00Z', seed: SEED, routes: q16 }); await login(p); await w(p, 1500);
+    await tapSel(p, '[aria-label="Notifiche"]'); await w(p, 700);
+    const has = await p.evaluate(() => !!document.querySelector('[data-notif-action="res:quali:16"]'));
+    if (has) { await tapSel(p, '[data-notif-action="res:quali:16"]'); await w(p, 1200); }
+    const ghost = await p.evaluate(() => /GHOST LAP/i.test(document.body.innerText) && /Sepang\) · Qualifiche/.test(document.body.innerText));
+    const seen = await p.evaluate(() => document.body.innerText.slice(0, 300).replace(/\s+/g, ' '));
+    await ctx.close();
+    assert(has, 'notifica della qualifica del round 16');
+    assert(ghost, 'si apre il Ghost Lap di Sepang: ' + seen);
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async 'tocco sulle notifiche: qualifica senza giri del Ghost Lap → pagina Race; gara senza Premium → Premium'(b) {
     const { ctx, p, errs } = await open(b, { now: NOW, seed: SEED, routes: jolpica }); await login(p); await w(p, 1500);
     await tapSel(p, '[aria-label="Notifiche"]'); await w(p, 700);
     await tapSel(p, '[data-notif-action="res:quali:20"]'); await w(p, 900);

@@ -1615,3 +1615,13 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   Rimuovi animazioni. L'IntersectionObserver del fuoco guarda anche le nuove (moreTick).
 - Prove: run141 (2) nuova; run112, run123, run17, run55, run56, run77, run66, run88 (aggiornata: "Colori, icona e
   avvio"), run91, run99 verdi.
+
+## 29/11 sera: notifiche dei risultati, qualifica → Ghost Lap
+- Tocco sulla notifica della qualifica: Ghost Lap di quelle qualifiche (sessione di src/services/f1data.js col
+  circuito della gara, GHOST_CIRCUIT); se i giri non ci sono ancora, la griglia nella pagina Race come prima. Gara: come
+  prima, Riguarda una gara (archivio) che apre il replay di quel round. Testi: "Tocca per vedere il Ghost Lap delle
+  qualifiche." e "Tocca per rivedere la gara in Riguarda una gara."
+- ATTENZIONE: public/data/replay/index.json arriva solo fino a San Paolo (8/11): Las Vegas e Qatar mancano perché
+  replay-f1.yml non è su main (GitHub fa partire da soli solo i workflow di main). Senza, la notifica della gara apre
+  l'elenco delle gare, non il replay. Serve il sì di Edoardo per copiare replay-f1.yml (e archivio-f1.yml) su main.
+- Prove: unit auto-news (6), run99 (6, una nuova col Ghost Lap di Sepang), run96 (2).

@@ -14054,6 +14054,13 @@ function App() {
       setView("archivio");
       return;
     }
+    // 29/11 (Edoardo): qualifica → Ghost Lap di quelle qualifiche, se i giri ci sono (src/services/f1data.js li scarica
+    // dopo ogni qualifica); altrimenti, come prima, la griglia nella pagina Race.
+    if (kind === "quali") {
+      const race = (races || []).find(r => (Number(r.round) || Number(String(r.id || "").slice(1))) === Number(round));
+      const g = race ? ghostSessions().find(([id]) => GHOST_CIRCUIT[id] === race.circuitId) : null;
+      if (g) { setGhostInit({ s: g[0] }); setView("ghost"); return; }
+    }
     goTab("race");
     if (kind === "quali") {
       let tries = 0;

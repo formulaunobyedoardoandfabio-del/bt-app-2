@@ -63,9 +63,10 @@ t('resultNotifs: una notifica per qualifica e gara, col tipo, la gara, il titolo
   assert.deepStrictEqual(list.map(n => n.id), ['res-r-20', 'res-q-20', 'res-r-19']);
   const q = list.find(n => n.id === 'res-q-20'), r = list.find(n => n.id === 'res-r-20');
   assert.deepStrictEqual([q.kind, q.round, q.raceId], ['quali', 20, 'r20']);
-  assert.ok(/Russell in pole al GP del Brasile/.test(q.title) && /griglia di partenza/.test(q.body), JSON.stringify(q));
+  // 29/11 (Edoardo): qualifica → Ghost Lap; gara → Riguarda una gara
+  assert.ok(/Russell in pole al GP del Brasile/.test(q.title) && /Ghost Lap delle qualifiche/.test(q.body), JSON.stringify(q));
   assert.deepStrictEqual([r.kind, r.round, r.raceId], ['race', 20, 'r20']);
-  assert.ok(/Antonelli vince il GP del Brasile/.test(r.title) && /Replay/.test(r.body), JSON.stringify(r));
+  assert.ok(/Antonelli vince il GP del Brasile/.test(r.title) && /Riguarda una gara/.test(r.body), JSON.stringify(r));
   assert.strictEqual(r.date, '2026-11-08T19:00:00.000Z');
 });
 t('resultNotifs: senza risultati nessuna notifica', () => {
