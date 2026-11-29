@@ -1598,3 +1598,14 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   prezzo dell'offerta, e la % si ricalcola dai due prezzi veri. Il prezzo pieno si cambia solo in Play Console.
   Premium.jsx: "Sconto" + nome se c'è + " −N%".
 - Prove: unit sale (4), f1pass-promo (8), promo (10), account (34), appdata (35).
+
+## 29/11: prove nel browser di F1 Pass, codice dei nuovi account e sconto
+- test/e2e/run140-f1pass-promo-sconto.js (7): casella solo nell'APK e salvataggio sul server, rientro da soli dopo
+  una reinstallazione, 123456 nel terminale (sì e "già usato su questo telefono"), pannello admin (codice per tutti i
+  nuovi account e sconto su Firebase), Premium con "Sconto di Natale −50%" dal prezzo vero di Play, nessuno sconto se
+  Play non ha l'offerta.
+- test/fake/fake-firebase.js: getIdToken, metadata.creationTime (users[email].created), signInWithCustomToken.
+- Verificato: run140 (7), run102 (3), run119 (4), run127 (5); unit billing, holidays, payments-api, sale,
+  f1pass-promo, promo, account, appdata.
+- Da fare da Edoardo: in Play Console (Contenuti dell'app → Sicurezza dei dati) dichiarare "ID del dispositivo o
+  altri ID" usati per la gestione dell'account (F1 Pass), e aggiornare l'informativa sulla privacy.

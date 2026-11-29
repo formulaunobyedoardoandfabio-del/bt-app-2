@@ -230,6 +230,9 @@
     if (!u) return null;
     return {
       email, uid: u.uid,
+      // 25/11 F1 Pass e codice dei nuovi account: gettone finto e data di creazione (users[email].created, ms)
+      metadata: { creationTime: u.created ? new Date(u.created).toUTCString() : undefined },
+      async getIdToken() { return 'fake-id-' + u.uid; },
       async delete() {
         netAuth();
         const st = authState();
@@ -281,6 +284,15 @@
       if (s.users[e]) { s.resetSent.push(e); saveAuth(s); }
     },
     async signOut() { const s = authState(); s.current = null; s.recent = false; saveAuth(s); notify(); },
+    // 25/11 F1 Pass: il gettone finto del server è "custom-<uid>"
+    async signInWithCustomToken(tok) {
+      netAuth();
+      const s = authState(), uid = String(tok || '').replace(/^custom-/, '');
+      const e = Object.keys(s.users).find(k => s.users[k].uid === uid);
+      if (!e) throw err('auth/invalid-custom-token');
+      s.current = e; s.recent = true; saveAuth(s); notify();
+      return { user: userObj(e) };
+    },
   };
 
   // ── window.firebase ───────────────────────────────────────────────────
