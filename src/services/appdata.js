@@ -16,6 +16,7 @@ const F1 = require("../data/f1-2026");
 const T = require("../logic/trophies");
 const SC = require("../logic/secret-codes");   // 15/11: codici del terminale aggiunti dall'admin
 const PR = require("../logic/promo");   // 21/11: codici promo da 6 cifre
+const SL = require("../logic/sale");    // 25/11: sconto del Premium da Firebase
 
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
 const list = v => (Array.isArray(v) ? v.filter(isObj) : []);
@@ -72,6 +73,7 @@ const SHARED_DOCS = {
   "bt-takes": [],
   "bt-terminal-codes": [],                 // 15/11: codici del terminale aggiunti dall'admin nel Pannello
   "bt-promo": { codes: [] },               // 21/11: codici promo da 6 cifre (src/logic/promo.js)
+  "bt-sconto": { on: false, offer: "", name: "", pct: 0, until: 0 },   // 25/11: sconto del Premium (src/logic/sale.js)
   "bt-flags": { pitSwipe: false },         // 7/11: funzioni accese dall'admin (Pit Swipe spento di serie)                          // 1/11: opinioni di Pit Swipe scritte dall'admin [{ id, text, on, at }]
 };
 // Opinioni di Pit Swipe: solo quelle con id e testo, al massimo 140 caratteri, le più nuove prima, al massimo 60.
@@ -118,6 +120,8 @@ const KINDS = {
   // 21/11: codici promo (src/logic/promo.js). lazy: non si legge all'avvio, solo quando qualcuno scrive un codice o
   // l'admin apre la sua sezione (loadShared con kinds: ["promo"]).
   promo: { docs: ["bt-promo"], lazy: true, from: d => PR.cleanPromo(d["bt-promo"]), to: v => ({ "bt-promo": PR.cleanPromo(v) }) },
+  // 25/11: sconto del Premium (offerta di Google Play da mostrare, src/logic/sale.js).
+  sale: { docs: ["bt-sconto"], from: d => SL.cleanSale(d["bt-sconto"]), to: v => ({ "bt-sconto": SL.cleanSale(v) }) },
   flags: { docs: ["bt-flags"], from: d => cleanFlags(d["bt-flags"]), to: v => ({ "bt-flags": { ...cleanFlags(v), maintenance: !!(isObj(v) && v.maintenance === true) } }) },
   // 15/11: codici del terminale aggiunti dall'admin (src/logic/secret-codes.js, cleanCustom): solo messaggi e azioni di serie.
   termCodes: { docs: ["bt-terminal-codes"], from: d => SC.cleanCustom(list(d["bt-terminal-codes"])), to: v => ({ "bt-terminal-codes": SC.cleanCustom(v) }) },

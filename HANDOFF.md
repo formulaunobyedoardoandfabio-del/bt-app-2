@@ -1584,3 +1584,17 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
 - Prove: unit f1pass-promo (8), promo (10), account (34), push-api (6).
 - Manca (parte 2): casella nella schermata di accesso, uso del codice nell'app e nel terminale, pannello admin,
   sconto da Firebase.
+
+## 29/11: F1 Pass, codice dei nuovi account e sconto da Firebase (parte 2: app)
+- Accesso e iscrizione (LoginScreen): casella "Mantieni il mio F1 Pass" (accesa di serie, solo nell'APK,
+  data-f1pass); dopo l'accesso Account.keepPass(on) senza far aspettare.
+- Codice promo: Profilo → Codice promo e anche il terminale (6 cifre che non sono un codice del terminale →
+  redeemPromo; "nessuno" conta come tentativo sbagliato). I codici "nuovi" chiedono prima il sì a api/promo.js.
+  Messaggi nuovi in PROMO_WHY: vecchio, dispositivo, app, auth.
+- Pannello admin → PROMO: scelta "UN ACCOUNT / TUTTI I NUOVI ACCOUNT" (età massima dell'account in giorni).
+  Per il 123456: TUTTI I NUOVI ACCOUNT, codice 123456, giorni di Funzioni Pro, età massima.
+- Sconto: shared/bt-sconto (src/logic/sale.js, kind "sale" in appdata), box "SCONTO DEL PREMIUM" in PROMO (id
+  dell'offerta di Play Console, nome, %, fine). Vale prima dello sconto delle feste; premSale solo se Play dà il
+  prezzo dell'offerta, e la % si ricalcola dai due prezzi veri. Il prezzo pieno si cambia solo in Play Console.
+  Premium.jsx: "Sconto" + nome se c'è + " −N%".
+- Prove: unit sale (4), f1pass-promo (8), promo (10), account (34), appdata (35).

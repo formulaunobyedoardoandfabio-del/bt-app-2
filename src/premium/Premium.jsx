@@ -200,7 +200,7 @@ export default function PremiumFlow(props) {
     <div style={{ marginTop: 16, fontSize: 12, fontWeight: 800, letterSpacing: .4, color: P.muted }}>COSA SBLOCCHI</div>
     <Perks />
     {sale && <div data-sale={sale.id} style={{ marginTop: 16, padding: "10px 14px", borderRadius: 14, border: `1px solid ${sale.color || P.gold}`, textAlign: "center" }}>
-      <div style={{ fontSize: 13, fontWeight: 800, color: sale.color || P.gold }}>Sconto {sale.name} −{sale.pct}%</div>
+      <div style={{ fontSize: 13, fontWeight: 800, color: sale.color || P.gold }}>Sconto{sale.name ? " " + sale.name : ""}{sale.pct ? ` −${sale.pct}%` : ""}</div>
       <Muted style={{ color: P.text }}>La prima stagione a {sale.price}</Muted>
     </div>}
     <Plans plan={plan} setPlan={setPlan} prices={prices} />

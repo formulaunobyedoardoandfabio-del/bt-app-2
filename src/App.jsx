@@ -18,6 +18,7 @@ import BtWk from "./logic/bt-weekend";
 import BtHolidays from "./logic/holidays";
 import BtHeaderWords from "./logic/header-words";
 import BtPromo from "./logic/promo";   // 21/11: codici promo da 6 cifre
+import BtSale from "./logic/sale";     // 25/11: sconto del Premium da Firebase
 import { PromoCodeInput, PROMO_CSS } from "./ui/promo-code";
 import BtSwipe from "./logic/pitswipe";
 import BtElo from "./logic/elo";
@@ -64,6 +65,7 @@ import { createJolpica, pick as pickStandings } from "./services/jolpica";
 import { createMeteo, sessionForecast, shortTerm, skyOf } from "./services/meteo";
 import { createAds, under18 } from "./services/ads";
 import { createBilling, BUY_MSG } from "./services/billing";
+import { createPass } from "./services/f1pass";   // 25/11: F1 Pass e codice promo dei nuovi account
 import { createF1Data, apply as applyF1Data } from "./services/f1data";
 import { createSocial } from "./services/social";
 import { parseSocial } from "./logic/social";
@@ -1473,6 +1475,11 @@ const PROMO_WHY = {
   usato: "Hai già usato questo codice.",
   rete: "Niente rete: riprova tra poco.",
   attesa: "Un attimo: sto caricando il tuo account. Riprova tra qualche secondo.",
+  // 25/11: codici per tutti i nuovi account (api/promo.js controlla account e telefono)
+  vecchio: "Questo codice vale solo per gli account appena creati.",
+  dispositivo: "Questo codice è già stato usato su questo telefono.",
+  app: "Questo codice si usa nell'app Sector 4 per Android.",
+  auth: "Accesso scaduto: esci e rientra, poi riprova.",
 };
 function PromoSheet({ guest, onRedeem, onLogin, onClose }) {
   const [code, setCode] = useState("");
@@ -2168,6 +2175,9 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
   const [fan, setFan] = useState(null);
   const [aborts, setAborts] = useState(0);      // password sbagliata (G07): ogni volta ripartono semafori e tremolio
   const [kerbTried, setKerbTried] = useState(false);   // CREA ACCOUNT toccato con le password diverse
+  // 25/11 (Edoardo): "Mantieni il mio F1 Pass": resti dentro anche se disinstalli e reinstalli l'app (solo nell'APK).
+  const passOn = !!(auth && auth.passAvailable && auth.passAvailable());
+  const [keepF1, setKeepF1] = useState(true);
   const isLogin = mode === "login";
   // Tasto indietro: da REGISTRATI torna ad ACCEDI; aperto dall'Entrata (o su REGISTRATI dall'Entrata) torna all'Entrata.
   useBack(!isLogin || !!onDoor, () => { if (!isLogin && !(onDoor && initialMode === "register")) setMode("login"); else if (onDoor) onDoor(); });
@@ -2188,6 +2198,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
     try {
       if (isLogin) await auth.login(email, pw);
       else await auth.register({ name, email, pw, pw2, about: { birth: birth ? Number(birth.slice(0, 4)) : null, follow: followOf(years), fan, years, ...(birth ? { birthDate: birth } : {}) } });   // 8/11: l'età dalla data
+      if (passOn) auth.keepPass(keepF1).catch(() => {});   // non fa aspettare: il server lo salva intanto
       setShiftDone(true); fx.play("done"); fx.buzz("success");
       await new Promise(r => setTimeout(r, SHIFT_DONE_MS));
       setBusy(false); setShiftDone(false); sending.current = false;
@@ -2283,6 +2294,15 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
           </div>
         )}
         {isLogin && <div style={{ textAlign: "right", marginBottom: 18 }}><button className="press" onClick={forgot} style={{ minHeight: 44, padding: "0 2px", border: "none", background: "none", fontFamily: WT.font, fontWeight: 700, fontSize: 13.5, color: C.accentInk }}>Password dimenticata?</button></div>}
+        {passOn && (
+          <label data-f1pass={keepF1 ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 12, minHeight: 44, marginBottom: 16, padding: "12px 14px", borderRadius: 14, background: WT.card, border: `1px solid ${WT.edge}`, cursor: "pointer" }}>
+            <input type="checkbox" checked={keepF1} onChange={e => setKeepF1(e.target.checked)} style={{ width: 20, height: 20, margin: "1px 0 0", flexShrink: 0, accentColor: C.accent }} />
+            <span>
+              <span style={{ display: "block", fontFamily: WT.font, fontWeight: 800, fontSize: 14, color: WT.ink }}>Mantieni il mio F1 Pass</span>
+              <span style={{ display: "block", marginTop: 3, fontFamily: WT.font, fontWeight: 500, fontSize: 12.5, lineHeight: 1.45, color: WT.muted }}>Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con "Esci" lo togli.</span>
+            </span>
+          </label>
+        )}
         {info && <p style={{ background: "rgba(255,255,255,.05)", border: `1px solid ${WT.edge}`, borderRadius: 12, padding: "10px 14px", marginTop: 0, marginBottom: 14, fontFamily: WT.font, fontWeight: 500, color: WT.ink, fontSize: 13, lineHeight: 1.5 }}>{info}</p>}
         {isLogin && aborts > 0 && <AbortLights key={aborts} />}
         {err && <p style={{ background: "rgba(225,6,0,.10)", border: `1px solid ${C.red}`, borderRadius: 12, padding: "10px 14px", marginTop: 0, marginBottom: 14, fontFamily: WT.font, fontWeight: 600, color: "#ff6b6b", fontSize: 13, lineHeight: 1.5 }}>{err}</p>}
@@ -11417,7 +11437,8 @@ function MaintenanceScreen({ onAdminLogin = null }) {
   );
 }
 
-function HackTerminal({ isAdmin, unlocks, onToggle, onAdmin, onClose, onOpenIg, telemetry, panelOpen = false, onTour = null, onDemoRace = null, custom = [], onPublish = null, onReset = null, onNotify = null, onEmergency = null }) {
+function HackTerminal({ isAdmin, unlocks, onToggle, onAdmin, onClose, onOpenIg, telemetry, panelOpen = false, onTour = null, onDemoRace = null, custom = [], onPublish = null, onReset = null, onNotify = null, onEmergency = null, onPromo = null }) {
+  const promoBusy = useRef(false);   // 25/11: codice promo scritto nel terminale, risposta in arrivo
   const [video, setVideo] = useState(false);
   const [wrap, setWrap] = useState(true), [copied, setCopied] = useState(false);   // 15/11: blocco di codice   // 14/11: codice 01, video di presentazione dentro il terminale
   const [log, setLog] = useState([]);        // righe scritte dopo l'avvio: { id, text, tone }
@@ -11443,6 +11464,28 @@ function HackTerminal({ isAdmin, unlocks, onToggle, onAdmin, onClose, onOpenIg, 
     if (r.kind === "locked") {
       setState("locked"); fx.buzz("error");
       say([echo, ["FIREWALL ATTIVO: riprova tra " + Math.ceil(r.ms / 1000) + " s", "red"]]);
+      return;
+    }
+    // 25/11 (Edoardo: "metti sul terminale un codice promo"): 6 cifre che non sono un codice del terminale si provano
+    // come codice promo (lo stesso di Profilo, Codice promo). Un codice promo che non esiste conta come sbagliato.
+    if (r.kind === "denied" && onPromo && BtPromo.CODE_RE.test(typed) && !promoBusy.current) {
+      promoBusy.current = true;
+      say([echo, ["controllo del codice promo...", "dim"]]);
+      Promise.resolve(onPromo(typed)).then(res => res, () => ({ ok: false, why: "rete" })).then(res => {
+        promoBusy.current = false;
+        if (res && res.ok) {
+          keepGuard(SecretCodes.afterTry(guard, true, nowMs()));
+          setState("granted"); fx.play("go"); fx.buzz("success");
+          say([["CODICE PROMO ACCETTATO", "ok"], [`${res.days} ${res.days === 1 ? "giorno" : "giorni"} di Funzioni Pro`, "ok"]]);
+          return;
+        }
+        const why = (res && res.why) || "rete";
+        if (why !== "nessuno") { setState("idle"); fx.buzz("error"); say([[PROMO_WHY[why] || PROMO_WHY.rete, "red"]]); return; }
+        const g = SecretCodes.afterTry(guard, false, nowMs());
+        keepGuard(g);
+        setState(g.until > nowMs() ? "locked" : "denied"); fx.play("abort"); fx.buzz("error");
+        say([["ACCESSO NEGATO: codice non riconosciuto", "red"]]);
+      });
       return;
     }
     if (r.kind === "denied") {
@@ -12454,7 +12497,7 @@ function AdminChatTab({ chats, reports, banned, onDeleteMsg, onSuspend, onUnsusp
 // Impronta di un valore: le schede con la bozza (classifiche, prezzi FantaF1, Instagram) si rifanno da capo quando i
 // dati sotto cambiano (riletti da Firebase o appena salvati), così SALVA non riscrive valori vecchi (revisione Fase B, C2).
 const versionOf = v => { const s = JSON.stringify(v) || ""; let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "." + s.length; };
-function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, termCodes = [], onTermCodes = null, histAuto = [], hiddenQs = [], onHideQ = null, flags = null, onFlags = null, takes = [], onTakes = null, photos, setPhotos, silly = {}, onSilly, highlights = [], setHighlights, onBack, onPublish, articles, setArticles, fantaStats, fantaLatestRound = null, setFantaStats, standings, setStandings, races, setRaces, extraRaces = [], setExtraRaces, ig, setIg, sentNotifs, onSendNotif, onDeleteNotif, onToast, tab, setTab, chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnoreReport, liveProps = {}, polls = [], votes = {}, onPollAnswer, predictions = [], setPredictions, predAnswers = {}, holidayCfg = null, onHolidays = null, holiday = null }) {
+function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, saleCfg = null, onSale = null, termCodes = [], onTermCodes = null, histAuto = [], hiddenQs = [], onHideQ = null, flags = null, onFlags = null, takes = [], onTakes = null, photos, setPhotos, silly = {}, onSilly, highlights = [], setHighlights, onBack, onPublish, articles, setArticles, fantaStats, fantaLatestRound = null, setFantaStats, standings, setStandings, races, setRaces, extraRaces = [], setExtraRaces, ig, setIg, sentNotifs, onSendNotif, onDeleteNotif, onToast, tab, setTab, chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnoreReport, liveProps = {}, polls = [], votes = {}, onPollAnswer, predictions = [], setPredictions, predAnswers = {}, holidayCfg = null, onHolidays = null, holiday = null }) {
   return (
     <div className="scrollcol" style={{ height: "100%" }}>
       <SubHeader title="PANNELLO ADMIN" onBack={onBack} />
@@ -12466,7 +12509,7 @@ function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, termCod
         {tab === "SONDAGGI" && <AdminPollsTab polls={polls} votes={votes} onAnswer={onPollAnswer} />}
         {tab === "FANTA F1" && <AdminFantaTab key={"fs:" + versionOf(fantaStats)} fantaStats={fantaStats} setFantaStats={setFantaStats} onToast={onToast} latestRound={fantaLatestRound} />}
         {tab === "FUNZIONI" && <AdminFlagsTab flags={flags} onSave={onFlags} />}
-        {tab === "PROMO" && <AdminPromoTab doc={promo} onLoad={onPromoLoad} onSave={onPromo} />}
+        {tab === "PROMO" && <><AdminSaleBox cfg={saleCfg} onSave={onSale} /><AdminPromoTab doc={promo} onLoad={onPromoLoad} onSave={onPromo} /></>}
         {tab === "TERMINALE" && <AdminTerminalTab codes={termCodes} />}
         {tab === "TEMI" && <AdminHolidaysTab cfg={holidayCfg} active={holiday} onSave={v => onHolidays && onHolidays(v)} />}
         {tab === "OPINIONI" && <AdminTakesTab takes={takes} onSave={v => onTakes && onTakes(v)} />}
@@ -13214,7 +13257,9 @@ function LiveTrackView({ onClose }) {
 // Account con Firebase Authentication (src/services/account.js). ACCOUNT_CLEANUPS: pulizie che l'eliminazione
 // dell'account fa prima di cancellare il profilo (chat del Task 8, feedback del Task 9).
 const ACCOUNT_CLEANUPS = [];
-const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS });
+// 25/11 F1 Pass e codice dei nuovi account: solo nell'APK (l'ID del telefono viene dal plugin BtIcon).
+const F1Pass = createPass({ plugin: () => (isNativeApp() ? capPlugin("BtIcon") : null) });
+const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass });
 // Chat dei tifosi su Firebase (src/services/chat.js); eliminando l'account si tolgono i suoi messaggi e segnalazioni.
 const Chat = createChat({ now: nowMs });
 ACCOUNT_CLEANUPS.push(u => Chat.cleanupFor(u));
@@ -13556,6 +13601,52 @@ const TERM_ACTION_LABEL = { "": "Solo messaggio", video: "Video di presentazione
 // 21/11 (Edoardo): codici promo da 6 cifre (src/logic/promo.js). Si crea un codice per l'email di un account e un numero
 // di giorni: si scrive su Firebase (shared/bt-promo) e lo si manda a quella persona. Nel documento c'è l'impronta
 // dell'email, non l'email: a chi è ogni codice lo ricorda solo questo telefono (bt-promo-notes).
+// 25/11 (Edoardo: "modificare il prezzo del premium e gli sconti, visibili anche nell'app es. -50%"). Google Play fa
+// pagare solo i prezzi di Play Console: qui si accende un'offerta del piano Stagione creata là (id dell'offerta) con
+// nome, percentuale e fine. L'app la mostra solo se Play le dà davvero quel prezzo; la percentuale si ricalcola dai
+// prezzi veri (src/logic/sale.js).
+function AdminSaleBox({ cfg = null, onSave = null }) {
+  const c0 = BtSale.cleanSale(cfg);
+  const [on, setOn] = useState(c0.on);
+  const [offer, setOffer] = useState(c0.offer);
+  const [name, setName] = useState(c0.name);
+  const [pct, setPct] = useState(c0.pct ? String(c0.pct) : "");
+  const [until, setUntil] = useState(c0.until ? new Date(c0.until).toISOString().slice(0, 10) : "");
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState(null);
+  const save = nextOn => {
+    const end = until ? Date.parse(until + "T23:59:59+01:00") : 0;
+    const v = BtSale.cleanSale({ on: nextOn, offer, name, pct: Number(pct) || 0, until: isFinite(end) ? end : 0 });
+    if (nextOn && !v.on) { setMsg({ ok: false, text: "Scrivi l'id dell'offerta come in Play Console (minuscole, numeri e trattini)." }); return; }
+    setBusy(true); setMsg(null);
+    Promise.resolve(onSave && onSave(v)).then(ok => {
+      setBusy(false);
+      if (ok === false) { setMsg({ ok: false, text: "Non salvato su Firebase: riprova." }); return; }
+      setOn(v.on);
+      setMsg({ ok: true, text: v.on ? `Acceso: chi apre il Premium vede lo sconto se Google Play ha l'offerta "${v.offer}".` : "Sconto spento." });
+    }, () => { setBusy(false); setMsg({ ok: false, text: "Non salvato su Firebase: riprova." }); });
+  };
+  const field = { width: "100%", padding: "11px 12px", borderRadius: 12, background: "rgba(255,255,255,.05)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 14, color: C.text };
+  const label = t => <div style={{ margin: "12px 0 6px", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: .4 }}>{t}</div>;
+  return (
+    <div data-admin-sale={on ? "on" : "off"} style={{ padding: 14, marginBottom: 18, borderRadius: 16, background: C.card, border: `1px solid ${on ? C.gold : C.border}` }}>
+      <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>SCONTO DEL PREMIUM {on ? "· ACCESO" : ""}</div>
+      <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "6px 0 0" }}>Il prezzo vero lo decide Google Play: per cambiarlo vai in Play Console, Monetizza, Abbonamenti, premium_stagione. Per uno sconto crea là un'offerta del piano Stagione e scrivi qui il suo id: l'app la mostra solo se Play la dà davvero, con la percentuale calcolata dai due prezzi.</p>
+      {label("ID DELL'OFFERTA IN PLAY CONSOLE")}
+      <input data-sale-offer="" value={offer} onChange={e => setOffer(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40))} placeholder="sconto50" style={field} />
+      <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ flex: 2 }}>{label("NOME (FACOLTATIVO)")}<input data-sale-name="" value={name} onChange={e => setName(e.target.value.slice(0, 40))} placeholder="di Natale" style={field} /></div>
+        <div style={{ flex: 1 }}>{label("SCONTO %")}<input data-sale-pct="" inputMode="numeric" value={pct} onChange={e => setPct(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="50" style={field} /></div>
+      </div>
+      {label("FINO AL (FACOLTATIVO)")}
+      <input data-sale-until="" type="date" value={until} onChange={e => setUntil(e.target.value)} style={field} />
+      <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+        <button className="press" data-sale-save="" disabled={busy} onClick={() => save(true)} style={{ flex: 1, height: 44, borderRadius: 22, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: "#fff", opacity: busy ? .5 : 1 }}>{busy ? "SALVO..." : on ? "AGGIORNA" : "ACCENDI"}</button>
+        {on && <button className="press" data-sale-off="" disabled={busy} onClick={() => save(false)} style={{ flex: 1, height: 44, borderRadius: 22, background: "rgba(255,255,255,.08)", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text }}>SPEGNI</button>}
+      </div>
+      {msg && <p role="status" data-sale-msg={msg.ok ? "ok" : "no"} style={{ margin: "10px 2px 0", fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.5, color: msg.ok ? "#2BD9A0" : "#FF8A8D" }}>{msg.text}</p>}
+    </div>
+  );
+}
 function AdminPromoTab({ doc = null, onLoad = null, onSave = null }) {
   const [loaded, setLoaded] = useState(false);
   const [email, setEmail] = useState("");
@@ -13563,11 +13654,29 @@ function AdminPromoTab({ doc = null, onLoad = null, onSave = null }) {
   const [code, setCode] = useState(() => BtPromo.newCode(Math.random, []));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
+  // 25/11 (Edoardo: "123456 solo per i nuovi account"): codice per tutti gli account creati da al massimo `fresh`
+  // giorni, una volta per account e una per telefono (lo controlla api/promo.js), solo nell'app Android.
+  const [open, setOpen] = useState(false);
+  const [fresh, setFresh] = useState("7");
   const [notes, setNotes] = useState(() => { const n = local.get("bt-promo-notes"); return n && typeof n === "object" ? n : {}; });
   useEffect(() => { let live = true; Promise.resolve(onLoad && onLoad()).finally(() => { if (live) setLoaded(true); }); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const codes = (doc && doc.codes) || [];
   const note = (c, e) => setNotes(n => { const x = { ...n }; if (e) x[c] = e; else delete x[c]; local.set("bt-promo-notes", x); return x; });
+  const createOpen = () => {
+    const d = Number(days), f = Number(fresh), made = code;
+    let next;
+    try { next = BtPromo.addOpenCode(doc || { codes: [] }, { code: made, days: d, fresh: f, at: nowMs() }); } catch (e) { setMsg({ ok: false, text: "Non creato: " + e.message + "." }); return; }
+    setBusy(true); setMsg(null);
+    Promise.resolve(onSave && onSave(cur => BtPromo.addOpenCode(cur, { code: made, days: d, fresh: f, at: nowMs() }))).then(ok => {
+      setBusy(false);
+      if (ok === false) { setMsg({ ok: false, text: "Non salvato su Firebase: riprova." }); return; }
+      note(made, "tutti i nuovi account");
+      setMsg({ ok: true, text: `Codice ${made} creato per tutti i nuovi account (creati da al massimo ${f} ${f === 1 ? "giorno" : "giorni"}): ${d} ${d === 1 ? "giorno" : "giorni"} di Funzioni Pro, una volta per account e una per telefono.` });
+      setCode(BtPromo.newCode(Math.random, [...next.codes.map(c => c.code)]));
+    }, () => { setBusy(false); setMsg({ ok: false, text: "Non salvato su Firebase: riprova." }); });
+  };
   const create = () => {
+    if (open) return createOpen();
     const d = Number(days);
     let next;
     try { next = BtPromo.addCode(doc || { codes: [] }, { code, email, days: d, at: nowMs() }); } catch (e) { setMsg({ ok: false, text: "Non creato: " + e.message + "." }); return; }
@@ -13587,8 +13696,23 @@ function AdminPromoTab({ doc = null, onLoad = null, onSave = null }) {
   return (
     <div data-admin-promo="" style={{ padding: "0 0 24px" }}>
       <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 4px" }}>Un codice di 6 cifre per un account: chi lo scrive in Profilo, Codice promo ha le Funzioni Pro per quei giorni e il trofeo "Codice scritto". Solo quell'account lo può usare, una volta. Il Premium vero non si regala coi codici (regole di Google Play).</p>
-      {label("EMAIL DELL'ACCOUNT")}
-      <input data-promo-email="" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="nome@esempio.it" style={field} />
+      <div role="radiogroup" aria-label="Per chi è il codice" style={{ display: "flex", gap: 6, marginTop: 12, padding: 4, borderRadius: 14, background: "rgba(255,255,255,.05)", border: `1px solid ${C.border}` }}>
+        {[[false, "UN ACCOUNT"], [true, "TUTTI I NUOVI ACCOUNT"]].map(([v, t]) => (
+          <button key={t} className="press" role="radio" aria-checked={open === v} data-promo-mode={v ? "nuovi" : "email"} onClick={() => setOpen(v)} style={{ flex: 1, minHeight: 40, borderRadius: 10, background: open === v ? C.text : "transparent", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: open === v ? C.bg : C.muted }}>{t}</button>
+        ))}
+      </div>
+      {open ? (
+        <>
+          {label("ETÀ MASSIMA DELL'ACCOUNT (GIORNI)")}
+          <input data-promo-fresh="" inputMode="numeric" value={fresh} onChange={e => setFresh(e.target.value.replace(/\D/g, "").slice(0, 3))} style={field} />
+          <p style={{ margin: "6px 2px 0", fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Vale per chi ha creato l'account da al massimo questi giorni, una volta per account e una per telefono, solo nell'app Android.</p>
+        </>
+      ) : (
+        <>
+          {label("EMAIL DELL'ACCOUNT")}
+          <input data-promo-email="" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="nome@esempio.it" style={field} />
+        </>
+      )}
       <div style={{ display: "flex", gap: 10 }}>
         <div style={{ flex: 1 }}>{label("GIORNI DI FUNZIONI PRO")}<input data-promo-days="" inputMode="numeric" value={days} onChange={e => setDays(e.target.value.replace(/\D/g, "").slice(0, 3))} style={field} /></div>
         <div style={{ flex: 1 }}>{label("CODICE")}<input data-promo-new="" inputMode="numeric" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} style={{ ...field, fontFamily: F_TERM, letterSpacing: 2 }} /></div>
@@ -13601,8 +13725,8 @@ function AdminPromoTab({ doc = null, onLoad = null, onSave = null }) {
         <div key={c.code} data-promo-row={c.code} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: `1px solid ${C.divider}` }}>
           <span style={{ fontFamily: F_TERM, fontSize: 16, letterSpacing: 2, color: C.text }}>{c.code}</span>
           <div style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.4 }}>
-            <div style={{ color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{notes[c.code] || "account non annotato su questo telefono"}</div>
-            <div>{c.days} {c.days === 1 ? "giorno" : "giorni"}{c.at ? " · creato il " + new Date(c.at).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : ""}</div>
+            <div style={{ color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.to === BtPromo.OPEN ? "tutti i nuovi account" : notes[c.code] || "account non annotato su questo telefono"}</div>
+            <div>{c.days} {c.days === 1 ? "giorno" : "giorni"}{c.to === BtPromo.OPEN ? ` · account fino a ${c.fresh} ${c.fresh === 1 ? "giorno" : "giorni"}` : ""}{c.at ? " · creato il " + new Date(c.at).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : ""}</div>
           </div>
           <button className="press" aria-label={"Cancella il codice " + c.code} disabled={busy} onClick={() => drop(c.code)} style={{ width: 32, height: 32, borderRadius: "50%", background: "rgba(255,255,255,.08)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="close" size={13} sw={2.2} /></button>
         </div>
@@ -13825,6 +13949,8 @@ function App() {
   // 31/10: temi delle feste: comando dell'admin (shared/bt-holidays) e scelta dell'utente (Profilo; sul telefono per l'avvio).
   const [flags, setFlags] = useState(() => shared0.flags || local.get("bt-flags-cfg") || { pitSwipe: false });   // 7/11: funzioni accese dall'admin
   const [holidayCfg, setHolidayCfg] = useState(() => shared0.holidays || local.get("bt-holidays-cfg") || { force: null, off: [] });
+  // 25/11: sconto del Premium comandato da Firebase (shared/bt-sconto, src/logic/sale.js).
+  const [saleCfg, setSaleCfg] = useState(() => shared0.sale || local.get("bt-sale-cfg") || null);
   const [holidaysOn, setHolidaysOn] = useState(() => local.get("bt-holidays-on") !== false);
   // Pit Swipe (1/11): dati dell'account (gusti, mazzo, serie, missioni, easter egg), opinioni dell'admin, voti veri.
   const [swipe, setSwipe] = useState(USER_INIT.swipe);
@@ -14232,6 +14358,7 @@ function App() {
     highlights: keep(setHighlights), silly: keep(setSillyOfficial), predictions: keep(setPredictions),
     homePoll: keep(setHomePoll), fantaStats: keep(setFantaStats), driverPhotos: keep(setDriverPhotos), commonsPhotos: keep(setCommonsPhotos),
     trophies: keep(setTrophyCfg), holidays: v => { keep(setHolidayCfg)(v); local.set("bt-holidays-cfg", v); },
+    sale: v => { keep(setSaleCfg)(v); local.set("bt-sale-cfg", v); },
     takes: keep(setTakes),
     flags: v => { keep(setFlags)(v); local.set("bt-flags-cfg", v); },
     termCodes: keep(setTermCodes),
@@ -14396,7 +14523,9 @@ function App() {
   // 31/10: festa attiva (date di Roma, weekend di Monza dal calendario, comando dell'admin); spenta dal Profilo.
   const holiday = holidaysOn ? BtHolidays.activeHoliday({ now: nowMs(), races, config: holidayCfg }) : null;
   // Sconto della festa (Black Friday, Natale, Befana, Monza): il prezzo dell'offerta di Google Play con lo stesso nome.
-  const holidaySale = holidaysOn ? BtHolidays.saleOf(holiday) : null;
+  // 25/11: lo sconto acceso da Firebase (shared/bt-sconto) vale prima di quello della festa.
+  const fbSale = BtSale.activeSale(saleCfg, nowMs());
+  const holidaySale = fbSale || (holidaysOn ? BtHolidays.saleOf(holiday) : null);
   useEffect(() => { if (Billing.where() === "play") Billing.prices(holidaySale ? holidaySale.id : null).then(p => setPlayPrices(p || {}), () => {}); }, [holidaySale ? holidaySale.id : ""]);
   // 8/11: prezzi delle schermate del Premium: nell'APK quelli veri di Google Play, sul sito quelli di serie.
   const premPrices = (() => {
@@ -14408,7 +14537,10 @@ function App() {
     return { season, month, perMonth: isFinite(sN) ? moneyOf(sN / 12, season) : null, saving, ratio: saving ? sN / (mN * 12) : null };
   })();
   // Sconto della festa: solo col prezzo vero dell'offerta di Google Play (solo Stagione).
-  const premSale = playPrices.sale && holidaySale && playPrices.sale.id === holidaySale.id ? { ...holidaySale, price: playPrices.sale.price, color: HOL[holidaySale.id].color } : null;
+  // 25/11: la percentuale scritta è quella vera dei due prezzi di Play (pct di Firebase solo se mancano i numeri).
+  const premSale = playPrices.sale && holidaySale && playPrices.sale.id === holidaySale.id
+    ? { ...holidaySale, price: playPrices.sale.price, pct: BtSale.realPct(priceNum(premPrices.season), priceNum(playPrices.sale.price)) || holidaySale.pct, color: HOL[holidaySale.id] ? HOL[holidaySale.id].color : C.gold }
+    : null;
   const tones = applyTheme(holiday ? { mode: "custom", color: HOL[holiday].color } : theme, favTeam, themePending ? bootColor : null);
   useEffect(() => { fx.setHoliday(holiday ? HOL[holiday].sounds : null); }, [holiday]);   // suoni della festa (tic → campanellino…)
   useEffect(() => {
@@ -15401,10 +15533,14 @@ function App() {
   const redeemPromo = code => {
     if (guest || !account || !account.email) return Promise.resolve({ ok: false, why: "ospite" });
     if (userDataWait()) return Promise.resolve({ ok: false, why: "attesa" });
-    return AppData.loadShared(nowMs(), { kinds: ["promo"] }).then(r => {
+    return AppData.loadShared(nowMs(), { kinds: ["promo"] }).then(async r => {
       if (!r || !r.fresh.includes("promo")) return { ok: false, why: "rete" };
-      const res = BtPromo.redeem({ promo: r.values.promo, code, email: account.email, mine: promoMine, now: nowMs() });
-      if (res.ok) setPromoMine(res.mine);
+      const created = await Account.createdAt();
+      const res = BtPromo.redeem({ promo: r.values.promo, code, email: account.email, mine: promoMine, now: nowMs(), created, native: F1Pass.available() });
+      if (!res.ok) return res;
+      // 25/11: codice dei nuovi account: prima il sì del server (una volta per account e una per telefono).
+      if (res.open) { const s = await F1Pass.promo(res.code, await Account.idToken()); if (!s.ok) return { ok: false, why: s.why }; }
+      setPromoMine(res.mine);
       return res;
     }, () => ({ ok: false, why: "rete" }));
   };
@@ -16243,8 +16379,8 @@ function App() {
   let body;
   if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} />;
   else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} />;
-  else if (view === "adminLock" || view === "hack") body = <HackTerminal custom={termCodes} onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
-  else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
+  else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
+  else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "instagram") body = <InstagramView ig={ig} onToast={showToast} onBack={viewBack.instagram} />;
   else if (view === "archivio") body = <ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} />;
