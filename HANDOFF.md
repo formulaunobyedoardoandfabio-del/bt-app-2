@@ -1609,3 +1609,17 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   f1pass-promo, promo, account, appdata.
 - Da fare da Edoardo: in Play Console (Contenuti dell'app → Sicurezza dei dati) dichiarare "ID del dispositivo o
   altri ID" usati per la gestione dell'account (F1 Pass), e aggiornare l'informativa sulla privacy.
+
+## 29/11 sera: pubblicità vere e pagamenti (stato e passi di Edoardo)
+- Codice già pronto: unità AdMob vere (src/services/ads.js), app-ads.txt online su
+  https://formulaunobyedoardoandfabio-del.github.io/app-ads.txt (controllato: 200, testo giusto), Google Play Billing
+  con @capgo/native-purchases (conferma gli acquisti da solo: autoAcknowledgePurchases di serie true).
+- scripts/prepare_android.py: permessi BILLING e AD_ID scritti nel manifest anche da noi (non solo dalle librerie).
+- AdMob "Pubblicazione annunci limitata / verifica app": servono (1) app pubblica sul Play Store (produzione o test
+  aperto: un'app privata non si collega), (2) nella Play Console, Presenza nello Store → Impostazioni dello Store →
+  Sito web: https://formulaunobyedoardoandfabio-del.github.io, (3) aspettare fino a 24 ore e poi "Verifica app" in
+  AdMob, (4) account AdMob verificato coi dati di pagamento.
+- Pagamenti: account commerciante nella Play Console, poi Monetizza → abbonamento premium_stagione (piani base
+  stagione e mese) e prodotto caffe; prova con Test delle licenze e app installata dal Play Store.
+- Prossimo passo di codice possibile: controllo degli acquisti dal server (Google Play Developer API con l'account di
+  servizio) e regole di Firestore che proteggono il Premium.

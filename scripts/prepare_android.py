@@ -90,6 +90,16 @@ if "android.permission.POST_NOTIFICATIONS" not in manifest:
     open(MANIFEST, "w").write(manifest)
     print("Permesso POST_NOTIFICATIONS aggiunto al manifest")
 
+# 29/11 (Edoardo: "pubblicità vere sul Play Store e pagamenti funzionanti"): i due permessi scritti anche qui, non solo
+# nelle librerie. BILLING: la Play Console lascia creare abbonamenti e prodotti solo se lo vede nell'app caricata.
+# AD_ID: senza, dal target 33 l'ID pubblicità arriva tutto a zeri e gli annunci rendono molto meno.
+manifest = open(MANIFEST).read()
+for perm in ("com.android.vending.BILLING", "com.google.android.gms.permission.AD_ID"):
+    if perm not in manifest:
+        manifest = manifest.replace("<application", f'<uses-permission android:name="{perm}" />\n    <application', 1)
+        print(f"Permesso {perm} aggiunto al manifest")
+open(MANIFEST, "w").write(manifest)
+
 gradle = open(GRADLE).read()
 build_number = os.environ.get("BUILD_NUMBER")
 if os.environ.get("CM_KEYSTORE_PATH"):
