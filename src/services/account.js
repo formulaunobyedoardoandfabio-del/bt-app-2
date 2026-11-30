@@ -28,6 +28,13 @@ const MESSAGES = {
   "too-young": "Per iscriverti a Sector 4 devi avere almeno 14 anni.",
   "not-loaded": "Il tuo profilo non è ancora arrivato: controlla la connessione e riprova tra poco.",
   disabled: "Questo account è stato disattivato. Per saperne di più scrivi a bt.formula1@gmail.com.",
+  // 30/11: accesso con Google e GitHub
+  cancelled: "Accesso annullato.",
+  "social-off":"L'accesso con Google o GitHub non è disponibile qui: usa email e password.",
+  "social-no-email": "Il tuo account non ci dà un'email: su GitHub rendi visibile un'email (Impostazioni → Email) oppure usa Google o email e password.",
+  "social-exists": "Con questa email hai già un account: entra con email e password (o con Google), poi potrai usare anche questo.",
+  "social-not-enabled": "L'accesso con Google o GitHub non è ancora attivo su Firebase (Authentication → Metodo di accesso).",
+  "social-other": "Per eliminare l'account conferma con lo stesso modo con cui entri (Google o GitHub).",
 };
 // Età minima per iscriversi, come dice la privacy policy (in Italia 14 anni per i servizi online, D.Lgs. 101/2018).
 const MIN_AGE = 14;
@@ -103,6 +110,7 @@ function createAccount({
   credential = (email, pw) => window.firebase.auth.EmailAuthProvider.credential(email, pw),
   storage = () => (typeof window !== "undefined" ? window.localStorage : null),
   pass = null,   // 25/11 F1 Pass (src/services/f1pass.js): null sul sito e nelle prove che non lo usano
+  social = null,   // 30/11 accesso con Google e GitHub (src/services/oauth-login.js): null = solo email e password
 } = {}) {
   let current = null, admin = false, started = null, busy = 0;   // busy: accesso, uscita… in corso (li gestiscono loro)
   let adminKnown = false, retrying = null;   // admins/<email> letto davvero; rilettura del profilo in corso
@@ -145,12 +153,21 @@ function createAccount({
   // della @, che finirebbe nei messaggi della chat (revisione della Fase B, C1). retry() lo rilegge.
   // 13/11 (accesso lento): profilo e admin si leggono insieme (prima uno dopo l'altro: un giro di rete in più); known =
   // il profilo appena scritto dall'iscrizione, che non si rilegge.
-  async function loadProfile(email, uid, known) {
+  async function loadProfile(email, uid, known, { socialOnly = false } = {}) {
     const adminRead = dbGet("admins", email).then(v => ({ ok: true, on: !!v }), () => ({ ok: false, on: false }));
     let doc;
     if (known) doc = known;
     else { try { doc = await dbGet("users", email); } catch (e) { doc = undefined; } }
     const aid = C.authorId(email);
+    // 30/11: entrato con Google o GitHub ma senza profilo = iscrizione lasciata a metà (manca la data di nascita, che
+    // serve per l'età): niente profilo minimo, si esce; al prossimo "Continua con Google" si finisce l'iscrizione.
+    if (doc === null && socialOnly) {
+      try { const a = await getAuth(); if (a) await a.signOut(); } catch (e) {}
+      if (social && social.signOut) social.signOut().catch(() => {});
+      current = null; admin = false; adminKnown = false;
+      notify();
+      return null;
+    }
     if (doc === undefined) {
       admin = false; adminKnown = false;
       // 14/11: senza rete resta il profilo dell'ultima volta visto su questo telefono, se c'è (mai un nome preso dall'email).
@@ -315,6 +332,66 @@ function createAccount({
     return loadProfile(em, uid, profile);
   }
 
+  // ── 30/11 Accesso con Google e GitHub ───────────────────────────────
+  // Il profilo resta users/<email> come per tutti: chi aveva già un account con la stessa email ritrova i suoi dati.
+  // La prima volta serve ancora la data di nascita (età minima) e il nome: loginWith risponde { needProfile } e
+  // completeSocial crea il profilo; cancelSocial esce. Senza un'email (GitHub con l'email nascosta) non si entra.
+  const SOCIAL = ["google.com", "github.com"];
+  const providersOf = u => ((u && u.providerData) || []).map(p => p && p.providerId).filter(Boolean);
+  const socialOnlyUser = u => { const ps = providersOf(u); return ps.length > 0 && !ps.includes("password") && ps.some(p => SOCIAL.includes(p)); };
+  let pending = null;   // { email, uid, provider, name } fra loginWith e completeSocial
+  function socialErr(e) {
+    const c = (e && e.code) || "", m = String((e && e.message) || "");
+    if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request" || c === "auth/user-cancelled" || /cancel/i.test(m)) return mkErr("cancelled");
+    if (c === "auth/account-exists-with-different-credential" || c === "auth/credential-already-in-use") return mkErr("social-exists");
+    if (["auth/operation-not-allowed", "auth/configuration-not-found", "auth/unauthorized-domain", "auth/invalid-api-key"].includes(c)) return mkErr("social-not-enabled");
+    if (e && e.code && MESSAGES[e.code]) return e;
+    return authErr(e);
+  }
+  async function loginWith(provider) {
+    if (!SOCIAL.includes(provider)) throw mkErr("social-off");
+    if (!social || !social.available || !social.available()) throw mkErr("social-off");
+    const auth = await needAuth();
+    let res;
+    try { res = await social.signIn(auth, provider); } catch (e) { throw socialErr(e); }
+    const fbUser = (res && res.user) || auth.currentUser;
+    const email = fbUser && fbUser.email ? normEmail(fbUser.email) : null;
+    if (!email) { try { await auth.signOut(); } catch (e) {} social.signOut && social.signOut().catch(() => {}); throw mkErr("social-no-email"); }
+    let doc;
+    try { doc = await dbGet("users", email); } catch (e) { doc = undefined; }
+    if (doc === undefined) { try { await auth.signOut(); } catch (e) {} throw mkErr("offline", "profilo-non-letto"); }
+    if (doc) { pending = null; return { user: await loadProfile(email, fbUser.uid, null), created: false }; }
+    pending = { email, uid: fbUser.uid || null, provider, name: String(fbUser.displayName || "").trim().slice(0, 40) };
+    return { needProfile: true, email, name: pending.name, provider };
+  }
+  async function completeSocial({ name, about } = {}) {
+    if (!pending) throw mkErr("not-found");
+    const nm = String(name || "").trim();
+    if (!nm) throw mkErr("empty");
+    if (tooYoung(about)) throw mkErr("too-young");
+    if (!validDate(about && about.birthDate)) throw mkErr("need-birth");
+    const { email, uid, provider } = pending;
+    const profile = { name: nm, email, ts: Date.now(), uid, about: cleanAbout(about), app2: {}, via: provider };
+    let saveErr = null;
+    for (let i = 0; i < 2; i++) {
+      try { await dbSet("users", email, profile); saveErr = null; break; }
+      catch (e) { saveErr = e; if (i === 0) await new Promise(r => setTimeout(r, 1200)); }
+    }
+    if (saveErr) throw mkErr("offline", "profilo/" + ((saveErr && (saveErr.code || saveErr.message)) || "errore"));
+    pending = null;
+    return { user: await loadProfile(email, uid, profile), created: true };
+  }
+  async function cancelSocial() {
+    pending = null;
+    const auth = await getAuth();
+    if (auth) { try { await auth.signOut(); } catch (e) {} }
+    if (social && social.signOut) social.signOut().catch(() => {});
+  }
+  // Come si entra ("password", "google.com", "github.com"): per eliminare l'account si conferma allo stesso modo.
+  async function signInMethod() {
+    try { const a = await getAuth(); const u = a && a.currentUser; if (!u) return null; const ps = providersOf(u); return ps.includes("password") ? "password" : ps.find(p => SOCIAL.includes(p)) || "password"; } catch (e) { return null; }
+  }
+
   async function resetPassword(email) {
     const em = normEmail(email);
     if (!em) throw mkErr("empty-email");
@@ -337,6 +414,7 @@ function createAccount({
     const auth = await getAuth();
     if (auth) { try { await auth.signOut(); } catch (e) {} }
     else local.set(LOGOUT_KEY, true);   // senza rete: la sessione di Firebase si chiude alla prossima apertura
+    if (social && social.signOut) social.signOut().catch(() => {});   // 30/11: la prossima volta Google fa scegliere l'account
     local.del(LAST_KEY); local.del(PROFILE_KEY);
     current = null; admin = false; adminKnown = false;
     notify();
@@ -348,11 +426,19 @@ function createAccount({
   async function deleteAccount(pw) {
     const u = current;
     if (!u) throw mkErr("not-found");
-    if (!pw) throw mkErr("need-password");
     const auth = await needAuth();
     const fbUser = auth.currentUser;
     if (!fbUser) throw mkErr("offline");
-    try { await fbUser.reauthenticateWithCredential(credential(u.email, pw)); } catch (e) { throw authErr(e); }
+    // 30/11: chi entra solo con Google o GitHub conferma con quello (non ha una password).
+    const viaSocial = socialOnlyUser(fbUser);
+    if (viaSocial) {
+      const prov = providersOf(fbUser).find(p => SOCIAL.includes(p));
+      if (!social || !social.reauth) throw mkErr("social-other");
+      try { await social.reauth(auth, fbUser, prov); } catch (e) { throw socialErr(e); }
+    } else {
+      if (!pw) throw mkErr("need-password");
+      try { await fbUser.reauthenticateWithCredential(credential(u.email, pw)); } catch (e) { throw authErr(e); }
+    }
     try {
       let timer;
       await Promise.race([
@@ -361,6 +447,7 @@ function createAccount({
       ]).finally(() => clearTimeout(timer));
     } catch (e) { throw mkErr("delete-failed"); }
     try { await fbUser.delete(); } catch (e) { throw mkErr("delete-failed"); }
+    if (viaSocial && social.signOut) social.signOut().catch(() => {});
     forgetPass();
     local.del("bt-blocked");
     local.del(LAST_KEY); local.del(PROFILE_KEY);
@@ -391,18 +478,19 @@ function createAccount({
           if (email && (!current || current.email !== email || current.offline)) {
             // 14/11: col profilo dell'ultima volta sul telefono l'app parte subito; quello vero arriva dopo (stessa
             // lettura che usa retry(), così chi riprova intanto non ne fa partire un'altra).
+            const socialOnly = socialOnlyUser(fbUser);   // 30/11: senza profilo = iscrizione con Google lasciata a metà
             const quick = first && !current ? quickUser(email, fbUser.uid) : null;
             if (quick) {
               current = quick; admin = false; adminKnown = false;
               notify();
               first = false; res();
-              const load = loadProfile(email, fbUser.uid);
+              const load = loadProfile(email, fbUser.uid, null, { socialOnly });
               const mine = load.finally(() => { if (retrying === mine) retrying = null; });
               retrying = mine;
               await mine.catch(() => {});
               return;
             }
-            await loadProfile(email, fbUser.uid);
+            await loadProfile(email, fbUser.uid, null, { socialOnly });
           }
           else if (!email && current) { current = null; admin = false; adminKnown = false; notify(); }
           else if (first && !email) {
@@ -440,6 +528,8 @@ function createAccount({
   return {
     login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount),
     start, retry, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
+    loginWith: op(loginWith), completeSocial: op(completeSocial), cancelSocial: op(cancelSocial), signInMethod,
+    socialAvailable: () => !!(social && social.available && social.available()),
     current: () => current,
     isAdmin: () => !!current && admin,
     // 31/10: rilegge admins/<email> (aprendo il Profilo): un admin nominato con l'app aperta vede subito il pannello.

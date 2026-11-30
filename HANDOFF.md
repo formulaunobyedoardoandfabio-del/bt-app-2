@@ -1663,3 +1663,23 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   dell'orario previsto o dopo, oppure in qualifica la terza. Sessione finita e rivista: come prima.
 - Prove nuove (unit openf1, 28 verdi): "qualifiche in diretta senza la fase nei messaggi..." e "diretta: senza giri
   nuovi il tempo della sessione segue l'orologio...". Verdi anche live-api, pit-wall, gp-trophies, archive, track-replay.
+
+## 30/11: accesso con Google e GitHub
+- Edoardo: "metti la possibilità di accedere con Google, con GitHub".
+- src/services/oauth-login.js (createOAuth): nell'APK il plugin nativo @capacitor-firebase/authentication
+  (skipNativeAuth: true in capacitor.config.json) dà il gettone e si entra nell'SDK compat con signInWithCredential; sul
+  sito signInWithPopup. (Il nome createSocial era già del feed Instagram, services/social.js.)
+- account.js: loginWith(provider), completeSocial({name, about}), cancelSocial(), signInMethod(). Il profilo resta
+  users/<email>: stessa email = stesso profilo. Prima volta: "Ultimo passo" (nome, data di nascita obbligatoria per i 14
+  anni, anni da tifoso, che tifoso sei, F1 Pass). Iscrizione lasciata a metà: alla riapertura si esce, niente profilo
+  minimo. GitHub senza email: non si entra (messaggio). GitHub con l'email di un account con password: messaggio
+  "social-exists". Eliminazione dell'account: chi entra solo con Google/GitHub conferma con quello (niente password).
+- Firebase vero: Google sopra un account con password e email non verificata toglie la password (il profilo resta;
+  con "Password dimenticata?" se ne sceglie una nuova).
+- LoginScreen: tasti Google (bianco) e GitHub sotto ACCEDI / CREA ACCOUNT, con i segni ufficiali (solo lì).
+- prepare_android.py: con resources/google-services.json mette rgcfaIncludeGoogle = true in variables.gradle; senza il
+  file toglie il plugin dal progetto Android (altrimenti l'app si chiuderebbe all'avvio) e i tasti non compaiono.
+- DA FARE (Edoardo, in Firebase/GitHub): attivare Google e GitHub in Authentication; app OAuth su GitHub col ritorno di
+  Firebase; impronte SHA-1 e SHA-256 (firma del Play Store + caricamento + debug) nell'app Android di Firebase;
+  scaricare google-services.json e metterlo in resources/ (non è un segreto); dominio del sito nei domini autorizzati.
+- Prove: unit oauth-login (9), account (34), f1pass-promo (8); e2e run142-google-github (5).

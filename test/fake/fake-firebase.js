@@ -229,7 +229,7 @@
     const s = authState(), u = s.users[email];
     if (!u) return null;
     return {
-      email, uid: u.uid,
+      email: u.noEmail ? null : email, uid: u.uid,
       // 25/11 F1 Pass e codice dei nuovi account: gettone finto e data di creazione (users[email].created, ms)
       metadata: { creationTime: u.created ? new Date(u.created).toUTCString() : undefined },
       async getIdToken() { return 'fake-id-' + u.uid; },
@@ -242,14 +242,72 @@
         st.recent = false;
         saveAuth(st); notify();
       },
+      // 30/11 Google e GitHub: come si entra e il nome che dà il provider
+      providerData: [...(u.pw != null ? ['password'] : []), ...(u.providers || [])].map(providerId => ({ providerId })),
+      displayName: u.name || null,
       async reauthenticateWithCredential(cred) {
         netAuth();
         const st = authState();
-        if (!cred || normEmail(cred.email) !== email || !st.users[email] || st.users[email].pw !== cred.password) throw err('auth/invalid-credential');
+        if (cred && cred.providerId) {   // credenziale di Google o GitHub (dal plugin nativo)
+          const who = socialWho(cred);
+          if (!who || normEmail(who.email) !== email) throw err('auth/user-mismatch');
+        } else if (!cred || normEmail(cred.email) !== email || !st.users[email] || st.users[email].pw !== cred.password) throw err('auth/invalid-credential');
         st.recent = true; saveAuth(st);
         return { user: userObj(email) };
       },
+      async reauthenticateWithPopup(provider) {
+        netAuth();
+        const who = popupWho(provider);
+        if (normEmail(who.email) !== email) throw err('auth/user-mismatch');
+        const st = authState(); st.recent = true; saveAuth(st);
+        return { user: userObj(email) };
+      },
     };
+  }
+  // ── 30/11 Google e GitHub finti ──
+  // Chi "sceglie" l'account: window.__btSocialNext = { 'google.com': { email, name } | { cancel: true } } (nelle prove);
+  // le credenziali del plugin nativo portano la stessa cosa nel gettone "fake:<email>:<nome>".
+  function popupWho(provider) {
+    const id = provider && provider.providerId;
+    const next = (typeof window !== 'undefined' && window.__btSocialNext) || {};
+    const who = next[id];
+    if (!who || who.cancel) throw err('auth/popup-closed-by-user');
+    return who;
+  }
+  function socialWho(cred) {
+    const m = /^fake:([^:]*):(.*)$/.exec(String(cred.idToken || cred.accessToken || ''));
+    return m ? { email: m[1], name: m[2] } : null;
+  }
+  function socialSignIn(providerId, who) {
+    netAuth();
+    const s = authState(), e = normEmail(who.email || '');
+    const u = e ? s.users[e] : null;
+    if (u) {
+      const ps = u.providers || [];
+      if (!ps.includes(providerId)) {
+        // come Firebase: Google (provider fidato) si aggiunge all'account con la stessa email, GitHub no
+        if (providerId !== 'google.com') throw err('auth/account-exists-with-different-credential');
+        u.providers = [...ps, providerId];
+      }
+    } else if (e) {
+      s.users[e] = { uid: 'uid-' + Math.random().toString(36).slice(2, 10), providers: [providerId], name: who.name || '', created: Date.now() };
+    } else {
+      // senza email (GitHub con l'email nascosta): Firebase entra lo stesso, con email null
+      const key = '~' + Math.random().toString(36).slice(2, 10);
+      s.users[key] = { uid: 'uid-' + key.slice(1), providers: [providerId], name: who.name || '', noEmail: true };
+      s.current = key; s.recent = true; saveAuth(s); notify();
+      return { user: userObj(key) };
+    }
+    s.current = e; s.recent = true; saveAuth(s); notify();
+    return { user: userObj(e) };
+  }
+  function providerClass(providerId) {
+    function P() { this.providerId = providerId; this.scopes = []; }
+    P.prototype.addScope = function (sc) { this.scopes.push(sc); return this; };
+    P.prototype.setCustomParameters = function (p) { this.params = p; return this; };
+    P.PROVIDER_ID = providerId;
+    P.credential = (idToken, accessToken) => ({ providerId, idToken: idToken || null, accessToken: accessToken || (providerId === 'github.com' ? idToken : null) || null });
+    return P;
   }
   const auth = {
     get currentUser() { if (!ready) return null; const s = authState(); return s && s.current ? userObj(s.current) : null; },
@@ -284,6 +342,12 @@
       if (s.users[e]) { s.resetSent.push(e); saveAuth(s); }
     },
     async signOut() { const s = authState(); s.current = null; s.recent = false; saveAuth(s); notify(); },
+    async signInWithPopup(provider) { return socialSignIn(provider.providerId, popupWho(provider)); },
+    async signInWithCredential(cred) {
+      const who = cred && cred.providerId ? socialWho(cred) : null;
+      if (!who) throw err('auth/invalid-credential');
+      return socialSignIn(cred.providerId, who);
+    },
     // 25/11 F1 Pass: il gettone finto del server è "custom-<uid>"
     async signInWithCustomToken(tok) {
       netAuth();
@@ -300,7 +364,8 @@
     apps: [],
     initializeApp(cfg) { const app = { name: '[DEFAULT]', options: cfg || {} }; if (!firebase.apps.length) firebase.apps.push(app); return firebase.apps[0]; },
     firestore: Object.assign(() => db, { FieldValue }),
-    auth: Object.assign(() => auth, { EmailAuthProvider: { credential: (email, password) => ({ email, password }) } }),
+    auth: Object.assign(() => auth, { EmailAuthProvider: { credential: (email, password) => ({ email, password }) },
+      GoogleAuthProvider: providerClass('google.com'), GithubAuthProvider: providerClass('github.com') }),
     __fake: Object.assign(fake, {
       docs: () => allDocs(),
       doc: p => clone(allDocs()[p]),

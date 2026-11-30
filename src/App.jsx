@@ -66,6 +66,7 @@ import { createMeteo, sessionForecast, shortTerm, skyOf } from "./services/meteo
 import { createAds, under18 } from "./services/ads";
 import { createBilling, BUY_MSG } from "./services/billing";
 import { createPass } from "./services/f1pass";   // 25/11: F1 Pass e codice promo dei nuovi account
+import { createOAuth } from "./services/oauth-login";   // 30/11: accesso con Google e GitHub
 import { createF1Data, apply as applyF1Data } from "./services/f1data";
 import { createSocial } from "./services/social";
 import { parseSocial } from "./logic/social";
@@ -2160,6 +2161,24 @@ function PwEye({ on, onToggle }) {
 }
 // 7/11: stile del design "Accesso e Registrazione" (Manrope, fondo #0B0B0C, tasto bianco). onDoor: aperto
 // dall'Entrata (la freccia e il tasto indietro tornano lì); initialMode "register": si apre su REGISTRATI.
+// 30/11 (Edoardo: "accedere con Google, con GitHub"): i segni ufficiali dei due servizi, solo nei tasti di accesso
+// (le linee guida di Google e GitHub li permettono lì); mai in icona, schede del Play Store o pubblicità.
+function SocialMark({ provider, size = 18 }) {
+  if (provider === "google.com") return (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
+      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
+      <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
+      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
+    </svg>
+  );
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+    </svg>
+  );
+}
+const SOCIAL_NAME = { "google.com": "Google", "github.com": "GitHub" };
 function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, initialMode = "login" }) {
   const [mode, setMode] = useState(initialMode === "register" ? "register" : "login");
   const [name, setName] = useState("");
@@ -2179,9 +2198,13 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
   // 25/11 (Edoardo): "Mantieni il mio F1 Pass": resti dentro anche se disinstalli e reinstalli l'app (solo nell'APK).
   const passOn = !!(auth && auth.passAvailable && auth.passAvailable());
   const [keepF1, setKeepF1] = useState(true);
+  // 30/11: Google e GitHub. social = { email, name, provider } quando manca il profilo (prima volta): "Ultimo passo".
+  const socialOn = !!(auth && auth.socialAvailable && auth.socialAvailable());
+  const [social, setSocial] = useState(null);
+  const [socialBusy, setSocialBusy] = useState(null);   // provider in corso
   const isLogin = mode === "login";
   // Tasto indietro: da REGISTRATI torna ad ACCEDI; aperto dall'Entrata (o su REGISTRATI dall'Entrata) torna all'Entrata.
-  useBack(!isLogin || !!onDoor, () => { if (!isLogin && !(onDoor && initialMode === "register")) setMode("login"); else if (onDoor) onDoor(); });
+  useBack(!isLogin || !!onDoor || !!social, () => { if (social) cancelSocial(); else if (!isLogin && !(onDoor && initialMode === "register")) setMode("login"); else if (onDoor) onDoor(); });
   // Password diverse (G08): fuori pista quando la conferma è lunga almeno quanto la password (o dopo CREA ACCOUNT).
   const offTrack = !isLogin && pw2 !== "" && pw !== pw2 && (pw2.length >= pw.length || kerbTried);
   const typePw = v => { setPw(v); if (aborts) setAborts(0); };
@@ -2212,6 +2235,52 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
       if (isLogin && e && e.code === "wrong-password") { setAborts(n => n + 1); fx.buzz("error"); fx.play("abort"); }
     }
   };
+  // Accesso riuscito (anche con Google o GitHub): Shift Light verde, poi dentro.
+  const finishOk = async created => {
+    if (passOn) auth.keepPass(keepF1).catch(() => {});
+    setShiftDone(true); fx.play("done"); fx.buzz("success");
+    await new Promise(r => setTimeout(r, SHIFT_DONE_MS));
+    setBusy(false); setShiftDone(false); setSocialBusy(null); sending.current = false;
+    if (onHold) onHold(false);
+    onDone && onDone({ created });
+  };
+  const goSocial = async provider => {
+    if (busy || socialBusy || sending.current) return;
+    sending.current = true;
+    setErr(""); setInfo(""); setSocialBusy(provider);
+    try {
+      const r = await auth.loginWith(provider);
+      if (r && r.needProfile) {
+        sending.current = false; setSocialBusy(null);
+        setSocial({ email: r.email, name: r.name || "", provider });
+        setName(r.name || "");
+        return;
+      }
+      setBusy(true); if (onHold) onHold(true);
+      await finishOk(false);
+    } catch (e) {
+      sending.current = false; setSocialBusy(null); setBusy(false);
+      if (onHold) onHold(false);
+      if (!(e && e.code === "cancelled")) setErr(messageOf(e));
+    }
+  };
+  const finishSocial = async () => {
+    if (busy || sending.current) return;
+    if (!name.trim()) { setErr(ACCOUNT_MSG.empty); return; }
+    if (!birth) { setErr(ACCOUNT_MSG["need-birth"]); return; }
+    if (!fan) { setErr("Scegli che tifoso sei."); return; }
+    sending.current = true;
+    setErr(""); setBusy(true); if (onHold) onHold(true);
+    try {
+      await auth.completeSocial({ name, about: { birth: Number(birth.slice(0, 4)), follow: followOf(years), fan, years, birthDate: birth } });
+      await finishOk(true);
+    } catch (e) {
+      sending.current = false; setBusy(false);
+      if (onHold) onHold(false);
+      setErr(messageOf(e));
+    }
+  };
+  const cancelSocial = () => { auth.cancelSocial().catch(() => {}); setSocial(null); setErr(""); };
   const forgot = async () => {
     if (busy) return;
     setErr(""); setInfo("");
@@ -2247,14 +2316,45 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
         </div>
         <h1 style={{ fontFamily: WT.font, fontWeight: 800, fontSize: 30, lineHeight: 1.1, letterSpacing: -0.5, color: WT.ink, margin: "20px 0 8px" }}>
           {/* 21/11 (Edoardo): "Sector 4" sempre insieme, mai il "4" da solo sulla riga sotto */}
-          {isLogin ? <>Bentornato su <span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span></> : "Crea il tuo account"}
+          {social ? "Ultimo passo" : isLogin ? <>Bentornato su <span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span></> : "Crea il tuo account"}
         </h1>
-        <p style={{ fontFamily: WT.font, fontWeight: 500, fontSize: 15, lineHeight: "22px", color: WT.muted, margin: 0 }}>
-          {isLogin ? "Notizie, classifiche live, FantaF1 e la community B&T, tutto in un'app." : "Salvi squadra, chat e casco, e ritrovi tutto su ogni telefono."}
+        <p style={{ fontFamily: WT.font, fontWeight: 500, fontSize: 15, lineHeight: "22px", color: WT.muted, margin: 0, overflowWrap: "anywhere" }}>
+          {social ? `Entri con ${SOCIAL_NAME[social.provider]} come ${social.email}. Scegli il nome che vedranno gli altri e scrivi la data di nascita.`
+            : isLogin ? "Notizie, classifiche live, FantaF1 e la community B&T, tutto in un'app." : "Salvi squadra, chat e casco, e ritrovi tutto su ogni telefono."}
         </p>
         {reason && <div role="status" style={{ marginTop: 14, padding: "12px 14px", borderRadius: 14, background: "rgba(255,24,1,.10)", border: "1px solid rgba(255,24,1,.35)", fontFamily: WT.font, fontWeight: 600, fontSize: 13, color: WT.ink, lineHeight: 1.45 }}>{reason}</div>}
       </div>
 
+      {social ? (
+        <div data-social-finish={social.provider} style={{ padding: "0 24px" }}>
+          <div style={{ marginBottom: 14 }}>
+            <label style={labelStyle} htmlFor="socName">Nome</label>
+            <div style={fieldStyle}><Icon name="person" size={16} color={WT.muted} /><input id="socName" style={inputStyle} placeholder="Il tuo nome" value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
+          </div>
+          <div style={{ marginBottom: 18, padding: 16, borderRadius: 18, background: "#111113", border: `1px solid ${WT.edge}` }}>
+            <div style={{ fontFamily: WT.font, fontWeight: 800, fontSize: 15, color: WT.ink, marginBottom: 14 }}>Su di te</div>
+            <div style={labelStyle}>Data di nascita <span style={{ fontWeight: 500, color: "#71717A" }}>· serve per controllare che tu abbia almeno 14 anni</span></div>
+            <div style={{ marginBottom: 16 }}><BirthDateField id="socBirth" value={birth} minYear={BIRTH_YEARS[BIRTH_YEARS.length - 1]} maxYear={BIRTH_YEARS[0]} onChange={setBirth} /></div>
+            <OdometerYears id="socFollow" value={years} onChange={setYears} />
+            <div style={{ ...labelStyle, marginTop: 16 }}>Che tifoso sei?</div>
+            <FanTypePicker value={fan} onChange={setFan} />
+          </div>
+          {passOn && (
+            <label data-f1pass={keepF1 ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 12, minHeight: 44, marginBottom: 16, padding: "12px 14px", borderRadius: 14, background: WT.card, border: `1px solid ${WT.edge}`, cursor: "pointer" }}>
+              <input type="checkbox" checked={keepF1} onChange={e => setKeepF1(e.target.checked)} style={{ width: 20, height: 20, margin: "1px 0 0", flexShrink: 0, accentColor: C.accent }} />
+              <span>
+                <span style={{ display: "block", fontFamily: WT.font, fontWeight: 800, fontSize: 14, color: WT.ink }}>Mantieni il mio F1 Pass</span>
+                <span style={{ display: "block", marginTop: 3, fontFamily: WT.font, fontWeight: 500, fontSize: 12.5, lineHeight: 1.45, color: WT.muted }}>Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con "Esci" lo togli.</span>
+              </span>
+            </label>
+          )}
+          {err && <p role="alert" style={{ background: "rgba(225,6,0,.10)", border: `1px solid ${C.red}`, borderRadius: 12, padding: "10px 14px", marginTop: 0, marginBottom: 14, fontFamily: WT.font, fontWeight: 600, color: "#ff6b6b", fontSize: 13, lineHeight: 1.5 }}>{err}</p>}
+          <button className="press" data-social-done="" onClick={finishSocial} disabled={busy} style={busy ? { ...btnWhite, background: "#0E0E12", border: `1px solid ${WT.edge}`, color: WT.ink, marginBottom: 12 } : { ...btnWhite, fontSize: 16, letterSpacing: .4, marginBottom: 12 }}>
+            {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : "Creazione dell'account in corso"} /> : "ENTRA IN SECTOR 4"}
+          </button>
+          {!busy && <button className="press" data-social-cancel="" onClick={cancelSocial} style={{ display: "block", width: "100%", minHeight: 44, border: "none", background: "none", fontFamily: WT.font, fontWeight: 700, fontSize: 13.5, color: WT.muted }}>Annulla e torna indietro</button>}
+        </div>
+      ) : <>
       <div role="tablist" aria-label="Accedi o registrati" style={{ display: "flex", gap: 4, margin: "0 24px 22px", padding: 4, borderRadius: 16, background: WT.card, border: `1px solid ${WT.edge}`, flexShrink: 0 }}>
         <button className="press" role="tab" aria-selected={isLogin} onClick={() => setMode("login")} style={segBtn(isLogin)}>ACCEDI</button>
         <button className="press" role="tab" aria-selected={!isLogin} onClick={() => setMode("register")} style={segBtn(!isLogin)}>REGISTRATI</button>
@@ -2308,8 +2408,26 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
         {isLogin && aborts > 0 && <AbortLights key={aborts} />}
         {err && <p style={{ background: "rgba(225,6,0,.10)", border: `1px solid ${C.red}`, borderRadius: 12, padding: "10px 14px", marginTop: 0, marginBottom: 14, fontFamily: WT.font, fontWeight: 600, color: "#ff6b6b", fontSize: 13, lineHeight: 1.5 }}>{err}</p>}
         <button key={"go-" + aborts} className={aborts && isLogin ? "press abort-shake" : "press"} data-login-submit="" data-shake={aborts && isLogin ? "1" : undefined} onClick={submit} disabled={busy} style={busy ? { ...btnWhite, background: "#0E0E12", border: `1px solid ${WT.edge}`, color: WT.ink, marginBottom: 16 } : { ...btnWhite, fontSize: 16, letterSpacing: .4, marginBottom: 16 }}>
-          {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : isLogin ? "Accesso in corso" : "Creazione dell'account in corso"} /> : isLogin ? "ACCEDI" : "CREA ACCOUNT"}
+          {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : socialBusy ? "Accesso in corso" : isLogin ? "Accesso in corso" : "Creazione dell'account in corso"} /> : isLogin ? "ACCEDI" : "CREA ACCOUNT"}
         </button>
+        {socialOn && (
+          <div data-social-buttons="" style={{ marginBottom: 18 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "2px 0 14px" }}>
+              <span style={{ flex: 1, height: 1, background: WT.edge }} />
+              <span style={{ fontFamily: WT.font, fontWeight: 600, fontSize: 12, color: "#71717A" }}>{isLogin ? "oppure entra con" : "oppure iscriviti con"}</span>
+              <span style={{ flex: 1, height: 1, background: WT.edge }} />
+            </div>
+            <div style={{ display: "flex", gap: 10 }}>
+              {["google.com", "github.com"].map(p => (
+                <button key={p} className="press" data-social={p} onClick={() => goSocial(p)} disabled={busy || !!socialBusy} aria-label={`Continua con ${SOCIAL_NAME[p]}`}
+                  style={{ flex: 1, minWidth: 0, height: 52, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, borderRadius: 14, background: p === "google.com" ? "#FFFFFF" : WT.card, border: `1px solid ${p === "google.com" ? "#FFFFFF" : WT.edge}`, color: p === "google.com" ? "#1F1F1F" : WT.ink, fontFamily: WT.font, fontWeight: 800, fontSize: 14.5, opacity: socialBusy && socialBusy !== p ? .5 : 1, transition: "opacity .18s ease" }}>
+                  <SocialMark provider={p} />
+                  <span style={{ whiteSpace: "nowrap" }}>{socialBusy === p ? "Un attimo…" : SOCIAL_NAME[p]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <p style={{ textAlign: "center", fontFamily: WT.font, fontWeight: 500, fontSize: 13.5, color: WT.muted, margin: 0 }}>
           {isLogin ? <>Non hai un account? <button className="press" onClick={() => setMode("register")} style={linkStyle}>Registrati</button></>
                    : <>Hai già un account? <button className="press" onClick={() => setMode("login")} style={linkStyle}>Accedi</button></>}
@@ -2328,6 +2446,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
           </>
         )}
       </div>
+      </>}
       <div style={{ flexGrow: 1, minHeight: 28 }} />
     </div>
   );
@@ -10738,7 +10857,7 @@ function PfRow({ r, first }) {
     </div>
   );
 }
-function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
+function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
   const favRows = [
@@ -10764,9 +10883,11 @@ function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, o
   const [showDelPw, setShowDelPw] = useState(false);
   const [delErr, setDelErr] = useState("");
   const [delBusy, setDelBusy] = useState(false);
+  // 30/11: chi entra con Google o GitHub non ha una password: conferma con lo stesso servizio (delVia).
+  const delSocial = delVia === "google.com" || delVia === "github.com";
   const doDelete = () => {
     if (delBusy) return;
-    if (!delPw) { setDelErr(ACCOUNT_MSG["need-password"]); return; }
+    if (!delSocial && !delPw) { setDelErr(ACCOUNT_MSG["need-password"]); return; }
     setDelErr(""); setDelBusy(true);
     Promise.resolve(onDeleteAccount && onDeleteAccount(delPw)).then(() => { setDelBusy(false); setConfirmDel(false); }, e => { setDelBusy(false); setDelErr(messageOf(e)); });
   };
@@ -11115,8 +11236,12 @@ function ProfiloScreen({ pubHide = {}, onPubHide = null, onGoNotifiche = null, o
             <Icon name="trash" size={30} color={C.accentInk} />
             <h2 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 19, color: C.text, margin: "12px 0 8px" }}>Eliminare l'account?</h2>
             <p style={{ fontFamily: F_BODY, fontSize: 13, color: C.muted, lineHeight: 1.6, margin: "0 0 14px" }}>Cancelleremo il tuo profilo, i messaggi che hai scritto in chat, le segnalazioni e i feedback che hai inviato. L'operazione non si può annullare.</p>
+            {delSocial ? (
+              <p data-del-social={delVia} style={{ margin: "0 0 12px", padding: "10px 12px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.5, textAlign: "left" }}>Entri con {SOCIAL_NAME[delVia]}: toccando Elimina ti chiederà di confermare con il tuo account {SOCIAL_NAME[delVia]}.</p>
+            ) : <>
             <label htmlFor="delPw" style={{ display: "block", textAlign: "left", fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted, marginBottom: 6 }}>Per confermare scrivi la tua password</label>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}><input id="delPw" type={showDelPw ? "text" : "password"} value={delPw} onChange={e => { setDelPw(e.target.value); setDelErr(""); }} placeholder="••••••••" style={{ flex: 1, minWidth: 0, padding: "11px 13px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 14, color: C.text, ...(showDelPw ? PW_SHOWN : {}) }} /><PwEye on={showDelPw} onToggle={setShowDelPw} /></div>
+            </>}
             {delErr && <p role="alert" style={{ margin: "0 0 10px", fontFamily: F_BODY, fontSize: 12, color: "#ff6b6b", lineHeight: 1.45 }}>{delErr}</p>}
             <button className="press" onClick={doDelete} disabled={delBusy} style={{ display: "block", width: "100%", padding: "14px 0", borderRadius: 14, background: delBusy ? "#555" : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13.5, color: "#fff", marginBottom: 6 }}>ELIMINA DEFINITIVAMENTE</button>
             <button className="press" onClick={() => { setConfirmDel(false); setDelPw(""); setDelErr(""); }} style={{ display: "block", width: "100%", padding: "12px 0", fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.muted }}>Annulla</button>
@@ -13356,7 +13481,9 @@ function LiveTrackView({ onClose }) {
 const ACCOUNT_CLEANUPS = [];
 // 25/11 F1 Pass e codice dei nuovi account: solo nell'APK (l'ID del telefono viene dal plugin BtIcon).
 const F1Pass = createPass({ plugin: () => (isNativeApp() ? capPlugin("BtIcon") : null) });
-const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass });
+// 30/11 Google e GitHub: nell'APK il plugin nativo FirebaseAuthentication, sul sito il popup di Firebase.
+const OAuth = createOAuth({ plugin: () => (isNativeApp() ? capPlugin("FirebaseAuthentication") : null), native: isNativeApp });
+const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass, social: OAuth });
 // Chat dei tifosi su Firebase (src/services/chat.js); eliminando l'account si tolgono i suoi messaggi e segnalazioni.
 const Chat = createChat({ now: nowMs });
 ACCOUNT_CLEANUPS.push(u => Chat.cleanupFor(u));
@@ -13959,6 +14086,10 @@ function DuelsCard({ duels, onPlay }) {
 function App() {
   // Account: undefined finché Authentication non dice se c'è una sessione salvata, null = nessun account.
   const [account, setAccount] = useState(undefined);
+  // 30/11: come si entra (password, Google o GitHub): per eliminare l'account si conferma allo stesso modo.
+  const [signInVia, setSignInVia] = useState("password");
+  const viaEmail = account && account.email;
+  useEffect(() => { if (viaEmail) Account.signInMethod().then(v => setSignInVia(v || "password"), () => {}); }, [viaEmail]);
   const authed = !!account;
   const [loginHold, setLoginHold] = useState(false);   // G24: la Shift Light dell'accesso finisce prima di entrare
   useEffect(() => {
@@ -16496,7 +16627,7 @@ function App() {
     mode={swipe.mode || "taste"} onMode={m => { if (!guest && !userDataWait()) setSwipe(s => ({ ...s, mode: m })); }} rain={psRain} onEgg={psEgg} streak={{ n: (swipe.streak || {}).n || 0 }}
     endInfo={psEndInfo} onRemind={!guest && !remAsked && capPlugin("LocalNotifications") ? remindAsk : null} onSaved={() => { setSavedOnly(true); setView("tab"); goTab("home"); }} onShare={psShare} onDuel={!guest ? sendDuel : null} />;
   else if (view === "chats") body = <ChatsView chats={chats} onOpen={openChat} blocked={blocked} onBack={viewBack.chats} unreadOf={(id, ms) => Chat.unread(id, ms)} />;
-  else if (view === "profilo") body = <ProfiloScreen onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
+  else if (view === "profilo") body = <ProfiloScreen delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
     onAdPrivacy={Ads.privacyRequired() ? () => Ads.openPrivacy().catch(() => showToast("Le preferenze sulla privacy degli annunci non sono disponibili in questo momento.")) : null}
     sounds={sounds} haptics={haptics} onSounds={v => { if (userDataWait()) return; setSounds(v); fx.setSounds(v); if (v) fx.play("tick"); }} onHaptics={v => { if (userDataWait()) return; setHaptics(v); fx.setHaptics(v); if (v) fx.buzz("light"); }}
     holidays={holidaysOn} onHolidays={v => { if (userDataWait()) return; setHolidaysOn(v); local.set("bt-holidays-on", v); fx.play("tick"); }}

@@ -193,6 +193,33 @@ if push_on:
         gradle += "\napply plugin: 'com.google.gms.google-services'\n"
     print("Notifiche push (Firebase Cloud Messaging) configurate")
 
+# 30/11 Accesso con Google e GitHub (@capacitor-firebase/authentication): serve lo stesso google-services.json.
+# Con il file: dentro anche la parte Google del plugin (rgcfaIncludeGoogle in variables.gradle). Senza il file il plugin
+# si toglie dal progetto Android (Firebase non partirebbe e l'app si chiuderebbe all'avvio): nell'app i tasti Google e
+# GitHub non compaiono e resta l'accesso con email e password.
+AUTH_PKG, AUTH_MOD = "@capacitor-firebase/authentication", "capacitor-firebase-authentication"
+if push_on:
+    VARS = "android/variables.gradle"
+    if os.path.isfile(VARS):
+        vg = open(VARS).read()
+        if "rgcfaIncludeGoogle" not in vg:
+            vg = re.sub(r"ext\s*\{", "ext {\n    rgcfaIncludeGoogle = true", vg, count=1)
+            open(VARS, "w").write(vg)
+    print("Accesso con Google e GitHub: plugin nativo configurato")
+else:
+    for path in ("android/capacitor.settings.gradle", "android/app/capacitor.build.gradle"):
+        if os.path.isfile(path):
+            lines = open(path).read().split("\n")
+            open(path, "w").write("\n".join(l for l in lines if AUTH_MOD not in l))
+    PJ = "android/app/src/main/assets/capacitor.plugins.json"
+    if os.path.isfile(PJ):
+        try:
+            plugins = json.load(open(PJ))
+            json.dump([p for p in plugins if p.get("pkg") != AUTH_PKG], open(PJ, "w"), indent="\t")
+        except Exception as e:
+            print(f"ATTENZIONE: {PJ} non si legge ({e})")
+    print("ATTENZIONE: senza google-services.json niente accesso con Google e GitHub (plugin tolto)")
+
 open(GRADLE, "w").write(gradle)
 
 # ── PAGINE PROTETTE (30/10): nelle notizie niente screenshot, registrazioni né "Cerchia e cerca" ──
