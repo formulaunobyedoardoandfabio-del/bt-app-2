@@ -80,8 +80,10 @@ poi push di tappa-3 e di `tappa-3:refs/heads/apk-prova` e controllo della build 
   non risponde (helpers.js).
 
 ## Verified
-`JOBS=1 bash test/all.sh` → TUTTO VERDE a 61dbea3 (Task 1-14). Task 15-18: prove dei singoli task verdi
-(task-done); la suite completa si rifà nel Task 20.
+`JOBS=2 bash test/all.sh` a 4a4113d (30/11): 200 file verdi, 4 rossi che lo erano già prima della modifica (provati
+senza e con, stesso risultato): weekend.test (Messico FP2 non nei dati), run103-push (iscrizione novità all'avvio),
+run50-colori (tondo del profilo col colore della scuderia, dopo il profilo nuovo), run66-schede (swipe da RACE).
+Da sistemare a parte.
 
 ## Open questions for the user
 - Nessuna per ora.
@@ -1691,3 +1693,15 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
 - La chiave API dentro il file è quella dell'app Android: finisce comunque in ogni APK, non è un segreto.
 - DA FARE dopo il ricorso al Play Store: impronte SHA-1/SHA-256 della firma del Play Store e della chiave di caricamento
   (Play Console → Integrità dell'app, ora bloccata dalla sospensione), poi riscaricare il file.
+
+## 30/11: app più veloce (skill instant-app)
+- Misura: Playwright sul sito vero, 4G lento di Lighthouse (150 ms, 1,6 Mbit/s), CPU 4x, 390x844 (script in /tmp, da rifare).
+- Prima (main.495ef033): main.js 2,78 MB (885 KB brotli); prima schermata 5,4-6,8 s la prima volta, 1,1-1,4 s le altre.
+- Fatto: real-data.js e real-weekend.js (circa 1 MB, 310 KB compressi) fuori dal file principale, pezzo `bt-data` caricato
+  dopo il primo disegno (loadBtData in App.jsx); le 8 schermate che leggono i dati nel primo useState (CircuitGuide,
+  SpecClash, SetupScanner, StrategyPredictor, TyreDegTool, TeammatesTool, GhostLap, ArchiveScreen) passano da
+  withBtData e aspettano con "Carico i dati…". I dati nuovi di F1Data si applicano dopo quelli di base.
+  vercel.json: /static/* con cache del browser di 1 anno (prima solo s-maxage, il browser ricontrollava).
+- Dopo (main.27e6ba74): main.js 1,84 MB (565 KB brotli); prima schermata 3,6-3,7 s la prima volta, 0,7-0,8 s le altre.
+- Prossimo passo (grosso): spezzare App.jsx (1,5 MB in un file) spostando in file a parte con React.lazy le schermate
+  pesanti (Archivio e replay, Second Screen, Trofei, admin, terminale). Obiettivo: main sotto 300 KB compressi.
