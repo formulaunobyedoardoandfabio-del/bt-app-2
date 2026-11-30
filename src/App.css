@@ -52,6 +52,30 @@
   .scrollcol::-webkit-scrollbar-thumb{ background:rgba(255,255,255,.12); border-radius:6px; }
   .press{ transition:opacity .12s ease, transform .12s ease; }
   .press:active{ opacity:.7; transform:scale(.98); }
+  /* 30/11 (grafica "B&T: Varianti Login" di Edoardo): bottoni Google e GitHub di vetro con l'ombra colorata. Entrano dal
+     basso uno dopo l'altro; un riflesso li attraversa (4 colori Google, bianco GitHub); al tocco si stacca un anello dal
+     punto toccato, il bottone scende di 2 px e l'icona gira finché l'accesso non parte. Solo transform e opacity (la
+     sfocatura dell'entrata della grafica è tolta, regola del progetto). Con "Rimuovi animazioni" tutto fermo. */
+  .soc-btn{ position:relative; overflow:hidden; isolation:isolate; display:flex; align-items:center; justify-content:center; gap:10px; width:100%; height:48px; border-radius:12px; background:rgba(255,255,255,.07); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.14); color:#fff; font-size:14px; font-weight:600; cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; touch-action:manipulation; transition:transform .15s ease; animation:socin .55s cubic-bezier(.2,.8,.2,1) backwards; animation-delay:var(--soc-i, 0ms); }
+  .soc-g{ box-shadow:-10px 10px 22px -8px #4285F488, 10px 10px 22px -8px #EA433588, 0 14px 24px -10px #FBBC0577; }
+  .soc-h{ box-shadow:0 12px 26px -8px #7C5CFF99; }
+  .soc-btn::after{ content:""; position:absolute; inset:0; z-index:-1; transform:translateX(-100%); animation:socsweep 3s ease-in-out infinite; pointer-events:none; }
+  .soc-g::after{ background:linear-gradient(100deg, transparent 30%, #4285F455, #EA433555, #FBBC0555, #34A85355, transparent 70%); }
+  .soc-h::after{ background:linear-gradient(100deg, transparent 35%, rgba(255,255,255,.35), transparent 65%); animation-delay:.8s; }
+  .soc-btn:active{ transform:translateY(2px); }
+  .soc-btn:focus-visible{ outline:2px solid #fff; outline-offset:2px; }
+  .soc-btn:disabled{ cursor:default; }
+  .soc-btn svg, .soc-btn span{ position:relative; transition:opacity .15s ease; }
+  .soc-load svg{ animation:socspin .7s linear infinite; opacity:.5; }
+  .soc-load span{ opacity:.6; }
+  .soc-ring{ position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%; pointer-events:none; animation:socring .6s ease-out forwards; }
+  .soc-g .soc-ring{ background:conic-gradient(#4285F4, #EA4335, #FBBC05, #34A853, #4285F4); -webkit-mask:radial-gradient(circle, transparent 55%, #000 57%); mask:radial-gradient(circle, transparent 55%, #000 57%); }
+  .soc-h .soc-ring{ border:2px solid #fff; }
+  @keyframes socin{ from{ opacity:0; transform:rotate(3deg) translateY(12px); } to{ opacity:1; transform:none; } }
+  @keyframes socsweep{ 0%{ transform:translateX(-100%); } 60%, 100%{ transform:translateX(100%); } }
+  @keyframes socring{ to{ transform:scale(28); opacity:0; } }
+  @keyframes socspin{ to{ transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce){ .soc-btn, .soc-btn::after, .soc-load svg, .soc-ring{ animation:none; } .soc-btn::after, .soc-ring{ display:none; } .soc-btn{ transition:none; } }
   /* 21/11 (Edoardo: "cambi di riga a caso che rendono tutto brutto"): niente parola sola sull'ultima riga nei testi,
      righe bilanciate nei titoli e nei bottoni (i telefoni che non lo sanno fare vanno a capo come prima). */
   body p, body span, body div, body li, body label{ text-wrap:pretty; }
