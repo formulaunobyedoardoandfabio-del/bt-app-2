@@ -529,6 +529,16 @@ t('14/11 avvio svelto: Esci dimentica il profilo sul telefono', async () => {
   assert.strictEqual(window.localStorage.getItem('bt_bt-last-profile'), null);
 });
 
+t('30/11 sito non autorizzato su Firebase: messaggio giusto, non "non attivo"', async () => {
+  ctx();
+  const social = { available: () => true, signIn: async () => { throw { code: 'auth/unauthorized-domain' }; }, signOut: async () => {} };
+  const A = make({ social });
+  let err = null;
+  try { await A.loginWith('google.com'); } catch (e) { err = e; }
+  assert.ok(err, 'deve fallire');
+  assert.strictEqual(messageOf(err), MESSAGES['social-domain']);
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {

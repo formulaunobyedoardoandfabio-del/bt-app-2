@@ -34,6 +34,7 @@ const MESSAGES = {
   "social-no-email": "Il tuo account non ci dà un'email: su GitHub rendi visibile un'email (Impostazioni → Email) oppure usa Google o email e password.",
   "social-exists": "Con questa email hai già un account: entra con email e password (o con Google), poi potrai usare anche questo.",
   "social-not-enabled": "L'accesso con Google o GitHub non è ancora attivo su Firebase (Authentication → Metodo di accesso).",
+  "social-domain": "L'accesso con Google o GitHub da questo sito non è ancora attivo: usa email e password oppure l'app.",
   "social-other": "Per eliminare l'account conferma con lo stesso modo con cui entri (Google o GitHub).",
 };
 // Età minima per iscriversi, come dice la privacy policy (in Italia 14 anni per i servizi online, D.Lgs. 101/2018).
@@ -344,7 +345,8 @@ function createAccount({
     const c = (e && e.code) || "", m = String((e && e.message) || "");
     if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request" || c === "auth/user-cancelled" || /cancel/i.test(m)) return mkErr("cancelled");
     if (c === "auth/account-exists-with-different-credential" || c === "auth/credential-already-in-use") return mkErr("social-exists");
-    if (["auth/operation-not-allowed", "auth/configuration-not-found", "auth/unauthorized-domain", "auth/invalid-api-key"].includes(c)) return mkErr("social-not-enabled");
+    if (["auth/operation-not-allowed", "auth/configuration-not-found", "auth/invalid-api-key"].includes(c)) return mkErr("social-not-enabled");
+    if (c === "auth/unauthorized-domain") return mkErr("social-domain");
     if (e && e.code && MESSAGES[e.code]) return e;
     return authErr(e);
   }
