@@ -1706,5 +1706,15 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
 - 502968e: la schermata di caricamento a LED è già in public/index.html (dentro #root, React la sostituisce con la sua
   uguale). Sul sito vero: primo disegno la prima volta 0,52-0,56 s (prima 3,6 s); app usabile sempre 3,8-4,4 s (rete).
   Nei giorni di festa l'app mostra il suo caricamento a tema, quindi lì il cambio si vede.
+- 30/11 sera, App.jsx spezzata (React.lazy, export in fondo ad App.jsx per i file a parte): second/SecondScreen.jsx,
+  archivio/Archivio.jsx (replay; passa da withBtData), profilo/Profilo.jsx, fanta/Fanta.jsx, garage/Garage.jsx.
+  prefetchLazy() li scarica da soli dopo i dati di base (requestIdleCallback), così i tab si aprono subito.
+  main.js 87328289: 1,58 MB, 498 KB brotli (era 885 a inizio giornata). Avvio a freddo con 4G lento ~3,8 s.
+  ATTENZIONE: un nome esportato due volte in App.jsx ferma il build di Vercel ("Duplicate export") ma non le prove:
+  è successo con 6ad9a0e. Controllo: script in /tmp/bt (dupexp.js, expcheck.js) da rifare in tools/ se serve.
+  Suite completa a 87450bc (JOBS=3): verdi tranne i 4 rossi di prima + run134 (codice PC che scade, ballerina:
+  da sola passa).
+- Prossimi pezzi possibili (KB di sorgente): Chat 38, PcDashboard 33, Feedback 26, Notifiche 25, PitSwipe 25,
+  GhostLap 25, LookScreen 17, PcLinkSheet 17, LegaNfcSheet 17, HackTerminal 16. Ognuno vale 1-2%.
 - Prossimo passo (grosso): spezzare App.jsx (1,5 MB in un file) spostando in file a parte con React.lazy le schermate
   pesanti (Archivio e replay, Second Screen, Trofei, admin, terminale). Obiettivo: main sotto 300 KB compressi.
