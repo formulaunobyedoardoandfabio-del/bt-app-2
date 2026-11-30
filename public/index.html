@@ -15,10 +15,22 @@
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       body { background: #0d0d0d; font-family: system-ui, -apple-system, sans-serif; }
+      /* 30/11 avvio istantaneo: la schermata di caricamento dell'app (luce posteriore a LED e "Caricamento…") è già qui,
+         in HTML e CSS, e si vede subito, senza aspettare il codice. Quando l'app parte, React la sostituisce con la sua,
+         uguale, quindi non si nota il cambio. Con "Rimuovi animazioni" i LED restano accesi fermi. */
+      .boot { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+      .boot-led { display: inline-grid; grid-template-columns: repeat(2, 14px); gap: 3px; }
+      .boot-led i { width: 14px; height: 14px; border-radius: 3px; background: #FF1801; box-shadow: 0 0 11px rgba(255, 24, 1, .65); animation: bootled .84s linear infinite both; }
+      .boot-led i:nth-child(1), .boot-led i:nth-child(2) { animation-delay: .42s; }
+      .boot-led i:nth-child(3), .boot-led i:nth-child(4) { animation-delay: .28s; }
+      .boot-led i:nth-child(5), .boot-led i:nth-child(6) { animation-delay: .14s; }
+      .boot p { font-family: 'Work Sans', system-ui, -apple-system, sans-serif; font-size: 13px; color: #86858C; }
+      @keyframes bootled { 0% { opacity: .16; } 10%, 45% { opacity: 1; } 62%, 100% { opacity: .16; } }
+      @media (prefers-reduced-motion: reduce) { .boot-led i { animation: none; } }
     </style>
   </head>
   <body>
     <noscript>Attiva JavaScript per usare Sector 4.</noscript>
-    <div id="root"></div>
+    <div id="root"><div class="boot" role="status" data-boot=""><span class="boot-led" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><p>Caricamento…</p></div></div>
   </body>
 </html>
