@@ -1703,5 +1703,8 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   withBtData e aspettano con "Carico i dati…". I dati nuovi di F1Data si applicano dopo quelli di base.
   vercel.json: /static/* con cache del browser di 1 anno (prima solo s-maxage, il browser ricontrollava).
 - Dopo (main.27e6ba74): main.js 1,84 MB (565 KB brotli); prima schermata 3,6-3,7 s la prima volta, 0,7-0,8 s le altre.
+- 502968e: la schermata di caricamento a LED è già in public/index.html (dentro #root, React la sostituisce con la sua
+  uguale). Sul sito vero: primo disegno la prima volta 0,52-0,56 s (prima 3,6 s); app usabile sempre 3,8-4,4 s (rete).
+  Nei giorni di festa l'app mostra il suo caricamento a tema, quindi lì il cambio si vede.
 - Prossimo passo (grosso): spezzare App.jsx (1,5 MB in un file) spostando in file a parte con React.lazy le schermate
   pesanti (Archivio e replay, Second Screen, Trofei, admin, terminale). Obiettivo: main sotto 300 KB compressi.
