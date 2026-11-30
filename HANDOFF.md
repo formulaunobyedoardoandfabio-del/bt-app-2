@@ -1683,3 +1683,11 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   Firebase; impronte SHA-1 e SHA-256 (firma del Play Store + caricamento + debug) nell'app Android di Firebase;
   scaricare google-services.json e metterlo in resources/ (non è un segreto); dominio del sito nei domini autorizzati.
 - Prove: unit oauth-login (9), account (34), f1pass-promo (8); e2e run142-google-github (5).
+
+## 30/11: google-services.json nel repository
+- resources/google-services.json (app Android com.bt.formula1, con l'impronta SHA-1 della chiave di debug delle APK di
+  prova, resources/debug.keystore). Con il file partono nell'APK l'accesso con Google e GitHub (plugin nativo) e le
+  notifiche push. Firebase: Google e GitHub attivi in Authentication (30/11), app OAuth GitHub "Sector 4".
+- La chiave API dentro il file è quella dell'app Android: finisce comunque in ogni APK, non è un segreto.
+- DA FARE dopo il ricorso al Play Store: impronte SHA-1/SHA-256 della firma del Play Store e della chiave di caricamento
+  (Play Console → Integrità dell'app, ora bloccata dalla sospensione), poi riscaricare il file.

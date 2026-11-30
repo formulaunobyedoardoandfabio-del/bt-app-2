@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "296289249228",
+    "project_id": "bt-app-50703",
+    "storage_bucket": "bt-app-50703.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:296289249228:android:662f009fab48ae2cba9f69",
+        "android_client_info": {
+          "package_name": "com.bt.formula1"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "296289249228-qkugnf2l8o6iftfjrdserbamb9nnuvh4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bt.formula1",
+            "certificate_hash": "2173bbafb3af04dd1eefe5668f4168b4cb36efda"
+          }
+        },
+        {
+          "client_id": "296289249228-km5ik9niouvlk8rd2ittoupermnc96i1.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_6Ifle2ho_kQVU4FNmYC5s7FGobjydWU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "296289249228-km5ik9niouvlk8rd2ittoupermnc96i1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
