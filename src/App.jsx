@@ -7,8 +7,6 @@ import CIRCUIT_INFO from "./data/circuit-info.json";
 import BT_WATERMARK from "./data/watermark";
 import BT_LOGO from "./data/logo";
 import IGL from "./logic/instagram";
-import BtRealData from "./data/real-data";
-import BtWeekend from "./data/real-weekend";
 import LiveSim from "./logic/live-sim";
 import BtLogic from "./logic/bt-logic";
 import BtInsights from "./logic/bt-insights";
@@ -97,6 +95,49 @@ import PremiumFlow from "./premium/Premium";
 import FaceRating from "./feedback/FaceRating";
 import ReceiptPdf from "./premium/receipt-pdf";
 import { WelcomeFlow, GuestTour, OrbitLoader, SlowSwap, ENTRY_KEY, TOUR_KEY, WT, btnWhite, btnOutline } from "./benvenuto/Benvenuto";
+
+// 30/11 app più veloce: i dati veri dentro l'app (Ghost Lap, gare, qualifiche e prove libere 2026, circa 1 MB) non sono più
+// nel file principale. Arrivano in un pezzo a parte subito dopo il primo disegno, così login e Home compaiono prima
+// (sul sito, con rete lenta, circa 300 KB in meno da scaricare prima di vedere qualcosa). Gli oggetti restano gli stessi
+// e si riempiono sul posto; le schermate che li usano appena aperte aspettano con withBtData.
+const BtRealData = {};
+const BtWeekend = { races: [], practice: {}, quali: [] };
+let btDataReady = false, btDataP = null;
+function loadBtData() {
+  if (!btDataP) btDataP = Promise.all([
+    import(/* webpackChunkName: "bt-data" */ "./data/real-data"),
+    import(/* webpackChunkName: "bt-data" */ "./data/real-weekend"),
+  ]).then(([a, b]) => {
+    Object.assign(BtRealData, (a && a.default) || a);
+    Object.assign(BtWeekend, (b && b.default) || b);
+    btDataReady = true;
+  });
+  return btDataP;
+}
+function BtDataWait() {
+  return <div data-bt-data-wait style={{ minHeight: 160, height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,.55)", fontSize: 14 }}>Carico i dati…</div>;
+}
+// Monta la schermata solo quando i dati ci sono (molte leggono i dati nel primo useState).
+function withBtData(Comp) {
+  return function BtDataGate(props) {
+    const [ready, setReady] = useState(btDataReady);
+    useEffect(() => {
+      if (ready) return undefined;
+      let alive = true;
+      loadBtData().then(() => { if (alive) setReady(true); }, () => {});
+      return () => { alive = false; };
+    }, [ready]);
+    return ready ? <Comp {...props} /> : <BtDataWait />;
+  };
+}
+const CircuitGuide = withBtData(CircuitGuideNow);
+const SpecClash = withBtData(SpecClashNow);
+const SetupScanner = withBtData(SetupScannerNow);
+const StrategyPredictor = withBtData(StrategyPredictorNow);
+const TyreDegTool = withBtData(TyreDegToolNow);
+const TeammatesTool = withBtData(TeammatesToolNow);
+const GhostLap = withBtData(GhostLapNow);
+const ArchiveScreen = withBtData(ArchiveScreenNow);
 
 /* ── DESIGN TOKENS (matches the B&T concept style) ─────────────────── */
 // Tappa 3 (G01-G02): sfondo nero puro (schermi OLED) e il colore dei tasti scelto da chi usa l'app. applyTheme cambia
@@ -6979,7 +7020,7 @@ function CircuitCta({ circuitId, onOpen }) {
     </button>
   );
 }
-function CircuitGuide({ circuitId }) {
+function CircuitGuideNow({ circuitId }) {
   const [sel, setSel] = useState(null);
   const g = GUIDE()[circuitId], moments = ((typeof BtRealData !== "undefined" && BtRealData && BtRealData.history) || {})[circuitId] || [];
   if (!g) return <p style={{ margin: "0 16px 16px", fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Per questa pista non ci sono ancora dati veri.</p>;
@@ -7044,7 +7085,7 @@ function GuideTool({ races, onBack }) {
     </div>
   );
 }
-function SpecClash({ a: a0, b: b0, races }) {
+function SpecClashNow({ a: a0, b: b0, races }) {
   const G = GUIDE(), SP = (typeof BtRealData !== "undefined" && BtRealData && BtRealData.specs) || {};
   const opts = races.filter((r, i) => (G[r.circuitId] || SP[r.circuitId]) && races.findIndex(x => x.circuitId === r.circuitId) === i);
   const [a, setA] = useState(a0), [b, setB] = useState(b0);
@@ -7118,7 +7159,7 @@ const CompDot = ({ c, size = 10 }) => <span aria-hidden="true" style={{ display:
    veloci (dal giro più veloce dei due piloti) contro la mediana del gruppo, e i programmi di lavoro (long run). */
 const SETUP_LABEL = { scarico: ["ALA SCARICA", "#4C8DFF", "Ala più scarica della media: guadagna sui rettilinei e perde nelle curve medio-veloci."], carico: ["PIÙ CARICO", "#E7B34C", "Più carico aerodinamico: va forte in curva e paga qualcosa in rettilineo."], efficiente: ["EFFICIENTE", "#3ED66B", "Veloce sia in rettilineo sia in curva: una delle vetture più efficienti di questa sessione."], difficolta: ["IN DIFFICOLTÀ", "#FF5A5F", "Lenta sia in rettilineo sia in curva: sta ancora cercando l'assetto giusto."], medio: ["NELLA MEDIA", C.muted, "Assetto nella media del gruppo."] };
 const runText = r => r.kind === "long" ? `Long run · ${r.laps} giri sulle ${compUi(r.c)[1]} · media ${fmtLapMs(r.avg)}` : `${r.n > 1 ? `Simulazioni di qualifica: ${r.n}, la migliore` : "Simulazione di qualifica"} · ${compUi(r.c)[1]} · ${fmtLapMs(r.best)}`;
-function SetupScanner({ races, onBack }) {
+function SetupScannerNow({ races, onBack }) {
   const P = BtWeekend.practice, weekends = Object.keys(P).sort((a, b) => roundOfCircuit(b) - roundOfCircuit(a));
   const [cid, setCid] = useState(weekends[0]);
   const sesList = Object.keys(P[cid]);
@@ -7283,7 +7324,7 @@ function StrategyResult({ R, pred, races }) {
     </div>
   );
 }
-function StrategyPredictor({ races, preds = {}, onSave, onBack }) {
+function StrategyPredictorNow({ races, preds = {}, onSave, onBack }) {
   const now = nowMs();
   const target = races.find(r => raceStartMs(r) + 3 * 3600e3 > now);
   const [tab, setTab] = useState("next");
@@ -7417,7 +7458,7 @@ function latestPractice(races) {
   const cid = cids.sort((a, b) => dateOf(b) - dateOf(a))[0];
   return { cid, sessions: PRACTICE_KEYS.filter(k => P[cid][k]) };
 }
-function TyreDegTool({ races, live, onBack }) {
+function TyreDegToolNow({ races, live, onBack }) {
   const RS = BtWeekend.races.slice().sort((a, b) => b.round - a.round), liveRace = !!(live && live.type === "RACE");
   // Prove libere solo se sono di un weekend dopo l'ultima gara con i dati (quello in corso o appena finito).
   const PL = (() => { const x = latestPractice(races); return x && !RS.some(r => r.circuitId === x.cid) ? x : null; })();
@@ -7476,7 +7517,7 @@ function TyreDegTool({ races, live, onBack }) {
 
 /* COMPAGNI A CONFRONTO: indice Over-Driving (quanto estrae un pilota dalla stessa macchina del compagno) e testa a testa
    in qualifica, passo gara e al traguardo, gara per gara del 2026. */
-function TeammatesTool({ races, onBack }) {
+function TeammatesToolNow({ races, onBack }) {
   const [team, setTeam] = useState("ferrari");
   const s = BtWk.teammates(BtWeekend, team), [A, B] = s.pair, tm = teamById(team);
   const lead = (s.index[A] || 0) >= (s.index[B] || 0) ? A : B, other = lead === A ? B : A;
@@ -8345,7 +8386,7 @@ function MapReplay({ file, title, onBack }) {
   );
 }
 
-function ArchiveScreen({ archive, weekend, calendar = [], initRound = null, onBack }) {
+function ArchiveScreenNow({ archive, weekend, calendar = [], initRound = null, onBack }) {
   const now26 = (weekend && Array.isArray(weekend.races) ? weekend.races : []).filter(r => r && r.drivers);
   const [years, setYears] = useState(null);           // null = si carica; [] = niente dal sito
   const [year, setYear] = useState(now26.length ? 2026 : null);
@@ -8598,7 +8639,7 @@ function ghostForNow(races, now) {
   return last ? ghostSessions().find(([id]) => GHOST_CIRCUIT[id] === last.r.circuitId) || null : null;
 }
 // init (25/10): aperto da un link della chat, sulla sessione, i piloti e la curva del link.
-function GhostLap({ sessionId, init = null, onBack }) {
+function GhostLapNow({ sessionId, init = null, onBack }) {
   const list = ghostSessions();
   const [sid, setSid] = useState(init && init.s && BtRealData[init.s] ? init.s : sessionId && BtRealData[sessionId] ? sessionId : list[0][0]);
   const S = BtRealData[sid], codes = Object.keys(S.laps);
@@ -14370,7 +14411,9 @@ function App() {
   const [, setF1Ver] = useState(0);
   useEffect(() => {
     let alive = true;
-    const load = () => F1Data.refresh().then(r => {
+    // 30/11: prima i dati dentro l'app (pezzo a parte, dopo il primo disegno), poi sopra quelli nuovi dal sito
+    const base = loadBtData().then(() => { if (alive) setF1Ver(v => v + 1); }, () => {});
+    const load = () => base.then(() => F1Data.refresh()).then(r => {
       if (alive && applyF1Data(r, { weekend: BtWeekend, ghostData: BtRealData, ghostSessions: GHOST_SESSIONS, ghostCircuit: GHOST_CIRCUIT })) setF1Ver(v => v + 1);
     }, () => {});
     load();
