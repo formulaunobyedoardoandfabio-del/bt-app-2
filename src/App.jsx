@@ -12,7 +12,6 @@ import BtLogic from "./logic/bt-logic";
 import BtInsights from "./logic/bt-insights";
 import DnfArtData from "./logic/dnf-art";
 import BtGhost from "./logic/bt-ghost";
-import BtWk from "./logic/bt-weekend";
 import BtHolidays from "./logic/holidays";
 import BtHeaderWords from "./logic/header-words";
 import BtPromo from "./logic/promo";   // 21/11: codici promo da 6 cifre
@@ -25,7 +24,7 @@ import BtContagiri from "./logic/contagiri";   // 21/11: contagiri circolare nel
 import PairLogic from "./logic/pair";   // 21/11: Collega PC (pair/<codice>)
 import QR from "./logic/qr";   // 21/11: QR del PC, senza librerie
 import Invite from "./logic/invite";   // 22/11: inviti in lega (QR, link, NFC)
-import { LiveOrb, TypeText, ChangelogCard, VanishCanvas, RollingText } from "./ui/effetti";
+import { LiveOrb, TypeText, VanishCanvas, RollingText } from "./ui/effetti";
 import { AppGuide, EnzoChat, DuoGuide, FlashSpot } from "./ui/guida";
 import { createArchive } from "./services/archive";
 import BtTrophyPro from "./logic/trophypro";
@@ -37,15 +36,12 @@ import Colors from "./logic/colors";
 import { filterNews, TYRES, LANES } from "./logic/newsfilter";
 import { classifySwipe, SWIPE, dragFollow, dragProgress, leaveTo } from "./logic/gesture";
 import { HELMET_DEFAULT, HELMET_PATTERNS, HELMET_VISORS, HELMET_FINISHES, cleanHelmet } from "./logic/helmet";
-import { qZones, zoneOf } from "./logic/qzones";
-import { TROPHIES, SECRET_NAME, SECRET_HOW, trophyProgress, medalOf, cleanTrophies, trophyDefs } from "./logic/trophies";
+import { TROPHIES, SECRET_NAME, trophyProgress, medalOf, cleanTrophies, trophyDefs } from "./logic/trophies";
 import CommonsData from "./data/commons-candidates";
 import F1 from "./data/f1-2026";
-import DriverLines from "./data/driver-lines";   // 15/11: frasi dei piloti nella scelta stile chess.com
-const { driverLine } = DriverLines;
 import AppData from "./services/appdata";
 import Compat from "./services/compat";
-import { createAccount, MESSAGES as ACCOUNT_MSG, messageOf, MIN_AGE, pwStrength } from "./services/account";
+import { createAccount, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from "./services/account";
 import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
 import { local, IMG_REF, uploadImage, loadImage as loadStoredImage, dropImage, errLog, dbGet, dbSet, dbDelete } from "./services/firebase";
@@ -68,7 +64,6 @@ import { parseSocial } from "./logic/social";
 import { cutWords, fixCut } from "./logic/words";
 import { RainGlass } from "./pioggia/Pioggia";
 import { rainSessionNow, isRainSession } from "./logic/rain";
-import ClassificaLega from "./fanta/ClassificaLega";
 import TrophiesScreen, { TrophiesCard } from "./gara/Trophies";
 import { computeGpTrophies } from "./logic/gp-trophies";
 import { buildStartGrid } from "./logic/start-grid";
@@ -83,7 +78,7 @@ import { createHighlights } from "./services/highlights";
 import HalfW from "./logic/halfway";
 import PitWallResult, { BoxOrOut, RedPlay, PitWallCard } from "./gara/PitWall";
 import { eventsLeft as champEventsLeft } from "./logic/champ-calc";
-import TrofeiPage, { TpConfetti } from "./profilo/TrofeiPage";
+import { TpConfetti } from "./profilo/TrofeiPage";
 import FantaSeason from "./logic/fanta-season";
 import { createFantaLeague } from "./services/fantaleague";
 import { createProfiles } from "./services/profiles";
@@ -128,12 +123,9 @@ function withBtData(Comp) {
 }
 const CircuitGuide = withBtData(CircuitGuideNow);
 const SpecClash = withBtData(SpecClashNow);
-const SetupScanner = withBtData(SetupScannerNow);
-const StrategyPredictor = withBtData(StrategyPredictorNow);
-const TyreDegTool = withBtData(TyreDegToolNow);
-const TeammatesTool = withBtData(TeammatesToolNow);
 const GhostLap = withBtData(GhostLapNow);
-const ArchiveScreen = lazy(() => import(/* webpackChunkName: "archivio" */ "./archivio/Archivio").then(m => ({ default: withBtData(m.default) })));
+const loadArchivio = () => import(/* webpackChunkName: "archivio" */ "./archivio/Archivio");
+const ArchiveScreen = lazy(() => loadArchivio().then(m => ({ default: withBtData(m.default) })));
 // 30/11 app più veloce, passo 2: le schermate grandi che non servono all'avvio stanno in file a parte e si scaricano
 // solo quando le apri (React.lazy). Usano da qui quello che serve tramite gli export in fondo al file.
 // Mentre il pezzo arriva: i LED di caricamento (full: a tutto schermo, sopra a tutto, come la schermata che si apre).
@@ -145,7 +137,24 @@ function LazyWait({ full = false }) {
     </div>
   );
 }
-const SecondScreen = lazy(() => import(/* webpackChunkName: "second-screen" */ "./second/SecondScreen"));
+const loadSecond = () => import(/* webpackChunkName: "second-screen" */ "./second/SecondScreen");
+const loadProfilo = () => import(/* webpackChunkName: "profilo" */ "./profilo/Profilo");
+const loadFanta = () => import(/* webpackChunkName: "fanta" */ "./fanta/Fanta");
+const SecondScreen = lazy(loadSecond);
+const ProfiloScreen = lazy(loadProfilo);
+const FantaScreen = lazy(loadFanta);
+const loadGarage = () => import(/* webpackChunkName: "garage" */ "./garage/Garage");
+const GarageScreen = lazy(loadGarage);
+// Poco dopo l'avvio, quando il telefono è libero, i pezzi si scaricano da soli: così aprire Profilo, Archivio o
+// Second Screen è subito pronto, ma non rallenta la prima schermata. Una volta sola.
+let lazyPrefetched = false;
+function prefetchLazy() {
+  if (lazyPrefetched) return;
+  lazyPrefetched = true;
+  const go = () => [loadFanta, loadGarage, loadProfilo, loadArchivio, loadSecond].forEach(f => f().catch(() => {}));
+  if (typeof window !== "undefined" && window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 4000 });
+  else setTimeout(go, 1500);
+}
 
 /* ── DESIGN TOKENS (matches the B&T concept style) ─────────────────── */
 // Tappa 3 (G01-G02): sfondo nero puro (schermi OLED) e il colore dei tasti scelto da chi usa l'app. applyTheme cambia
@@ -216,7 +225,6 @@ const trialDaysLeft = trial => trial ? Math.max(0, Math.ceil((trial.end - nowMs(
 // scritta a schermo: è la parte lenta, soprattutto nelle liste). memoFmt: uno per ogni combinazione di opzioni.
 const FMT_CACHE = new Map();
 const memoFmt = (locale, opts) => { const k = locale + JSON.stringify(opts); let f = FMT_CACHE.get(k); if (!f) { f = new Intl.DateTimeFormat(locale, opts); FMT_CACHE.set(k, f); } return f; };
-const fmtDay = ms => memoFmt("it-IT", { day: "numeric", month: "long", year: "numeric" }).format(new Date(ms));
 // Apre un link fuori dall'app: nell'APK col browser di sistema, sul web in una nuova scheda.
 const openUrl = url => {
   try { const B = window.Capacitor?.Plugins?.Browser; if (window.Capacitor?.isNativePlatform?.() && B) { B.open({ url }); return; } } catch (e) {}
@@ -691,7 +699,6 @@ const LAST_RACE_INIT = { raceId: "r15", name: "GP dell'Azerbaigian", type: "RACE
 // detto che l'app è scritta in gran parte con l'IA): in fondo alle note piccole (avviso F1, fonte dei prezzi del Fanta).
 const MADE_TAG = "#madebyhuman";
 const madeTag = () => <span data-made-tag="" style={{ whiteSpace: "nowrap" }}> {MADE_TAG}</span>;
-const FANTASY_SOURCE = "Prezzi e punti del gioco ufficiale F1 Fantasy dopo il GP dell'Azerbaigian (30/09/2026)";
 const TEAM_OF = Object.fromEntries(DRIVERS.map(d => [d.id, d.teamId]));
 // La tua squadra (demo): 5 piloti, 2 scuderie e il 2X. Budget = 100 M$ di partenza più il valore guadagnato in stagione.
 const FANTA_BUDGET = 108.1;
@@ -1902,9 +1909,7 @@ const ABOUT_INIT = { birth: null, follow: 1, fan: "vivo", years: 1 };   // valor
 // ricava da years. Per chi ha solo la fascia, il contachilometri parte da un valore dentro la fascia.
 const YEARS_MAX = 60;
 const followOf = y => (y == null ? null : y < 1 ? 0 : y <= 3 ? 1 : y <= 6 ? 2 : y <= 10 ? 3 : 4);
-const yearsOf = a => (a && Number.isInteger(a.years) ? a.years : a && a.follow != null ? [0, 2, 5, 8, 12][a.follow] ?? 1 : ABOUT_INIT.years);
-const yearsLabel = y => `${y} ${y === 1 ? "anno" : "anni"}`;
-const DEFAULT_BIRTH = 2000;   // primo scatto del manettino quando l'anno non è ancora indicato
+const yearsLabel = y => `${y} ${y === 1 ? "anno" : "anni"}`;   // primo scatto del manettino quando l'anno non è ancora indicato
 const BIRTH_YEARS = Array.from({ length: 2016 - 1935 + 1 }, (_, i) => 2016 - i);
 const fanLabel = id => (FAN_TYPES.find(f => f[0] === id) || [null, "–"])[1];
 // Anni da tifoso (G16): il contachilometri a rulli. Le cifre girano (transform) quando il valore cambia; si cambia con −
@@ -1943,54 +1948,6 @@ function OdometerYears({ id, value, onChange }) {
         </div>
         <button type="button" className="press" aria-label="Un anno in più" onClick={() => set(v + 1)} style={btn}>+</button>
         <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.dim }}>ANNI</span>
-      </div>
-    </div>
-  );
-}
-
-// Anno di nascita (G17): un manettino rotante, come quelli del volante. Ogni anno è uno scatto (tic e vibrazione); si
-// gira trascinando (in su o a destra = anno dopo, 14 px a scatto), con le frecce della tastiera o con i tasti accanto.
-// role="slider"; senza anno: "Non indicato" (il primo scatto porta al DEFAULT_BIRTH).
-const KNOB_DEG = 15;
-function BirthKnob({ id, value, onChange, min = 1935, max }) {
-  const set = y => { const v = y == null ? null : Math.max(min, Math.min(max, y)); if (v !== value) { onChange(v); if (v != null) { fx.play("tick"); fx.buzz("select"); } } };
-  const step = k => set(value == null ? Math.min(max, DEFAULT_BIRTH) : value + k);
-  const drag = useRef(null);
-  const down = e => { drag.current = { x: e.clientX, y: e.clientY, v: value == null ? Math.min(max, DEFAULT_BIRTH) : value, moved: false }; try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {} };
-  const move = e => {
-    const d = drag.current; if (!d) return;
-    const n = Math.round(((e.clientX - d.x) - (e.clientY - d.y)) / 14);
-    if (n !== 0 || d.moved) { d.moved = true; set(d.v + n); }
-  };
-  const up = () => { drag.current = null; };
-  const key = e => {
-    const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
-    if (k) { e.preventDefault(); step(k); }
-    else if (e.key === "Home") { e.preventDefault(); set(min); } else if (e.key === "End") { e.preventDefault(); set(max); }
-    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); set(null); }
-  };
-  const rot = value == null ? -30 : (value - min) * KNOB_DEG;
-  const small = { width: 30, height: 30, borderRadius: 9, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text, flexShrink: 0 };
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-      <div id={id} data-knob="" data-swipe-own="" role="slider" tabIndex={0} aria-label="Anno di nascita" aria-valuemin={min} aria-valuemax={max} aria-valuenow={value == null ? undefined : value} aria-valuetext={value == null ? "Non indicato" : String(value)}
-        onKeyDown={key} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-        style={{ position: "relative", width: 70, height: 70, flexShrink: 0, borderRadius: "50%", touchAction: "none", cursor: "grab", userSelect: "none", outlineOffset: 3 }}>
-        <svg viewBox="0 0 70 70" width="70" height="70" aria-hidden="true" style={{ position: "absolute", inset: 0 }}>
-          {Array.from({ length: 24 }, (_, i) => <line key={i} x1="35" y1="2" x2="35" y2={i % 6 ? 6 : 8} stroke={i % 6 ? "rgba(255,255,255,.25)" : "rgba(255,255,255,.55)"} strokeWidth="1.4" transform={`rotate(${i * 15} 35 35)`} />)}
-        </svg>
-        <span data-knob-dial="" className="knob-dial" style={{ position: "absolute", inset: 10, borderRadius: "50%", background: "radial-gradient(circle at 40% 35%, #3A3A44, #15151A 70%)", boxShadow: "0 4px 10px rgba(0,0,0,.7), inset 0 0 0 2px #2C2C34", transform: `rotate(${rot}deg)` }}>
-          {Array.from({ length: 12 }, (_, i) => <span key={i} style={{ position: "absolute", left: "50%", top: 1, width: 2, height: 6, marginLeft: -1, borderRadius: 1, background: "rgba(255,255,255,.12)", transformOrigin: "1px 24px", transform: `rotate(${i * 30}deg)` }} />)}
-          <span style={{ position: "absolute", left: "50%", top: 5, width: 4, height: 14, marginLeft: -2, borderRadius: 2, background: C.accentInk }} />
-        </span>
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: value == null ? 15 : 24, color: value == null ? C.muted : C.text }}>{value == null ? "Non indicato" : value}</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
-          <button type="button" className="press" aria-label="Anno prima" onClick={() => step(-1)} style={small}>−</button>
-          <button type="button" className="press" aria-label="Anno dopo" onClick={() => step(1)} style={small}>+</button>
-          {value != null && <button type="button" className="press" onClick={() => set(null)} style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 11.5, color: C.dim, textDecoration: "underline", marginLeft: 4 }}>Non indicare</button>}
-        </div>
       </div>
     </div>
   );
@@ -2092,56 +2049,6 @@ function BirthDateField({ id, value, onChange, minYear, maxYear }) {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-// Scheda "Su di te" del profilo: anno di nascita (manettino), da quanti anni segui la F1 (contachilometri), tipo di tifoso.
-function AboutCard({ about, onSave, startEdit = false, onDone = null }) {
-  const a = about || ABOUT_INIT;
-  const [edit, setEditRaw] = useState(startEdit);
-  const setEdit = v => { setEditRaw(v); if (!v && onDone) onDone(); };
-  useBack(edit, () => setEdit(false));
-  const [draft, setDraft] = useState(() => (startEdit ? { ...a, years: yearsOf(a) } : a));
-  const row = (key, label, value, first) => (
-    <div key={key} data-about-row={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "14px 16px", borderTop: first ? "none" : `1px solid ${C.divider}` }}>
-      <span style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.dim, whiteSpace: "nowrap" }}>{label}</span>
-      <span style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 14.5, color: C.text, textAlign: "right" }}>{value}</span>
-    </div>
-  );
-  const small = { fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted };
-  return (
-    <div data-about="" style={{ margin: "0 20px 22px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, padding: "0 2px" }}>
-        <span style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 15, color: C.muted }}>Su di te</span>
-        <div style={{ flex: 1 }} />
-        {!edit && <button className="press" aria-label="Modifica Su di te" onClick={() => { setDraft({ ...a, years: yearsOf(a) }); setEdit(true); }} style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.gold }}><Icon name="edit" size={14} color={C.gold} sw={2.2} />Modifica</button>}
-      </div>
-      <div style={{ borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-        {edit ? (
-          <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
-            <div>
-              <div style={{ ...small, marginBottom: 8 }}>Anno di nascita</div>
-              <BirthKnob id="aboutBirth" value={draft.birth || null} min={BIRTH_YEARS[BIRTH_YEARS.length - 1]} max={new Date(nowMs()).getFullYear() - MIN_AGE} onChange={v => setDraft(d => ({ ...d, birth: v }))} />
-            </div>
-            <OdometerYears id="aboutFollow" value={draft.years} onChange={v => setDraft(d => ({ ...d, years: v }))} />
-            <div>
-              <div style={{ ...small, marginBottom: 8 }}>Che tifoso sei?</div>
-              <FanTypePicker value={draft.fan} onChange={v => setDraft(d => ({ ...d, fan: v }))} />
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="press" onClick={() => setEdit(false)} style={{ flex: 1, padding: "12px 0", borderRadius: 12, background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.muted }}>Annulla</button>
-              <button className="press" onClick={() => { onSave && onSave({ birth: draft.birth || null, ...(a.birthDate ? { birthDate: Number(String(a.birthDate).slice(0, 4)) === draft.birth ? a.birthDate : null } : {}), follow: followOf(draft.years), fan: draft.fan, years: draft.years }); setEdit(false); }} style={{ flex: 1, padding: "12px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: "#fff" }}>Salva</button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {row("birth", a.birthDate ? "Data di nascita" : "Anno di nascita", a.birthDate ? fmtBirth(a.birthDate) : a.birth || "Non indicato", true)}
-            {row("follow", "Segue F1", Number.isInteger(a.years) ? yearsLabel(a.years) : FOLLOW_STEPS[a.follow] || "Non indicato")}
-            {row("fan", "Tipo fan", fanLabel(a.fan))}
-          </>
-        )}
-      </div>
     </div>
   );
 }
@@ -6426,72 +6333,6 @@ const SILLY_SEATS = [
   ["perez", "Contratto pluriennale (dal 2026)", true], ["bottas", "Contratto pluriennale (dal 2026)", true],
 ].map(([id, contract, confirmed]) => ({ id, contract, confirmed }));
 const sillyName = id => id === "altro" ? "Un altro pilota" : ((driverById(id) || {}).full || id);
-const sillyRenewPct = i => { const x = Math.sin((i + 3) * 12.9898 + 78.233) * 43758.5453; return Math.round(35 + (x - Math.floor(x)) * 45); };
-function SillySeason({ preds, onPredict, official, onBack }) {
-  const [tab, setTab] = useState("sedili");
-  const [openSeat, setOpenSeat] = useState(null);
-  useBack(!!openSeat, () => setOpenSeat(null));
-  const [draft, setDraft] = useState({});
-  const current = Object.fromEntries(SILLY_SEATS.map(s => [s.id, s.id]));
-  const board = BtLogic.sillyBoard({ official, current, mine: preds, seed: 27 });
-  const chip = (on, label, attrs, onClick) => <button key={label} className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ padding: "6px 9px", borderRadius: 9, background: on ? alpha(C.accentInk, .2) : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accentInk : C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: on ? C.text : C.muted }}>{label}</button>;
-  const seatRow = (s, i) => {
-    const d = driverById(s.id) || {}, off = official[s.id], pred = preds[s.id], open = !s.confirmed && !off;
-    const pts = off && pred ? BtLogic.sillyPoints({ pred, official: off, current: s.id }) : null;
-    return (
-      <div key={s.id} data-seat={s.id} data-seat-open={open ? "true" : "false"} style={{ padding: "10px 0", borderTop: `1px solid ${C.divider}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ width: 4, height: 30, borderRadius: 2, background: d.color || C.dim }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text }}>{d.full || s.id}</div>
-            <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.muted }}>{s.contract}</div>
-          </div>
-          <span style={{ padding: "3px 7px", borderRadius: 6, background: open ? "rgba(231,179,76,.16)" : "rgba(62,214,107,.14)", fontFamily: F_HEAD, fontWeight: 900, fontSize: 9.5, letterSpacing: .4, color: open ? C.gold : "#3ED66B", whiteSpace: "nowrap" }}>{off ? "UFFICIALE" : s.confirmed ? "UFFICIALE 2027" : "MERCATO APERTO"}</span>
-        </div>
-        {off && <p style={{ margin: "6px 0 0 12px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>Comunicato del {fmtDMY(off.at)}: nel 2027 c'è <b style={{ color: C.text }}>{sillyName(off.driver)}</b>.{pts ? <> La tua previsione: <b style={{ color: pts.points ? C.gold : C.text }}>+{pts.points} punti</b>{pts.right ? ` (pilota giusto +10${pts.bonus ? `, detto ${pts.days} giorni prima +${pts.bonus}` : ""}${pts.renewRight ? ", rinnovo giusto +5" : ""})` : pts.renewRight ? " (rinnovo giusto +5)" : ""}.</> : null}</p>}
-        {!off && pred && <p style={{ margin: "6px 0 0 12px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>La tua previsione: <b style={{ color: C.text }}>{sillyName(pred.pick)}</b> · {pred.renew === "rinnova" ? "Rinnova" : "Cambia scuderia"} · pubblicata il {fmtDMY(pred.at)}. Community: {sillyRenewPct(i)}% dice che {d.name || s.id} rinnova (demo).</p>}
-        {open && !pred && openSeat !== s.id && <button className="press" data-silly-open="" onClick={() => { setOpenSeat(s.id); setDraft({}); }} style={{ margin: "8px 0 0 12px", padding: "7px 12px", borderRadius: 10, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>PREVEDI IL 2027</button>}
-        {open && !pred && openSeat === s.id && (
-          <div data-silly-form="" style={{ margin: "8px 0 0 12px", padding: 10, borderRadius: 12, background: "rgba(255,255,255,.04)", border: `1px solid ${C.border}` }}>
-            <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11.5, color: C.text, marginBottom: 6 }}>Chi guiderà questo sedile nel 2027?</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 10 }}>{[...SILLY_SEATS.map(x => x.id), "altro"].map(id => chip(draft.pick === id, id === "altro" ? "Un altro" : driverCode(driverById(id)), { "data-silly-pick": id }, () => setDraft(x => ({ ...x, pick: id }))))}</div>
-            <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11.5, color: C.text, marginBottom: 6 }}>{d.name || s.id}: rinnova o cambia scuderia?</div>
-            <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>{[["rinnova", "Rinnova"], ["cambia", "Cambia scuderia"]].map(([k, l]) => chip(draft.renew === k, l, { "data-silly-renew": k }, () => setDraft(x => ({ ...x, renew: k }))))}</div>
-            <button className="press" data-silly-publish="" disabled={!(draft.pick && draft.renew)} onClick={() => { if (!(draft.pick && draft.renew)) return; onPredict(s.id, { pick: draft.pick, renew: draft.renew, at: nowMs() }); setOpenSeat(null); }} style={{ width: "100%", padding: "10px 0", borderRadius: 11, background: draft.pick && draft.renew ? C.accent : alpha(C.accent, .3), fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>PUBBLICA LA PREVISIONE</button>
-          </div>
-        )}
-      </div>
-    );
-  };
-  return (
-    <div className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="SILLY SEASON PREDICTOR" sub="Mercato piloti 2027: indovina chi guiderà dove. Prima lo dici, più punti fai quando arriva il comunicato." onBack={onBack} />
-      <div style={{ display: "flex", gap: 6, padding: "0 16px 10px" }}>{[["sedili", "Sedili"], ["classifica", "Classifica"]].map(([k, l]) => <button key={k} className="press" data-silly-tab={k} aria-pressed={tab === k ? "true" : "false"} onClick={() => setTab(k)} style={{ flex: 1, padding: "9px 0", borderRadius: 11, background: tab === k ? C.accent : C.card, border: `1px solid ${tab === k ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: tab === k ? "#fff" : C.muted }}>{l}</button>)}</div>
-      {tab === "sedili" ? (
-        <div style={{ padding: "0 16px 18px" }}>
-          <p style={{ margin: "0 0 6px", fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>Contratti aggiornati al 29/09/2026 (RacingNews365, Crash.net, The Race). I comunicati ufficiali li registra il Pannello Admin.</p>
-          {TEAMS.map(t => { const seats = SILLY_SEATS.map((s, i) => [s, i]).filter(([s]) => (driverById(s.id) || {}).teamId === t.id); return seats.length ? (
-            <div key={t.id} style={{ marginTop: 8 }}>
-              <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: t.color || C.gold }}>{t.name.toUpperCase()}</div>
-              {seats.map(([s, i]) => seatRow(s, i))}
-            </div>
-          ) : null; })}
-        </div>
-      ) : (
-        <div style={{ padding: "0 16px 18px" }}>
-          {board.map((r, i) => (
-            <div key={r.name} data-silly-row="" data-me={r.me ? "true" : "false"} data-points={r.points} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 11, marginBottom: 5, background: r.me ? alpha(C.accentInk, .14) : C.card, border: `1px solid ${r.me ? C.accentInk : C.border}` }}>
-              <span style={{ width: 20, fontFamily: F_HEAD, fontWeight: 900, fontSize: 13, color: i < 3 ? C.gold : C.muted }}>{i + 1}</span>
-              <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: r.me ? 800 : 600, fontSize: 12.5, color: C.text }}>{r.name}</span>
-              <span style={{ flexShrink: 0, whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: C.text }}>{r.points} pt</span>
-            </div>
-          ))}
-          <p style={{ margin: "8px 2px 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>Come si fanno punti: 10 per il pilota giusto, più un bonus per quanto prima l'avevi detto (60 giorni o più +20, 30 +15, 14 +10, 7 +5); +5 se indovini se il pilota rinnova o cambia. Le previsioni degli altri tifosi sono simulate (demo).</p>
-        </div>
-      )}
-    </div>
-  );
-}
 
 // DRAG VS DOWNFORCE: ala posteriore e altezza da terra per la pista scelta (stima didattica B&T).
 const AERO_SHARE = {};
@@ -6710,494 +6551,11 @@ function SpecClashNow({ a: a0, b: b0, races }) {
 function ClashTool({ races, onBack }) {
   return <div className="scrollcol" style={{ height: "100%" }}><GameHeader title="CIRCUIT SPEC CLASH" sub="Due piste a confronto: Safety Car, sorpassi, frenate, gas a tavoletta e carico aerodinamico." onBack={onBack} /><SpecClash a="it-1922" b="mc-1929" races={races} /></div>;
 }
-
-/* ── WEEKEND DI GARA: strumenti del Garage con i dati veri 2026 ─────── */
-// Logica: app-preview/bt-weekend.js (BtWk, testata in rtest/weekend.test.js). Dati: app-preview/real-weekend.js
-// (BtWeekend: prove libere di Sepang e Baku, qualifiche e gare 2026, da TracingInsights/FastF1).
-const COMP_UI = { S: [LED_RED, "Morbide", "#fff"], M: ["#F2C230", "Medie", "#15120A"], H: ["#F4F2EF", "Dure", "#15120A"], I: ["#3ED66B", "Intermedie", "#0A0A0C"], W: ["#4C8DFF", "Da bagnato", "#fff"], "?": ["#86858C", "Sconosciute", "#fff"] };
-const compUi = c => COMP_UI[c] || COMP_UI["?"];
-const TEAM_SHORT = { mclaren: "MCL", redbull: "RBR", mercedes: "MER", ferrari: "FER", williams: "WIL", racingbulls: "RB", astonmartin: "AST", haas: "HAA", audi: "AUD", alpine: "ALP", cadillac: "CAD" };
-const roundOfCircuit = cid => CIRCUIT_IDS.indexOf(cid) + 1;
 const fmtLapMs = ms => ms ? LiveSim.fmtLap(ms / 1000) : "–";
-const fmtDec = (v, d = 2) => Math.abs(v).toFixed(d).replace(".", ",");
-const sgn = (v, d = 2) => (v >= 0 ? "+" : "−") + fmtDec(v, d);
-const surnameOf = code => ghostInfo(code).name.split(" ").slice(-1)[0];
-const driverOfCode = code => DRIVERS.find(d => driverCode(d) === code) || null;
-const circuitShort = (races, cid) => { const r = races.find(x => x.circuitId === cid); return r ? shortCircuit(r) : cid; };
-const raceNameOfCid = (races, cid) => { const r = races.find(x => x.circuitId === cid); return r ? r.name : cid; };
-const WK_CARD = { margin: "0 16px 12px", padding: 12, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` };
-const WkLabel = ({ children, style }) => <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 6, ...style }}>{children}</div>;
-const WkNote = ({ children }) => <p style={{ margin: "0 18px 18px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>{children}</p>;
-const WkChip = ({ attrs, on, onClick, children, color }) => <button className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ flex: "0 0 auto", display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 11px", borderRadius: 10, background: on ? (color || C.accent) : "rgba(255,255,255,.05)", border: `1px solid ${on ? (color || C.accent) : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: "#fff", whiteSpace: "nowrap" }}>{children}</button>;
-const CompDot = ({ c, size = 10 }) => <span aria-hidden="true" style={{ display: "inline-block", width: size, height: size, borderRadius: "50%", flexShrink: 0, background: compUi(c)[0], boxShadow: "0 0 0 1.5px rgba(0,0,0,.5)" }} />;
-
-/* SCANNER DELL'ASSETTO: prove libere vere. Per ogni scuderia velocità di punta e velocità minima nelle curve medie e
-   veloci (dal giro più veloce dei due piloti) contro la mediana del gruppo, e i programmi di lavoro (long run). */
-const SETUP_LABEL = { scarico: ["ALA SCARICA", "#4C8DFF", "Ala più scarica della media: guadagna sui rettilinei e perde nelle curve medio-veloci."], carico: ["PIÙ CARICO", "#E7B34C", "Più carico aerodinamico: va forte in curva e paga qualcosa in rettilineo."], efficiente: ["EFFICIENTE", "#3ED66B", "Veloce sia in rettilineo sia in curva: una delle vetture più efficienti di questa sessione."], difficolta: ["IN DIFFICOLTÀ", "#FF5A5F", "Lenta sia in rettilineo sia in curva: sta ancora cercando l'assetto giusto."], medio: ["NELLA MEDIA", C.muted, "Assetto nella media del gruppo."] };
-const runText = r => r.kind === "long" ? `Long run · ${r.laps} giri sulle ${compUi(r.c)[1]} · media ${fmtLapMs(r.avg)}` : `${r.n > 1 ? `Simulazioni di qualifica: ${r.n}, la migliore` : "Simulazione di qualifica"} · ${compUi(r.c)[1]} · ${fmtLapMs(r.best)}`;
-function SetupScannerNow({ races, onBack }) {
-  const P = BtWeekend.practice, weekends = Object.keys(P).sort((a, b) => roundOfCircuit(b) - roundOfCircuit(a));
-  const [cid, setCid] = useState(weekends[0]);
-  const sesList = Object.keys(P[cid]);
-  const [ses0, setSes] = useState(sesList[sesList.length - 1]);
-  const ses = P[cid][ses0] ? ses0 : sesList[sesList.length - 1], S = P[cid][ses];
-  const prof = BtWk.profile(S);
-  const [sel0, setSel] = useState(null);
-  const sel = prof.teams.find(t => t.team === sel0) || prof.teams[0];
-  const sesBest = Math.min(...prof.teams.map(t => t.best));
-  const W = 340, H = 236, L = 34, R = 10, T = 12, B = 30;
-  const xs = prof.teams.map(t => t.top), ys = prof.teams.map(t => t.corner);
-  const x0 = Math.floor(Math.min(...xs) - 2), x1 = Math.ceil(Math.max(...xs) + 3), y0 = Math.floor(Math.min(...ys) - 1.5), y1 = Math.ceil(Math.max(...ys) + 1.5);
-  const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
-  const ticks = (a, b, n) => { const st = Math.max(1, Math.round((b - a) / n)), out = []; for (let v = Math.ceil(a / st) * st; v <= b; v += st) out.push(v); return out; };
-  // Etichette delle scuderie accanto al punto, spostate se si sovrappongono.
-  const boxes = prof.teams.map(t => [X(t.top) - 7, Y(t.corner) + 7, 14]), labels = prof.teams.map(t => {
-    const px = X(t.top), py = Y(t.corner), wl = TEAM_SHORT[t.team].length * 6.2 + 2;
-    const tries = [[px + 9, py + 3.5], [px + 9, py - 7], [px + 9, py + 14], [px - 9 - wl, py + 3.5], [px - 9 - wl, py - 7], [px - 9 - wl, py + 14]];
-    const fits = ([x, y]) => x >= L && x + wl <= W - 2 && y - 9 >= T && y <= H - B && !boxes.some(b => x < b[0] + b[2] && x + wl > b[0] && y - 9 < b[1] && y > b[1] - (b[2] === 14 ? 14 : 9));
-    const [x, y] = tries.find(fits) || tries[0]; boxes.push([x, y, wl]); return [x, y];
-  });
-  const lab = SETUP_LABEL[sel.label];
-  const longs = prof.teams.filter(t => t.long).sort((a, b) => a.long.avg - b.long.avg);
-  const row = (k, v) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 0", borderTop: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 12.5, color: C.muted }}><span>{k}</span><b style={{ color: C.text, fontFamily: F_HEAD, whiteSpace: "nowrap" }}>{v}</b></div>;
-  return (
-    <div data-setup="" className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="SCANNER DELL'ASSETTO" sub="Prove libere vere: chi ha scaricato l'ala, chi cerca carico e chi ha già fatto la simulazione di gara." onBack={onBack} />
-      <div style={WK_CARD}>
-        <WkLabel>WEEKEND</WkLabel>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>{weekends.map((w, i) => <WkChip key={w} attrs={{ "data-setup-weekend": w }} on={w === cid} onClick={() => { setCid(w); setSel(null); }}>{circuitShort(races, w)}{i === 0 ? " · ultimo" : ""}</WkChip>)}</div>
-        <div style={{ display: "flex", gap: 6 }}>{sesList.map(k => <WkChip key={k} attrs={{ "data-setup-session": k }} on={k === ses} onClick={() => { setSes(k); setSel(null); }}>{k}</WkChip>)}</div>
-      </div>
-      <div style={{ ...WK_CARD, padding: "10px 8px 8px" }}>
-        <div style={{ padding: "0 4px 4px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{raceNameOfCid(races, cid).toUpperCase()} · {(SES_NAME_IT[ses] || ses).toUpperCase()}</div>
-        <div style={{ position: "relative" }}>
-          <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: "100%" }} role="img" aria-label="Velocità di punta contro velocità in curva per scuderia">
-            {ticks(x0, x1, 5).map(v => <g key={"x" + v}><line x1={X(v)} x2={X(v)} y1={T} y2={H - B} stroke="rgba(255,255,255,.06)" /><text x={X(v)} y={H - B + 12} textAnchor="middle" fill={C.dim} fontFamily={F_BODY} fontSize="8.5">{v}</text></g>)}
-            {ticks(y0, y1, 4).map(v => <g key={"y" + v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke="rgba(255,255,255,.06)" /><text x={L - 4} y={Y(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8.5">{v}</text></g>)}
-            <line x1={X(prof.mTop)} x2={X(prof.mTop)} y1={T} y2={H - B} stroke="rgba(255,255,255,.28)" strokeDasharray="3 4" />
-            <line x1={L} x2={W - R} y1={Y(prof.mCorner)} y2={Y(prof.mCorner)} stroke="rgba(255,255,255,.28)" strokeDasharray="3 4" />
-            {[["PIÙ CARICO", L + 4, T + 9, "start"], ["EFFICIENTI", W - R - 4, T + 9, "end"], ["IN DIFFICOLTÀ", L + 4, H - B - 5, "start"], ["ALA SCARICA", W - R - 4, H - B - 5, "end"]].map(([t, x, y, a]) => <text key={t} x={x} y={y} textAnchor={a} fill="rgba(255,255,255,.32)" fontFamily={F_HEAD} fontWeight="800" fontSize="8.5" letterSpacing=".6">{t}</text>)}
-            {prof.teams.map((t, i) => { const tm = teamById(t.team), on = t.team === sel.team; return <g key={t.team}><circle cx={X(t.top)} cy={Y(t.corner)} r={on ? 8 : 6} fill={tm ? tm.color : C.dim} stroke={on ? "#fff" : C.card} strokeWidth="2" /><text x={labels[i][0]} y={labels[i][1]} fill={on ? C.text : C.muted} fontFamily={F_HEAD} fontWeight="800" fontSize="9.5">{TEAM_SHORT[t.team]}</text></g>; })}
-            <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" fill={C.dim} fontFamily={F_BODY} fontSize="9">Velocità di punta (km/h) →</text>
-          </svg>
-          {prof.teams.map(t => { const tm = teamById(t.team); return <button key={t.team} className="press" data-setup-dot={t.team} aria-label={`${tm ? tm.name : t.team}: ${Math.round(t.top)} km/h in rettilineo, ${Math.round(t.corner)} km/h in curva`} onClick={() => setSel(t.team)} style={{ position: "absolute", left: X(t.top) / W * 100 + "%", top: Y(t.corner) / H * 100 + "%", width: 26, height: 26, transform: "translate(-50%, -50%)", borderRadius: "50%", background: "transparent" }} />; })}
-        </div>
-        <div style={{ padding: "2px 4px 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.4 }}>↑ Velocità minima nelle curve medie e veloci (km/h). Righe tratteggiate: la mediana del gruppo. Tocca una scuderia.</div>
-      </div>
-      {sel && (() => { const tm = teamById(sel.team); return (
-        <div data-setup-team={sel.team} style={WK_CARD}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ width: 4, height: 22, borderRadius: 2, background: tm ? tm.color : C.dim }} />
-            <b style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text }}>{tm ? tm.name : sel.team}</b>
-            <span data-setup-label={sel.label} style={{ padding: "2px 8px", borderRadius: 7, background: "rgba(255,255,255,.06)", border: `1px solid ${lab[1]}`, fontFamily: F_HEAD, fontWeight: 900, fontSize: 11, color: lab[1] }}>{lab[0]}</span>
-          </div>
-          <p style={{ margin: "6px 0 4px", fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.45 }}>{lab[2]} In rettilineo {sgn(sel.dTop, 1)} km/h e in curva {sgn(sel.dCorner, 1)} km/h rispetto alla mediana del gruppo.</p>
-          {row("Velocità di punta", `${Math.round(sel.top)} km/h`)}
-          {row("In curva (medie e veloci)", `${Math.round(sel.corner)} km/h`)}
-          {sel.slow != null && row("Nelle curve lente", `${Math.round(sel.slow)} km/h`)}
-          {sel.full != null && row("Gas a tavoletta", `${Math.round(sel.full)}% del giro`)}
-          {sel.drivers.map(code => { const E = S[code], all = BtWk.runs(E), qs = all.filter(r => r.kind === "quali"), qb = qs.slice().sort((a, b) => a.best - b.best)[0];
-            const rs = [...(qb ? [{ ...qb, n: qs.length }] : []), ...all.filter(r => r.kind === "long")]; return (
-            <div key={code} style={{ padding: "8px 0 2px", borderTop: `1px solid ${C.divider}` }}>
-              <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text }}>{ghostInfo(code).name} · {fmtLapMs(E.best && E.best.ms)} <span style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 11, color: C.dim }}>{E.best && E.best.ms === sesBest ? "il più veloce della sessione" : E.best ? `${sgn((E.best.ms - sesBest) / 1000, 3)} s dal migliore` : ""}</span></div>
-              {rs.length ? rs.map((r, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, fontFamily: F_BODY, fontSize: 12, color: C.muted }}><CompDot c={r.c} />{runText(r)}</div>) : <div style={{ marginTop: 4, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Pochi giri: nessun programma riconoscibile.</div>}
-            </div>
-          ); })}
-        </div>
-      ); })()}
-      <div style={WK_CARD}>
-        <WkLabel>PASSO GARA DELLE LONG RUN · {ses}</WkLabel>
-        {longs.length ? longs.map((t, i) => { const tm = teamById(t.team); return (
-          <div key={t.team} data-setup-long={t.team} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderTop: i ? `1px solid ${C.divider}` : "none", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>
-            <b style={{ width: 16, fontFamily: F_HEAD, color: i < 3 ? C.gold : C.muted }}>{i + 1}</b><span style={{ width: 3, height: 14, borderRadius: 2, background: tm ? tm.color : C.dim }} />
-            <span style={{ flex: 1, minWidth: 0 }}><b style={{ color: C.text }}>{tm ? tm.name : t.team}</b> · {t.long.code} · {t.long.laps} giri <CompDot c={t.long.c} size={8} /></span>
-            <b style={{ fontFamily: F_HEAD, color: C.text }}>{fmtLapMs(t.long.avg)}</b>
-          </div>
-        ); }) : <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>In questa sessione nessuna squadra ha fatto una simulazione di gara.</p>}
-        <p style={{ margin: "6px 0 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.4 }}>Media dei giri costanti di almeno 5 giri di fila. La benzina a bordo non si sa: è un indizio, non una classifica.</p>
-      </div>
-      <WkNote>Dati veri: TracingInsights (github.com/TracingInsights/2026), dati FastF1 dal live timing di Formula 1. Velocità dalla telemetria del giro più veloce di ogni pilota (circa 4 campioni al secondo). Nel 2026 la velocità di punta dipende anche da come si usa la batteria: l'assetto è una stima B&T. Solo per l'anteprima.</WkNote>
-    </div>
-  );
-}
-const SES_NAME_IT = { FP1: "Prove libere 1", FP2: "Prove libere 2", FP3: "Prove libere 3" };
 
 /* TIRE STRATEGY PREDICTOR: la strategia sulla linea dei giri (mescole e soste, si trascinano), chiusa 15 minuti prima
    del via. Punti contro la strategia vera del vincitore e del podio; allenamento sulle gare 2026 già corse. */
 const raceStartMs = r => { const w = ((CIRCUIT_INFO[r.circuitId] || {}).weekend || []).find(s => s.key === "RACE"); return w ? Date.parse(w.utc) : Date.parse(r.date + "T13:00:00Z"); };
-const defaultStints = laps => [{ c: "M", to: Math.round(laps * 0.4) }, { c: "H", to: laps }];
-const stintsText = (st, laps) => `${st.length - 1} ${st.length - 1 === 1 ? "sosta" : "soste"}: ` + st.map((s, i) => `${compUi(s.c)[1]} (${i ? st[i - 1].to + 1 : 1}-${s.to})`).join(" → ");
-function StrategyBuilder({ laps, value, onChange, locked }) {
-  const drag = useRef(null);
-  const [pick, setPick] = useState(0);
-  const set = v => !locked && onChange(v);
-  const moveTo = (i, lap) => { const lo = (i ? value[i - 1].to : 0) + 3, hi = value[i + 1].to - 3; const to = Math.max(lo, Math.min(hi, lap)); if (to !== value[i].to) set(value.map((s, k) => k === i ? { ...s, to } : s)); };
-  const onMove = e => { if (drag.current == null) return; const r = e.currentTarget.getBoundingClientRect(); moveTo(drag.current, Math.round((e.clientX - r.left) / r.width * laps)); };
-  const cycle = i => set(value.map((s, k) => k === i ? { ...s, c: { S: "M", M: "H", H: "S" }[s.c] || "M" } : s));
-  const add = () => { if (value.length >= 4) return; let bi = 0, bl = 0; value.forEach((s, i) => { const n = s.to - (i ? value[i - 1].to : 0); if (n > bl) { bl = n; bi = i; } }); const from = bi ? value[bi - 1].to : 0, mid = from + Math.round(bl / 2); const v = value.slice(); v.splice(bi, 1, { c: value[bi].c, to: mid }, { c: value[bi].c === "H" ? "M" : "H", to: value[bi].to }); set(v); setPick(bi); };
-  const remove = () => { if (value.length <= 1) return; const v = value.slice(0, -1); v[v.length - 1] = { ...v[v.length - 1], to: laps }; set(v); setPick(0); };
-  const warn = BtWk.validatePred(value, laps).warnings;
-  const p = Math.min(pick, value.length - 2);
-  return (
-    <div data-strat-builder="">
-      <div data-swipe-own="" onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }} style={{ position: "relative", height: 48, margin: "6px 0 4px", borderRadius: 12, background: "rgba(255,255,255,.04)", touchAction: "none" }}>
-        {value.map((s, i) => { const from = i ? value[i - 1].to + 1 : 1, n = s.to - from + 1, u = compUi(s.c); return (
-          <button key={"s" + i} className="press" data-strat-stint={i} data-compound={s.c} aria-label={`Stint ${i + 1}: ${u[1]}, ${n} giri. Tocca per cambiare mescola`} disabled={locked} onClick={() => cycle(i)}
-            style={{ position: "absolute", top: 0, bottom: 0, left: `calc(${(from - 1) / laps * 100}% + 1px)`, width: `calc(${n / laps * 100}% - 2px)`, borderRadius: 10, background: u[0], fontFamily: F_HEAD, fontWeight: 900, fontSize: 12, color: u[2], overflow: "hidden", whiteSpace: "nowrap" }}>{n >= 6 ? `${s.c} · ${n}` : s.c}</button>
-        ); })}
-        {!locked && value.slice(0, -1).map((s, i) => (
-          <span key={"p" + i} data-strat-pit={i} data-lap={s.to} role="slider" aria-label={`Sosta ${i + 1} al giro ${s.to}`} aria-valuenow={s.to} onPointerDown={() => { drag.current = i; setPick(i); }}
-            style={{ position: "absolute", top: -6, bottom: -6, left: `${s.to / laps * 100}%`, width: 22, transform: "translateX(-50%)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "ew-resize", touchAction: "none" }}>
-            <span style={{ width: 6, height: 40, borderRadius: 3, background: "#0A0A0C", border: `2px solid ${i === p ? C.gold : "#fff"}` }} />
-          </span>
-        ))}
-      </div>
-      <div style={{ position: "relative", height: 14, marginBottom: 6 }}>{[1, ...Array.from({ length: Math.floor(laps / 10) }, (_, k) => (k + 1) * 10).filter(v => v < laps - 3), laps].map(v => <span key={v} style={{ position: "absolute", left: `${(v - 0.5) / laps * 100}%`, transform: "translateX(-50%)", fontFamily: F_BODY, fontSize: 9.5, color: C.dim }}>{v}</span>)}</div>
-      {value.slice(0, -1).map((s, i) => (
-        <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", borderTop: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 12.5, color: C.muted }}>
-          <span style={{ flex: 1 }}>Sosta {i + 1}: <b style={{ color: C.text }}>giro {s.to}</b> · da {compUi(s.c)[1]} a {compUi(value[i + 1].c)[1]}</span>
-          {!locked && <>
-            <button className="press" data-strat-minus={i} aria-label={`Sosta ${i + 1} un giro prima`} onClick={() => { setPick(i); moveTo(i, s.to - 1); }} style={{ width: 32, height: 30, borderRadius: 9, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text }}>−</button>
-            <button className="press" data-strat-plus={i} aria-label={`Sosta ${i + 1} un giro dopo`} onClick={() => { setPick(i); moveTo(i, s.to + 1); }} style={{ width: 32, height: 30, borderRadius: 9, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text }}>+</button>
-          </>}
-        </div>
-      ))}
-      {!locked && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-        <button className="press" data-strat-add="" disabled={value.length >= 4} onClick={add} style={{ flex: 1, padding: "9px 0", borderRadius: 10, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: value.length >= 4 ? C.dim : C.text }}>+ Sosta</button>
-        <button className="press" data-strat-remove="" disabled={value.length <= 1} onClick={remove} style={{ flex: 1, padding: "9px 0", borderRadius: 10, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: value.length <= 1 ? C.dim : C.text }}>− Sosta</button>
-      </div>}
-      {!locked && <p style={{ margin: "6px 0 0", fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>Tocca uno stint per cambiare mescola, trascina le righe bianche (o usa − e +) per spostare le soste.</p>}
-      {warn.map(x => <p key={x} data-strat-warn="" style={{ margin: "8px 0 0", padding: "7px 10px", borderRadius: 10, background: "rgba(242,194,48,.12)", border: "1px solid rgba(242,194,48,.4)", fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: TIMING.yellow }}>{x}</p>)}
-    </div>
-  );
-}
-// Strategie vere (una riga per pilota, gli stint colorati sulla linea dei giri).
-function StrategyBars({ rows, laps }) {
-  return (
-    <div>
-      {rows.map(r => (
-        <div key={r.key} data-strat-real={r.key} style={{ display: "flex", alignItems: "center", gap: 6, margin: "3px 0" }}>
-          <span style={{ width: 46, flexShrink: 0, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: r.me ? C.gold : C.text, whiteSpace: "nowrap" }}>{r.label}</span>
-          <span style={{ position: "relative", flex: 1, height: 16 }}>{r.st.map((s, i) => { const from = s.from, n = s.to - from + 1, u = compUi(s.c); return <span key={i} style={{ position: "absolute", top: 0, bottom: 0, left: `calc(${(from - 1) / laps * 100}% + 1px)`, width: `calc(${n / laps * 100}% - 2px)`, borderRadius: 4, background: u[0], fontFamily: F_HEAD, fontWeight: 900, fontSize: 9, lineHeight: "16px", color: u[2], textAlign: "center", overflow: "hidden" }}>{n / laps > 0.06 ? s.c : ""}</span>; })}</span>
-        </div>
-      ))}
-      <div style={{ display: "flex", gap: 10, marginTop: 6, paddingLeft: 52, fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>{["S", "M", "H"].map(c => <span key={c} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><CompDot c={c} size={8} />{c} = {compUi(c)[1]}</span>)}</div>
-    </div>
-  );
-}
-function StrategyResult({ R, pred, races }) {
-  const res = BtWk.strategyPoints(pred, R); if (!res) return null;
-  const win = BtWk.strategy(R.drivers[res.winner]);
-  const order = Object.entries(R.drivers).filter(([, D]) => D.pos).sort((a, b) => a[1].pos - b[1].pos).slice(0, 10);
-  const parts = [["Soste", res.parts.stops, `il vincitore ne ha fatte ${win.length - 1}`], ["Mescole", res.parts.compounds, "4 punti per ogni stint con la sua mescola"], ["Pit stop", res.parts.laps, "6 entro 2 giri dalla sua sosta, 3 entro 5"], ["Podio", res.parts.podium, "5 se le mescole sono come quelle di un pilota sul podio"]];
-  return (
-    <div data-strat-result="" style={{ marginTop: 12 }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}><b style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 28, color: C.gold }}>{res.total}</b><span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text }}>punti</span></div>
-      <p style={{ margin: "2px 0 8px", fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.45 }}>Ha vinto <b>{ghostInfo(res.winner).name}</b> con {stintsText(win.map(s => ({ c: s.c, to: s.to })), R.laps)}.</p>
-      {parts.map(([k, v, why]) => <div key={k} style={{ display: "flex", gap: 8, padding: "5px 0", borderTop: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 12, color: C.muted }}><span style={{ width: 70, color: C.text, fontWeight: 600 }}>{k}</span><span style={{ flex: 1 }}>{why}</span><b style={{ fontFamily: F_HEAD, color: v ? "#3ED66B" : C.dim }}>+{v}</b></div>)}
-      <WkLabel style={{ marginTop: 12 }}>LE STRATEGIE VERE · {raceNameOfCid(races, R.circuitId).toUpperCase()}</WkLabel>
-      <StrategyBars laps={R.laps} rows={[{ key: "me", label: "TU", me: true, st: pred.map((s, i) => ({ c: s.c, from: i ? pred[i - 1].to + 1 : 1, to: s.to })) }, ...order.map(([code, D]) => ({ key: code, label: `P${D.pos} ${code}`, st: BtWk.strategy(D) }))]} />
-    </div>
-  );
-}
-function StrategyPredictorNow({ races, preds = {}, onSave, onBack }) {
-  const now = nowMs();
-  const target = races.find(r => raceStartMs(r) + 3 * 3600e3 > now);
-  const [tab, setTab] = useState("next");
-  const past = BtWeekend.races.slice().sort((a, b) => b.round - a.round);
-  const [pc, setPc] = useState(past[0].circuitId);
-  const [trial, setTrial] = useState({});
-  const [shown, setShown] = useState({});
-  const info = target ? CIRCUIT_INFO[target.circuitId] : null, laps = info ? info.laps : 56;
-  const start = target ? raceStartMs(target) : 0, lockAt = start - 15 * 60e3, locked = now >= lockAt;
-  const mine = target && preds[target.id];
-  const [draft, setDraft] = useState(null);
-  const cur = draft || (mine ? mine.stints : defaultStints(laps));
-  const realNext = target ? BtWeekend.races.find(r => r.round === target.round) : null;
-  const comm = target ? BtWk.communityPicks(target.round, laps) : [];
-  const myKey = (mine ? mine.stints : cur).map(s => s.c).join("");
-  const PR = past.find(r => r.circuitId === pc), ptrial = trial[pc] || defaultStints(PR.laps);
-  return (
-    <div data-strat="" className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="TIRE STRATEGY PREDICTOR" sub="Disegna la strategia della gara: mescole e giri delle soste. Si chiude 15 minuti prima del via." onBack={onBack} />
-      <div style={{ display: "flex", gap: 6, margin: "0 16px 12px" }}>
-        <WkChip attrs={{ "data-strat-tab": "next" }} on={tab === "next"} onClick={() => setTab("next")}>Prossima gara</WkChip>
-        <WkChip attrs={{ "data-strat-tab": "past" }} on={tab === "past"} onClick={() => setTab("past")}>Allenati sulle gare vere</WkChip>
-      </div>
-      {tab === "next" && (target ? (
-        <>
-          <div style={WK_CARD}>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text }}>{target.name}</div>
-            <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, marginBottom: 6 }}>{laps} giri · via {fmtRome(start)} (ora italiana)</div>
-            {locked ? <p data-strat-locked="" style={{ margin: "0 0 8px", padding: "8px 10px", borderRadius: 10, background: "rgba(255,255,255,.05)", fontFamily: F_BODY, fontWeight: 600, fontSize: 12.5, color: C.text }}><Icon name="lock" size={12} color={C.gold} /> Previsione chiusa: {now >= start ? "la gara è partita" : "manca meno di un quarto d'ora al via"}.</p>
-              : <p style={{ margin: "0 0 8px", fontFamily: F_BODY, fontSize: 12.5, color: C.text }}>Si chiude {fmtRome(lockAt)} (ora italiana), 15 minuti prima del via.</p>}
-            {(!locked || mine) && <StrategyBuilder laps={laps} value={cur} onChange={setDraft} locked={locked} />}
-            {!locked && <button className="press" data-strat-publish="" onClick={() => { onSave(target.id, cur); setDraft(null); }} style={{ width: "100%", marginTop: 12, padding: "12px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: "#fff" }}>{mine ? "AGGIORNA LA STRATEGIA" : "PUBBLICA LA STRATEGIA"}</button>}
-            {mine && <p data-strat-saved="" style={{ margin: "10px 0 0", fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.4 }}><b style={{ color: "#3ED66B" }}>Pubblicata:</b> {stintsText(mine.stints, laps)}.</p>}
-            {locked && !mine && <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Non hai pubblicato una strategia per questa gara.</p>}
-            {locked && mine && (realNext ? <StrategyResult R={realNext} pred={mine.stints} races={races} /> : <p style={{ margin: "8px 0 0", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>Il punteggio arriva con i dati veri della gara (di solito poche ore dopo la bandiera a scacchi).</p>)}
-          </div>
-          <div data-strat-community="" style={WK_CARD}>
-            <WkLabel>LE STRATEGIE DELLA COMMUNITY B&T</WkLabel>
-            {comm.map(x => (
-              <div key={x.key} style={{ padding: "6px 0", borderTop: `1px solid ${C.divider}` }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: F_BODY, fontSize: 12, color: C.text }}>{x.stints.map((s, i) => <CompDot key={i} c={s.c} size={9} />)}<span style={{ flex: 1 }}>{x.label}{x.key === myKey && mine ? <span style={{ color: C.gold, fontWeight: 700 }}> · la tua</span> : null}</span><b data-pct={x.pct} style={{ fontFamily: F_HEAD, fontSize: 13 }}>{x.pct}%</b></div>
-                <div style={{ height: 6, marginTop: 4, borderRadius: 3, background: "rgba(255,255,255,.06)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: x.pct + "%", background: C.gold, borderRadius: 3 }} /></div>
-              </div>
-            ))}
-            <p style={{ margin: "6px 0 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>Percentuali degli altri tifosi: demo. Nell'app vera si aggiornano in diretta con le strategie pubblicate.</p>
-          </div>
-        </>
-      ) : <p style={{ margin: "0 18px", fontFamily: F_BODY, fontSize: 12.5, color: C.muted }}>La stagione è finita: allenati sulle gare vere.</p>)}
-      {tab === "past" && (
-        <div style={WK_CARD}>
-          <label htmlFor="stratRace" style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 6 }}>GARA VERA 2026</label>
-          <select id="stratRace" value={pc} onChange={e => setPc(e.target.value)} style={{ width: "100%", padding: "10px 12px", marginBottom: 8, borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, color: C.text, fontFamily: F_BODY, fontSize: 13 }}>{past.map(r => <option key={r.circuitId} value={r.circuitId}>{raceNameOfCid(races, r.circuitId)} · {r.laps} giri</option>)}</select>
-          <p style={{ margin: "0 0 4px", fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.4 }}>Fai la tua strategia senza guardare il risultato, poi scopri quanti punti avresti fatto.</p>
-          <StrategyBuilder key={pc} laps={PR.laps} value={ptrial} onChange={v => { setTrial(x => ({ ...x, [pc]: v })); setShown(x => ({ ...x, [pc]: false })); }} locked={false} />
-          {!shown[pc] ? <button className="press" data-strat-reveal="" onClick={() => setShown(x => ({ ...x, [pc]: true }))} style={{ width: "100%", marginTop: 12, padding: "12px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: "#fff" }}>SCOPRI COM'È ANDATA</button>
-            : <StrategyResult R={PR} pred={ptrial} races={races} />}
-        </div>
-      )}
-      <WkNote>Strategie vere: stint e mescole giro per giro delle gare 2026 (TracingInsights, dati FastF1 dal live timing; tempi e posizioni ufficiali Ergast/Jolpica). Il cambio gomme con la bandiera rossa conta come stint.</WkNote>
-    </div>
-  );
-}
-
-/* DEGRADO GOMME: per ogni stint quanto perde a giro (corretto per la benzina) e se c'è un crollo. Gare vere 2026 e,
-   durante la diretta (simulata), anche la gara in corso. */
-const degLine = s => { const n = s.to - s.from + 1; return `${surnameOf(s.code)} (${compUi(s.c)[1]} · ${n} giri): ${s.slope > 0.005 ? `degrado di +${fmtDec(s.slope)} s al giro` : "nessun degrado"}`; };
-// Nome della sessione che si vede nel Garage (D27): quella vera di OpenF1 o la prova DEMO dell'admin.
-const liveSrcLabel = live => (isOf1Live(live) ? OF1_SRC : "Prova DEMO (simulata)");
-const raceFromLive = live => { const st = live.sim.state(); return { circuitId: null, laps: live.sim.totalLaps, lap: st.lap, ...BtWk.fromSim({ totalLaps: live.sim.totalLaps, cars: st.cars.map(c => ({ code: c.code, team: (driverById(c.id) || {}).teamId || null, pos: c.dnf ? null : c.pos, laps: live.sim.laps(c.id) })) }) }; };
-function DegChart({ s }) {
-  const W = 340, H = 170, L = 40, R = 10, T = 10, B = 26, P = s.pts;
-  const ax = P.map(p => p.age), ay = P.map(p => p.tc);
-  const x0 = Math.min(...ax), x1 = Math.max(...ax, x0 + 1), y0 = Math.min(...ay) - 0.15, y1 = Math.max(...ay) + 0.15;
-  const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
-  const fitTo = s.cliff ? s.cliff.age - 1 : x1;
-  const yt = []; const step = (y1 - y0) > 2 ? 1 : 0.5; for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) yt.push(v);
-  return (
-    <svg data-deg-chart="" viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: "100%" }} role="img" aria-label={`Tempi corretti per la benzina di ${s.code} sulle ${compUi(s.c)[1]}, con la retta del degrado`}>
-      {yt.map(v => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke="rgba(255,255,255,.06)" /><text x={L - 4} y={Y(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8.5">{LiveSim.fmtLap(v).slice(0, -2)}</text></g>)}
-      <line x1={X(x0)} y1={Y(s.base + s.slope * x0)} x2={X(fitTo)} y2={Y(s.base + s.slope * fitTo)} stroke={C.gold} strokeWidth="2" />
-      {P.map(p => { const c = s.cliff && p.lap >= s.cliff.lap; return <circle key={p.lap} cx={X(p.age).toFixed(1)} cy={Y(p.tc).toFixed(1)} r="3.6" fill={c ? "#FF5A5F" : compUi(s.c)[0]} stroke={C.card} strokeWidth="1.5" />; })}
-      <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" fill={C.dim} fontFamily={F_BODY} fontSize="9">Giri delle gomme →</text>
-    </svg>
-  );
-}
-// La gomma che si rovina (G28): scorrendo i giri dello stint la gomma disegnata passa da lucida a graining e poi a
-// blistering secondo il degrado vero calcolato: tempo perso dalla retta del degrado (s.slope a giro) da 0,3 s graining,
-// da 0,8 s blistering; dopo il crollo rilevato, blistering. Gli strati cambiano solo opacità (R4).
-const WEAR_GRAIN_S = 0.3, WEAR_BLISTER_S = 0.8;
-const WEAR_UI = { lucida: "Gomma lucida", graining: "Graining", blistering: "Blistering" };
-function wearOf(s, age) {
-  const a0 = Math.min(...s.pts.map(p => p.age)), cliff = !!(s.cliff && age >= s.cliff.age);
-  const loss = Math.max(0, (s.slope || 0) * (age - a0)) + (cliff ? Math.max(0, s.cliff.loss || 0) : 0);   // dopo il crollo, in più quello che perde
-  const wear = cliff || loss >= WEAR_BLISTER_S ? "blistering" : loss >= WEAR_GRAIN_S ? "graining" : "lucida";
-  return { loss, wear };
-}
-function WearTyre({ s }) {
-  const ages = s.pts.map(p => p.age), min = Math.min(...ages), max = Math.max(...ages);
-  const [age, setAge] = useState(min);
-  const { loss, wear } = wearOf(s, age);
-  const col = compUi(s.c)[0];
-  const op = { gloss: wear === "lucida" ? 1 - Math.min(1, loss / WEAR_GRAIN_S) * .35 : wear === "graining" ? .3 : .08, graining: wear === "graining" ? .9 : wear === "blistering" ? .55 : 0, blistering: wear === "blistering" ? 1 : 0 };
-  const R = 44, ring = n => Array.from({ length: n }, (_, k) => k * 2 * Math.PI / n);
-  return (
-    <div data-wear="" style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${C.divider}` }}>
-      <svg data-wear-tyre="" data-wear={wear} data-loss={loss.toFixed(2)} data-cliff-age={s.cliff ? s.cliff.age : undefined} viewBox="0 0 100 100" width="92" height="92" role="img" aria-label={`${WEAR_UI[wear]} al giro ${age} dello stint`} style={{ flexShrink: 0 }}>
-        <circle cx="50" cy="50" r={R} fill="#151517" stroke="#000" strokeWidth="1" />
-        <circle cx="50" cy="50" r="33" fill="none" stroke={col} strokeWidth="3" />
-        <circle cx="50" cy="50" r="27" fill="#2A2A2F" />
-        <circle cx="50" cy="50" r="9" fill="#3A3A40" />
-        <g data-wear-layer="gloss" style={{ opacity: op.gloss, transition: "opacity .25s" }}><path d="M18 38 A34 34 0 0 1 46 12" fill="none" stroke="rgba(255,255,255,.55)" strokeWidth="3.4" strokeLinecap="round" /></g>
-        <g data-wear-layer="graining" style={{ opacity: op.graining, transition: "opacity .25s" }}>{ring(36).map((a, k) => <line key={k} x1={(50 + 37 * Math.cos(a)).toFixed(1)} y1={(50 + 37 * Math.sin(a)).toFixed(1)} x2={(50 + 42 * Math.cos(a + .05)).toFixed(1)} y2={(50 + 42 * Math.sin(a + .05)).toFixed(1)} stroke="#6E6E76" strokeWidth="1.3" strokeLinecap="round" />)}</g>
-        <g data-wear-layer="blistering" style={{ opacity: op.blistering, transition: "opacity .25s" }}>{ring(9).map((a, k) => <circle key={k} cx={(50 + 39.5 * Math.cos(a + .3)).toFixed(1)} cy={(50 + 39.5 * Math.sin(a + .3)).toFixed(1)} r={k % 3 ? 2.2 : 3} fill="#4A4A52" stroke="#8A8A92" strokeWidth=".8" />)}</g>
-      </svg>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div data-wear-label="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 13.5, color: wear === "blistering" ? "#FF5A5F" : wear === "graining" ? C.gold : C.text }}>Giro {age} dello stint · {WEAR_UI[wear]}</div>
-        <div style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, margin: "2px 0 8px" }}>{loss > 0.005 ? `+${fmtDec(loss)} s al giro rispetto all'inizio dello stint` : "Nessun tempo perso rispetto all'inizio dello stint"}</div>
-        <input type="range" data-wear-slider="" data-swipe-own="" aria-label="Giro dello stint" min={min} max={max} step={1} value={age} onChange={e => setAge(+e.target.value)} style={{ width: "100%", accentColor: C.accent }} />
-      </div>
-    </div>
-  );
-}
-// Prove libere più recenti tra quelle scaricate (public/data/f1/weekend.json): il circuito con la data di gara più vicina
-// a oggi tra quelli già iniziati, e le sue sessioni (FP1, FP2, FP3).
-const PRACTICE_KEYS = ["FP1", "FP2", "FP3"];
-function latestPractice(races) {
-  const P = BtWeekend.practice || {}, now = nowMs();
-  const dateOf = cid => { const r = (races || []).find(x => x.circuitId === cid); return r ? Date.parse(String(r.date).slice(0, 10) + "T12:00:00Z") : 0; };
-  const cids = Object.keys(P).filter(c => PRACTICE_KEYS.some(k => P[c] && P[c][k]) && dateOf(c) && dateOf(c) - 4 * 86400000 <= now);
-  if (!cids.length) return null;
-  const cid = cids.sort((a, b) => dateOf(b) - dateOf(a))[0];
-  return { cid, sessions: PRACTICE_KEYS.filter(k => P[cid][k]) };
-}
-function TyreDegToolNow({ races, live, onBack }) {
-  const RS = BtWeekend.races.slice().sort((a, b) => b.round - a.round), liveRace = !!(live && live.type === "RACE");
-  // Prove libere solo se sono di un weekend dopo l'ultima gara con i dati (quello in corso o appena finito).
-  const PL = (() => { const x = latestPractice(races); return x && !RS.some(r => r.circuitId === x.cid) ? x : null; })();
-  const [src0, setSrc] = useState(liveRace ? "live" : PL ? "practice" : "real");
-  const src = src0 === "live" && liveRace ? "live" : src0 === "practice" && PL ? "practice" : "real";
-  const [fp0, setFp] = useState(null);
-  const fp = PL ? (PL.sessions.includes(fp0) ? fp0 : PL.sessions[PL.sessions.length - 1]) : null;
-  const [cid, setCid] = useState(RS[0].circuitId), [comp, setComp] = useState("all"), [sel, setSel] = useState(null), [, setTick] = useState(0);
-  const R = src === "live" ? raceFromLive(live) : src === "practice" ? BtWk.practiceRace(BtWeekend.practice[PL.cid][fp]) : RS.find(r => r.circuitId === cid);
-  const list = BtWk.raceDeg(R, comp === "all" ? {} : { compound: comp }).sort((a, b) => (b.cliff ? 1 : 0) - (a.cliff ? 1 : 0) || b.slope - a.slope);
-  const cur = list.find(s => s.code + ":" + s.si === sel) || null;
-  const comps = [...new Set(Object.values(R.drivers).flatMap(D => D.st.map(s => s[0])))].filter(c => c !== "?");
-  return (
-    <div data-deg="" className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="DEGRADO GOMME" sub="Per ogni stint quanto perde la gomma a ogni giro e se arriva il crollo: il tracker del calo di prestazione." onBack={onBack} />
-      <div style={WK_CARD}>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-          <WkChip attrs={{ "data-deg-src": "real" }} on={src === "real"} onClick={() => { setSrc("real"); setSel(null); }}>Gare vere 2026</WkChip>
-          {PL && <WkChip attrs={{ "data-deg-src": "practice" }} on={src === "practice"} onClick={() => { setSrc("practice"); setSel(null); }}>Prove libere</WkChip>}
-          {liveRace && <WkChip attrs={{ "data-deg-src": "live" }} on={src === "live"} onClick={() => { setSrc("live"); setSel(null); }}>{liveSrcLabel(live)}</WkChip>}
-        </div>
-        {src === "practice" ? (
-          <div style={{ marginBottom: 10 }}>
-            <div style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.text, marginBottom: 8 }}>{raceNameOfCid(races, PL.cid)}: i long run delle prove libere (si aggiorna da solo dopo ogni sessione)</div>
-            <div style={{ display: "flex", gap: 6 }}>{PL.sessions.map(k => <WkChip key={k} attrs={{ "data-deg-fp": k }} on={fp === k} onClick={() => { setFp(k); setSel(null); }}>{k}</WkChip>)}</div>
-          </div>
-        ) : src === "real" ? <select id="degRace" value={cid} onChange={e => { setCid(e.target.value); setSel(null); }} style={{ width: "100%", padding: "10px 12px", marginBottom: 10, borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, color: C.text, fontFamily: F_BODY, fontSize: 13 }}>{RS.map(r => <option key={r.circuitId} value={r.circuitId}>{raceNameOfCid(races, r.circuitId)} · {r.laps} giri</option>)}</select>
-          : <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontFamily: F_BODY, fontSize: 12.5, color: C.text }}><span style={{ flex: 1 }}>{liveSrcLabel(live)}: giro {R.lap} di {R.laps}</span><button className="press" data-deg-refresh="" onClick={() => setTick(n => n + 1)} style={{ padding: "6px 10px", borderRadius: 9, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text }}>Aggiorna</button></div>}
-        <div className="scrollrow" style={{ display: "flex", gap: 6, overflowX: "auto", scrollbarWidth: "none" }}>
-          {["all", ...comps].map(c => <WkChip key={c} attrs={{ "data-deg-comp": c }} on={comp === c} onClick={() => { setComp(c); setSel(null); }}>{c === "all" ? "Tutte" : <><CompDot c={c} />{compUi(c)[1]}</>}</WkChip>)}
-        </div>
-      </div>
-      {cur && (
-        <div style={WK_CARD}>
-          <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 13.5, color: C.text, marginBottom: 2 }}>{ghostInfo(cur.code).name} · {compUi(cur.c)[1]} dal giro {cur.from} al {cur.to}</div>
-          <div style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, marginBottom: 4 }}>Tempi corretti per la benzina (puntini) e retta del degrado (oro){cur.cliff ? "; in rosso i giri del crollo" : ""}.</div>
-          <DegChart s={cur} />
-          <WearTyre key={cur.code + ":" + cur.si} s={cur} />
-        </div>
-      )}
-      <div style={WK_CARD}>
-        <WkLabel>{list.length} STINT · {src === "live" ? liveSrcLabel(live).toUpperCase() : raceNameOfCid(races, cid).toUpperCase()}</WkLabel>
-        {list.map(s => { const on = cur && cur === s; return (
-          <button key={s.code + s.si} className="press" data-deg-row={s.code + ":" + s.si} data-cliff={s.cliff ? "1" : "0"} onClick={() => setSel(on ? null : s.code + ":" + s.si)} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 6px", borderRadius: 0, background: on ? "rgba(231,179,76,.1)" : "transparent", border: "none", borderTop: `1px solid ${C.divider}` }}>
-            <span style={{ display: "flex", alignItems: "center", gap: 7 }}><CompDot c={s.c} /><span style={{ flex: 1, fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.35 }}>{degLine(s)}</span></span>
-            {s.slope < -0.005 && <span style={{ display: "block", marginLeft: 17, fontFamily: F_BODY, fontSize: 11, color: C.dim }}>il passo migliora di {fmtDec(s.slope)} s al giro (benzina che cala, pista più gommata)</span>}
-            {s.cliff && <span style={{ display: "inline-block", margin: "4px 0 0 17px", padding: "2px 7px", borderRadius: 6, background: "rgba(255,90,95,.14)", border: "1px solid rgba(255,90,95,.5)", fontFamily: F_HEAD, fontWeight: 900, fontSize: 11, color: "#FF5A5F" }}>Crollo rilevato al giro {s.cliff.lap}: +{fmtDec(s.cliff.loss, 1)} s al giro</span>}
-          </button>
-        ); })}
-        {!list.length && <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Ancora pochi giri buoni per calcolare il degrado.</p>}
-      </div>
-      <WkNote>Tempi corretti per la benzina che si consuma (stima B&T: {String(BtWk.FUEL).replace(".", ",")} s a giro). Non contano i primi 3 giri, l'ultimo, i giri ai box, con Safety Car, VSC o bandiere. Crollo: almeno 3 giri di fila più lenti di oltre 0,4 s. {src === "live" ? (isOf1Live(live) ? "Sessione: dati veri di OpenF1." : "Prova DEMO: gara simulata, la vedi solo tu.") : "Dati veri: TracingInsights (github.com/TracingInsights/2026), FastF1 e tempi ufficiali Ergast/Jolpica."}</WkNote>
-    </div>
-  );
-}
-
-/* COMPAGNI A CONFRONTO: indice Over-Driving (quanto estrae un pilota dalla stessa macchina del compagno) e testa a testa
-   in qualifica, passo gara e al traguardo, gara per gara del 2026. */
-function TeammatesToolNow({ races, onBack }) {
-  const [team, setTeam] = useState("ferrari");
-  const s = BtWk.teammates(BtWeekend, team), [A, B] = s.pair, tm = teamById(team);
-  const lead = (s.index[A] || 0) >= (s.index[B] || 0) ? A : B, other = lead === A ? B : A;
-  const evs = s.events.filter(e => e.quali);
-  const side = (code, k) => <div style={{ flex: 1, minWidth: 0, textAlign: k ? "right" : "left" }}>
-    <div style={{ display: "flex", justifyContent: k ? "flex-end" : "flex-start" }}><Headshot driver={driverOfCode(code)} size={46} /></div>
-    <div style={{ marginTop: 4, fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: C.text }}>{ghostInfo(code).name}</div>
-    <div data-mate-index={code} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 22, color: code === lead ? C.gold : C.muted }}>{fmtDec(s.index[code] || 100)}%</div>
-  </div>;
-  const h2hRow = (label, [a, b]) => <div style={{ display: "grid", gridTemplateColumns: "34px 1fr 34px", alignItems: "center", gap: 6, padding: "5px 0", borderTop: `1px solid ${C.divider}` }}><b style={{ fontFamily: F_HEAD, fontSize: 15, color: a > b ? C.gold : C.text }}>{a}</b><span style={{ textAlign: "center", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>{label}</span><b style={{ textAlign: "right", fontFamily: F_HEAD, fontSize: 15, color: b > a ? C.gold : C.text }}>{b}</b></div>;
-  return (
-    <div data-mates="" className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="COMPAGNI A CONFRONTO" sub="Stessa macchina, chi va più forte? L'indice Over-Driving dalle qualifiche e i testa a testa di tutto il 2026." onBack={onBack} />
-      <div className="scrollrow" style={{ display: "flex", gap: 6, overflowX: "auto", scrollbarWidth: "none", padding: "0 16px", marginBottom: 12 }}>
-        {TEAMS.map(t => <WkChip key={t.id} attrs={{ "data-mate-team": t.id }} on={t.id === team} color={t.color} onClick={() => setTeam(t.id)}><span style={{ width: 8, height: 8, borderRadius: "50%", background: t.color, boxShadow: "0 0 0 1.5px rgba(0,0,0,.4)" }} />{t.name}</WkChip>)}
-      </div>
-      <div style={WK_CARD}>
-        <div style={{ display: "flex", gap: 10 }}>{side(A, 0)}{side(B, 1)}</div>
-        <p data-mate-headline="" style={{ margin: "8px 0 0", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text, lineHeight: 1.35 }}>{surnameOf(lead)} estrae il {fmtDec(s.index[lead] || 100)}% dal telaio rispetto a {surnameOf(other)}</p>
-        <p style={{ margin: "4px 0 0", fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>Indice Over-Driving: tempo del compagno diviso il proprio tempo, nell'ultima fase di qualifica fatta da tutti e due (mediana del 2026). Sopra 100% = più veloce con la stessa {tm ? tm.name : "macchina"}.</p>
-      </div>
-      <div data-mate-h2h="" style={WK_CARD}>
-        <WkLabel>TESTA A TESTA 2026</WkLabel>
-        <div style={{ display: "flex", justifyContent: "space-between", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.muted, marginBottom: 2 }}><span>{A}</span><span>{B}</span></div>
-        {h2hRow("Qualifiche", s.h2h.quali)}{h2hRow("Passo gara", s.h2h.race)}{h2hRow("Al traguardo", s.h2h.finish)}
-      </div>
-      <div style={WK_CARD}>
-        <WkLabel>QUALIFICA PER QUALIFICA · DISTACCO TRA I DUE</WkLabel>
-        <div style={{ display: "flex", justifyContent: "space-between", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, marginBottom: 4 }}><span style={{ color: C.gold }}>← più veloce {A}</span><span style={{ color: tm ? tm.color : C.text }}>più veloce {B} →</span></div>
-        {evs.map(e => { const g = e.quali.pct - 100, w = Math.min(50, Math.abs(g) / 1.5 * 50); return (
-          <div key={e.round} data-mate-event={e.circuitId} style={{ padding: "4px 0", borderTop: `1px solid ${C.divider}` }}>
-            <div style={{ display: "grid", gridTemplateColumns: "74px 1fr 68px", alignItems: "center", gap: 6 }}>
-              <span style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{circuitShort(races, e.circuitId)}</span>
-              <span style={{ position: "relative", height: 10 }}><span style={{ position: "absolute", left: "50%", top: -2, bottom: -2, width: 1, background: "rgba(255,255,255,.3)" }} /><span style={{ position: "absolute", top: 0, bottom: 0, borderRadius: 3, background: g >= 0 ? C.gold : (tm ? tm.color : C.text), left: g >= 0 ? `${50 - w}%` : "50%", width: `${w}%` }} /></span>
-              <b style={{ textAlign: "right", fontFamily: F_HEAD, fontSize: 11.5, color: C.text, whiteSpace: "nowrap" }}>{Math.abs(g) < 0.005 ? "pari" : `${g >= 0 ? A : B} ${fmtDec(g)}%`}</b>
-            </div>
-            <div style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.dim, marginTop: 1 }}>{e.quali.seg}: {fmtLapMs(e.quali.a)} contro {fmtLapMs(e.quali.b)}{e.race && e.race.posA && e.race.posB ? ` · gara: P${e.race.posA} e P${e.race.posB}` : e.race ? " · gara: un ritiro" : ""}</div>
-          </div>
-        ); })}
-      </div>
-      <WkNote>Dati veri: tutte le qualifiche e le gare 2026 (TracingInsights su GitHub, dati FastF1 dal live timing; tempi e posizioni di gara ufficiali Ergast/Jolpica). Passo gara: mediana dei giri puliti, corretti per la benzina.</WkNote>
-    </div>
-  );
-}
-
-/* RILEVATORE DI BLUFF: radio "le gomme sono finite" contro i tempi dei giri dopo, confrontati col resto del gruppo.
-   Le radio sono quelle vere di OpenF1, con l'audio: durante la gara l'admin segna quelle in cui un pilota parla di gomme
-   (shared/bt-bluff-<sessione>, col testo che scrive lui ascoltandole). La demo con le radio simulate resta solo nella
-   prova DEMO dell'admin (D24). */
-const BLUFF_UI = { bluff: ["BLUFF PROBABILE", C.gold], vero: ["RADIO VERA", "#FF5A5F"], dubbio: ["DA CAPIRE", C.muted] };
-const BLUFF_EXPLAIN = "Durante la gara l'admin segna le radio in cui un pilota parla di gomme: qui vedrai se era vero o un bluff.";
-function BluffTool({ races, live, tags = [], onRefresh, onBack }) {
-  const [, setTick] = useState(0);
-  useEffect(() => { if (onRefresh) onRefresh(); }, []);
-  const of1 = isOf1Live(live) && isRaceType(live.type), demo = isDemoLive(live) && live.type === "RACE";
-  const R = of1 || demo ? raceFromLive(live) : null;
-  const codes = R ? Object.keys(R.drivers) : [];
-  const verdictOf = (code, lap) => BtWk.bluffVerdict(BtWk.lapsOf(R, code), lap, codes.filter(k => k !== code).map(k => BtWk.lapsOf(R, k)));
-  const ready = c => !!R && (c.lap + 3 < R.lap || R.lap >= R.laps);   // servono 3 giri dopo la radio
-  let items = [];
-  if (of1) {
-    const radios = live.sim.radios();
-    const seen = new Set();   // la stessa radio segnata due volte (da due telefoni) si conta una volta
-    items = tags.filter(c => c && c.code && c.lap && !seen.has(c.code + "|" + c.date) && seen.add(c.code + "|" + c.date))
-      .map(c => ({ ...c, url: (radios.find(r => r.code === c.code && r.date === c.date) || {}).url || null }));
-  } else if (demo) items = BtWk.demoClaims(R).map(c => ({ ...c, sim: true }));
-  const waiting = items.filter(c => !ready(c)).length;
-  items = items.filter(ready).map(c => ({ ...c, v: verdictOf(c.code, c.lap) })).sort((a, b) => b.lap - a.lap);   // le più recenti in alto
-  const n = k => items.filter(x => x.v.kind === k).length;
-  const why = v => v.pitLap ? `È rientrato ai box al giro ${v.pitLap}: le gomme erano davvero finite.`
-    : v.delta == null ? "Troppi giri lenti (box o bandiere) per giudicare."
-    : `Nei 3 giri dopo ${v.rel > 0 ? `ha perso ${fmtDec(v.rel)} s al giro più del gruppo` : `è andato come il gruppo (${sgn(v.rel)} s)`}: ${LiveSim.fmtLap(v.before)} → ${LiveSim.fmtLap(v.after)}.${v.kind === "bluff" ? " Non sembra in crisi." : v.kind === "vero" ? " Calo vero." : " Difficile dirlo."}`;
-  return (
-    <div data-bluff="" className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="RILEVATORE DI BLUFF" sub="Quando un pilota dice alla radio che le gomme sono finite guardiamo i tempi: è vero o vuole ingannare gli avversari?" onBack={onBack} />
-      {R && (
-        <div style={WK_CARD}>
-          <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14.5, color: C.text }}>{`${liveSrcLabel(live)} · giro ${R.lap} di ${R.laps}`}</div>
-          {demo
-            ? <p style={{ margin: "4px 0 8px", padding: "8px 10px", borderRadius: 10, background: "rgba(242,194,48,.1)", border: "1px solid rgba(242,194,48,.35)", fontFamily: F_BODY, fontSize: 11.5, color: C.text, lineHeight: 1.45 }}>Radio simulate della prova DEMO: le frasi le inventa il simulatore e i tempi sono quelli della gara simulata. La vedi solo tu.</p>
-            : <p style={{ margin: "4px 0 8px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>Radio vere di OpenF1 con l'audio, segnate dall'admin: il testo è quello che ha scritto lui ascoltandole.</p>}
-          <div style={{ display: "flex", gap: 8 }}>{[["bluff", "Bluff scoperti"], ["vero", "Radio vere"], ["dubbio", "Da capire"]].map(([k, l]) => <div key={k} style={{ flex: 1, padding: "8px 6px", borderRadius: 11, background: "rgba(255,255,255,.04)", textAlign: "center" }}><b style={{ display: "block", fontFamily: F_HEAD, fontSize: 20, color: BLUFF_UI[k][1] }}>{n(k)}</b><span style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.muted }}>{l}</span></div>)}</div>
-          <button className="press" onClick={() => { setTick(x => x + 1); if (onRefresh) onRefresh(); }} style={{ marginTop: 8, padding: "6px 10px", borderRadius: 9, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text }}>Aggiorna</button>
-        </div>
-      )}
-      <div style={WK_CARD}>
-        {items.map((x, i) => { const u = BLUFF_UI[x.v.kind], I = ghostInfo(x.code); return (
-          <div key={x.code + x.lap + (x.date || "")} data-bluff-item={x.v.kind} style={{ padding: "9px 0", borderTop: i ? `1px solid ${C.divider}` : "none" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ width: 3, height: 26, borderRadius: 2, background: I.color }} />
-              <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text }}>{I.name}</b><span style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim }}>Giro {x.lap} · {x.sim ? "radio simulata" : "radio vera (OpenF1)"}</span></span>
-              <span style={{ padding: "3px 8px", borderRadius: 7, background: "rgba(255,255,255,.05)", border: `1px solid ${u[1]}`, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10.5, color: u[1], whiteSpace: "nowrap" }}>{u[0]}</span>
-            </div>
-            <p style={{ margin: "5px 0 2px 11px", fontFamily: F_BODY, fontStyle: "italic", fontSize: 13, color: x.text ? C.text : C.muted }}>{x.text ? `“${x.text}”` : "Parla di gomme (l'admin non ha scritto la frase)."}</p>
-            {x.url && <audio controls preload="none" src={x.url} aria-label={`Team radio di ${I.name}, giro ${x.lap}`} style={{ display: "block", width: "calc(100% - 11px)", height: 32, margin: "4px 0 4px 11px" }} />}
-            <p style={{ margin: "0 0 0 11px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>{why(x.v)}</p>
-          </div>
-        ); })}
-        {!items.length && <p data-bluff-empty="" style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim, lineHeight: 1.5 }}>{waiting ? `Radio segnate: ${waiting}. Il verdetto arriva 3 giri dopo la radio.` : demo ? "Ancora nessuna radio da giudicare: servono almeno 3 giri dopo ogni radio." : BLUFF_EXPLAIN}</p>}
-      </div>
-      <WkNote>Come giudica: confronta i 3 giri dopo la radio con i 3 prima, al netto di quanto è cambiato il passo di tutto il gruppo (benzina, pista, bandiere). Radio vera: rientra ai box entro 3 giri o perde oltre mezzo secondo al giro; bluff: va come prima (meno di 0,25 s).</WkNote>
-    </div>
-  );
-}
 
 // Icone dei giochi del Garage (disegno "Icone del Garage" del 24/10): un glifo per gioco su una piastrella nera a puntini
 // LED. Bianco, colore dell'app e oro; mescole e settori con i loro colori. "In arrivo": grigie, bordo tratteggiato e
@@ -7383,32 +6741,6 @@ function GarageIcon({ id, soon = false, size = 62 }) {
     </span>
   );
 }
-
-// Giochi e strumenti annunciati nel Garage ("In arrivo"): non si aprono ancora.
-const GARAGE_SOON = [
-  ["reaction", "Reaction Test 1v1", "Il duello dei semafori: sfida un amico sui millisecondi della partenza."],
-  ["cutoff", "Quiz Cut-Off", "Stessa domanda per due: chi risponde giusto per primo ruba un decimo all'altro."],
-  ["delta", "Delta Time Trial", "Il tuo tempo su F1 24 o GT7 contro quello di un amico, settore per settore."],
-  ["crew", "Pit Stop Crew Challenge", "Il pit stop in due, in tempo reale: l'ordine sbagliato costa 1,5 secondi."],
-  ["telemetry", "Guess the Telemetry", "Un grafico di telemetria vero: indovina pilota e pista in 15 secondi."],
-  ["engineer", "Pilota & Ingegnere", "In due: uno guida, l'altro dal muretto decide gomme e soste."],
-  ["stewards", "Tribunale dei Commissari", "Un incidente, due difese: decide la community."],
-  ["radar", "Setup Radar", "Distribuisci i punti dell'assetto e avvicinati al setup ideale della pista."],
-  ["telecronaca", "Telecronaca AI", "La gara raccontata in diretta da una voce B&T, giro dopo giro."],   // 1/11 sera (Edoardo)
-  ["attack", "B&T Time Attack", "La sfida della settimana su F1 24 o GT7, con la classifica stile tabellone F1."],
-  ["stint", "Stint Analyzer & Fuel Calculator", "Durata della gara e consumi: calo delle gomme e benzina da imbarcare."],
-];
-
-// 7/11 sera (Edoardo, video): il Garage a piastrelle quadrate sfalsate a mattoncino, colorate per sezione, da
-// trascinare in tutte le direzioni; i bottoni in alto portano alla sezione. Colori scuri abbastanza per il testo
-// bianco (contrasto AA): giochi arancio, weekend rosso, tracciati verde, analisi viola (il viola dei tempi migliori).
-const GARAGE_SECTIONS = [
-  { id: "giochi", label: "GIOCHI", color: "#B04A16" },
-  { id: "weekend", label: "WEEKEND DI GARA", color: "#B3221B" },
-  { id: "tracciati", label: "TRACCIATI", color: "#16703C" },
-  { id: "analisi", label: "ANALISI", color: "#6E2FB3" },
-  { id: "soon", label: "IN ARRIVO", color: "#3A3A42" },
-];
 const GARAGE_COLS = 4, GARAGE_GAP = 10;
 // Segno piccolo in alto a destra della piastrella: che cosa è (gioco, weekend, pista, analisi).
 function GarageKind({ sec }) {
@@ -7417,130 +6749,6 @@ function GarageKind({ sec }) {
   if (sec === "weekend") return <svg {...p}><path d="M5 21V4M5 4h12l-2.5 4L17 12H5" /></svg>;
   if (sec === "tracciati") return <svg {...p}><path d="M4 17c3-1 4-9 8-9s3 6 8 4" /><circle cx="4" cy="17" r="1.6" fill="#fff" /></svg>;
   return <svg {...p}><path d="M5 20V12M12 20V5M19 20v-9" /></svg>;
-}
-
-function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, bluffTags = [], onBluffRefresh }) {
-  const [game, setGame] = useState(null);
-  // 8/11 (Edoardo): piastrelle con solo le icone, via i bottoni delle sezioni in alto, e la lista di prima a scelta
-  // (interruttore in alto a destra, scelta salvata su questo telefono).
-  const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
-  const canvasRef = useRef(null);
-  const vw = typeof window !== "undefined" ? window.innerWidth || 390 : 390;
-  useEffect(() => { if (openGame) { setGame(openGame); if (onGameOpened) onGameOpened(); } }, [openGame]);   // 1/11: sfida al Pit Stop dalla Home
-  const back = () => setGame(null);
-  useBack(!!game, back);   // tasto indietro: dallo strumento si torna al Garage
-  if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
-  if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOfficial} onBack={back} />;
-  if (game === "aero") return <AeroCalc races={races} onBack={back} />;
-  if (game === "ghost") return <GhostLap onBack={back} />;
-  if (game === "guide") return <GuideTool races={races} onBack={back} />;
-  if (game === "clash") return <ClashTool races={races} onBack={back} />;
-  if (game === "setup") return <SetupScanner races={races} onBack={back} />;
-  if (game === "strategy") return <StrategyPredictor races={races} preds={stratPreds} onSave={onStrat} onBack={back} />;
-  if (game === "deg") return <TyreDegTool races={races} live={live} onBack={back} />;
-  if (game === "mates") return <TeammatesTool races={races} onBack={back} />;
-  if (game === "trackside") return <TracksideScreen onBack={back} />;   // 21/11: Trackside di I Built Things
-  if (game === "bluff") return <BluffTool races={races} live={live} tags={bluffTags} onRefresh={onBluffRefresh} onBack={back} />;
-  const open = Object.keys(sillyPreds || {}).length;
-  const sNow = nowMs(), sRace = races.find(r => raceStartMs(r) + 3 * 3600e3 > sNow), sLock = sRace ? raceStartMs(sRace) - 15 * 60e3 : 0;
-  const stratTag = !sRace ? null : stratPreds[sRace.id] ? "Strategia pubblicata" : sNow < sLock ? `Aperta fino a ${fmtRome(sLock)}` : "Chiusa · gara in corso";
-  const tiles = [
-    { id: "pitstop", sec: "giochi", title: "Pit Stop Challenge", sub: "Cambia le 4 gomme a tempo di record: obiettivo sotto i 2,0 secondi.", tag: pitBest != null ? `Il tuo record: ${fmtSec(pitBest)} s` : null },
-    { id: "silly", sec: "giochi", title: "Silly Season Predictor", sub: "Mercato piloti 2027: indovina chi guiderà dove e fai punti quando arriva il comunicato.", tag: open ? `${open} ${open === 1 ? "previsione pubblicata" : "previsioni pubblicate"}` : "6 sedili ancora aperti" },
-    { id: "aero", sec: "giochi", title: "Drag vs Downforce", sub: "Prepara la vettura per la pista del weekend: ala posteriore e altezza da terra.", tag: null },
-    { id: "setup", sec: "weekend", title: "Scanner dell'assetto", sub: "Prove libere vere: chi ha scaricato l'ala, chi cerca carico e chi ha già fatto la simulazione di gara.", tag: "Prove libere · dati veri" },
-    { id: "strategy", sec: "weekend", title: "Tire Strategy Predictor", sub: "Disegna mescole e soste della prossima gara: punti contro la strategia del vincitore.", tag: stratTag },
-    { id: "deg", sec: "weekend", title: "Degrado gomme", sub: "Quanto perde ogni gomma a ogni giro e quando arriva il crollo.", tag: live && live.type === "RACE" ? liveSrcLabel(live) : "Gare vere 2026" },
-    { id: "mates", sec: "weekend", title: "Compagni a confronto", sub: "Stessa macchina, chi va più forte? L'indice Over-Driving e i testa a testa del 2026.", tag: "Dati veri 2026" },
-    { id: "bluff", sec: "weekend", title: "Rilevatore di bluff", sub: "Radio contro tempi: le gomme sono davvero finite o è un bluff per ingannare gli altri?", tag: isOf1Live(live) ? "Radio vere · " + OF1_SRC : isDemoLive(live) ? "Prova DEMO (simulata)" : "Durante la gara" },
-    { id: "guide", sec: "tracciati", title: "Guida 2D dei tracciati", sub: "Tocca le curve: marcia, velocità, punto di staccata, rischio di bloccaggio e il momento storico B&T.", tag: "Dati veri" },
-    { id: "clash", sec: "tracciati", title: "Circuit Spec Clash", sub: "Due piste a confronto: Safety Car, sorpassi, frenate, gas a tavoletta e carico aerodinamico.", tag: null },
-    { id: "trackside", sec: "tracciati", title: "Trackside · Singapore", sub: "La vista in 3D da ogni posto del GP di Singapore: tribuna, fila e sedile. Di I Built Things, col suo permesso.", tag: null },
-    { id: "ghost", sec: "analisi", title: `Ghost Lap · qualifiche di ${(ghostForNow(races, nowMs()) || ghostSessions()[0] || [null, "Baku"])[1]}`, sub: "Due giri veri a confronto: velocità, frenate e replay 2D di ogni curva.", tag: "Dati veri" },
-    // Idee di Edoardo del 3-6/10 (documento "Idee nuove"): per ora solo annunciate (18/10: "creale ma mettile come in arrivo").
-    ...GARAGE_SOON.map(([id, title, sub]) => ({ id, sec: "soon", title, sub, soon: true })),
-  ];
-  // Griglia a mattoncino: GARAGE_COLS colonne, le righe dispari spostate di mezza piastrella; si trascina in tutte le
-  // direzioni (lo scroll vero del telefono, che ha già la sua inerzia). Piastrella di circa un terzo dello schermo.
-  const T = Math.round(Math.min(124, Math.max(88, (vw - 32 - 2 * GARAGE_GAP) / 3.3))), STEP = T + GARAGE_GAP, PAD = 16;
-  const at = i => { const row = Math.floor(i / GARAGE_COLS), col = i % GARAGE_COLS; return { left: PAD + col * STEP + (row % 2 ? STEP / 2 : 0), top: 10 + row * STEP }; };
-  const rowsN = Math.ceil(tiles.length / GARAGE_COLS), W = PAD * 2 + GARAGE_COLS * STEP - GARAGE_GAP + STEP / 2, H = 10 + rowsN * STEP - GARAGE_GAP + 28;
-  const R = Math.round(T * 0.24);
-  const pickView = v => { setView(v); local.set("bt-garage-view", v); fx.play("tick"); };
-  const viewBtn = (id, label, glyph) => (
-    <button type="button" className="press" data-garage-view={id} aria-label={label} aria-pressed={view === id} onClick={() => pickView(id)}
-      style={{ width: 44, height: 44, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: view === id ? C.accent : C.card, border: `1px solid ${view === id ? C.accent : C.border}` }}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{glyph}</svg>
-    </button>
-  );
-  const LIST_LABEL = { giochi: "GIOCHI", weekend: "WEEKEND DI GARA", tracciati: "TRACCIATI", analisi: "ANALISI CON DATI VERI", soon: "IN ARRIVO" };
-  const listCard = t => t.soon ? (
-    <div key={t.id} data-soon={t.id} style={{ display: "flex", alignItems: "center", gap: 12, margin: "0 16px 10px", padding: "12px 14px", borderRadius: 16, background: "transparent", border: `1px dashed ${C.border}` }}>
-      <GarageIcon id={t.id} soon size={48} />
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14.5, color: C.muted }}>{t.title}</span>
-        <span style={{ display: "block", marginTop: 3, fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.35 }}>{t.sub}</span>
-      </span>
-      <span style={{ flexShrink: 0, padding: "3px 8px", borderRadius: 6, background: "rgba(231,179,76,.14)", fontFamily: F_BODY, fontWeight: 700, fontSize: 10, letterSpacing: .4, color: C.gold }}>IN ARRIVO</span>
-    </div>
-  ) : (
-    <button key={t.id} className="press" data-game={t.id} data-garage-row={t.sec} onClick={() => setGame(t.id)} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 32px)", margin: "0 16px 12px", padding: 14, borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, textAlign: "left" }}>
-      <GarageIcon id={t.id} />
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text }}>{t.title}</span>
-        <span style={{ display: "block", marginTop: 3, fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.35 }}>{t.sub}</span>
-        {t.tag && <span style={{ display: "inline-block", marginTop: 5, padding: "2px 7px", borderRadius: 6, background: "rgba(231,179,76,.16)", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: C.gold }}>{t.tag}</span>}
-      </span>
-      <Icon name="chevron" size={16} color={C.dim} />
-    </button>
-  );
-  const ICON = Math.round(T * 0.58);
-  return (
-    <div data-garage-screen="" data-garage-mode={view} style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "4px 16px 12px", flexShrink: 0 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h1 style={{ margin: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 24, color: C.text }}>GARAGE</h1>
-          <p style={{ margin: "4px 0 0", fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.4 }}>Giochi e strumenti B&T per sfidare i tuoi riflessi e capire la F1 da vicino.</p>
-        </div>
-        <div role="group" aria-label="Come vedere il Garage" style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-          {viewBtn("griglia", "Vista a piastrelle", <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>)}
-          {viewBtn("lista", "Vista a lista", <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />)}
-        </div>
-      </div>
-      <div ref={canvasRef} className="scrollcol" data-garage-canvas="" data-scroll-key={view === "lista" ? "garage-lista" : "garage"}
-        style={{ flex: 1, minHeight: 0, overflow: "auto", overscrollBehavior: "contain", scrollbarWidth: "none" }}>
-        {view === "lista" ? (
-          <div data-garage-list="" style={{ paddingBottom: 16 }}>
-            {GARAGE_SECTIONS.map((sec, k) => {
-              const items = tiles.filter(t => t.sec === sec.id);
-              return items.length ? <React.Fragment key={sec.id}>
-                <div style={{ padding: (k ? "6px" : "0") + " 18px 8px", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, letterSpacing: 1.2, color: C.gold }}>{LIST_LABEL[sec.id]}</div>
-                {items.map(listCard)}
-              </React.Fragment> : null;
-            })}
-          </div>
-        ) : (
-        <div style={{ position: "relative", width: W, height: H }}>
-          {tiles.map((t, i) => {
-            const p = at(i), S = GARAGE_SECTIONS.find(x => x.id === t.sec);
-            const box = { position: "absolute", left: p.left, top: p.top, width: T, height: T, boxSizing: "border-box", borderRadius: R, display: "flex", alignItems: "center", justifyContent: "center" };
-            if (t.soon) return (
-              <div key={t.id} data-soon={t.id} data-garage-tile={t.sec} role="img" aria-label={t.title + ", in arrivo"} style={{ ...box, background: "#131316", border: "1px dashed rgba(255,255,255,.16)" }}>
-                <GarageIcon id={t.id} soon size={ICON} />
-              </div>
-            );
-            return (
-              <button key={t.id} type="button" className="press garage-tile" data-game={t.id} data-garage-tile={t.sec} aria-label={t.title + (t.tag ? ". " + t.tag : "")} onClick={() => setGame(t.id)}
-                style={{ ...box, background: `linear-gradient(150deg, rgba(255,255,255,.2), rgba(255,255,255,0) 58%), ${S.color}`, border: "1px solid rgba(255,255,255,.14)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.22), 0 8px 18px rgba(0,0,0,.4)" }}>
-                <GarageIcon id={t.id} size={ICON} />
-              </button>
-            );
-          })}
-        </div>
-        )}
-      </div>
-    </div>
-  );
 }
 
 // 14/11 (Edoardo: "se uno visualizza i propri salvati mettili nello stesso modo stile appwatch lo stesso del Garage"):
@@ -8982,14 +8190,11 @@ function ChatThreadScreen({ since = 0, chat, onBack, onSend, isPremium, blocked 
     </div>
   );
 }
-
-const fmtPts = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " pt";
 const MEMBER_COLORS = ["#2E9E8F", "#3B6FD4", "#E8842C", "#7B5FC4", "#D9B830", "#9AA0A6", "#C2185B"];
 const sessionLabelIt = type => LiveSim.SESSION_LABEL[type] || type;
 // "fino alla fine delle FP3", "fino all'inizio delle qualifiche"...
 const SESSION_DEL = { FP1: "delle FP1", FP2: "delle FP2", FP3: "delle FP3", SQ: "delle Qualifiche Sprint", SPRINT: "della Sprint", QUALI: "delle qualifiche", RACE: "della gara" };
 const fmtRome = ms => memoFmt("it-IT", { timeZone: "Europe/Rome", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms));
-const initialsOf = u => String(u.me ? "Tu" : (u.nick || u.name || "?")).replace("@", "").split(/[ ._]+/).filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
 
 /* ── PODIO ─────────────────────────────────────────────────────────── */
 const MEDAL = { 1: "#E7B34C", 2: "#C9CDD4", 3: "#CD8A4E" };
@@ -9074,10 +8279,6 @@ function TeamMark({ team, size = 32 }) {
     </svg>
   );
 }
-function UserFigure({ user, place }) {
-  const s = place === 1 ? 60 : 50;
-  return <span aria-hidden="true" style={{ width: s, height: s, borderRadius: "50%", background: user.color, border: `3px solid ${MEDAL[place]}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F_HEAD, fontWeight: 900, fontSize: Math.round(s * .34), color: "#fff", boxSizing: "border-box" }}>{initialsOf(user)}</span>;
-}
 const driverPodium = (ids, onSelect) => ids.slice(0, 3).map((x, i) => { const d = standingsDriver(x.id); return { title: d ? d.name : x.id, value: x.value, trend: x.trend, trendLabel: x.trendLabel, figure: <DriverFigure driver={d} place={i + 1} />, onClick: onSelect && d && !d.guest ? () => onSelect(d) : null }; });
 
 // Ultima gara: podio con le foto di chi ha vinto e classifica completa.
@@ -9128,19 +8329,9 @@ function FinishPodium({ st, race, onSelectDriver }) {
     </div>
   );
 }
-
-/* ── FANTAF1 COME F1 FANTASY ───────────────────────────────────────── */
-const fmtM = (v, dec = false) => { const r = Math.round((Number(v) || 0) * 10) / 10; return "$" + (dec || r % 1 ? r.toFixed(1) : String(r)) + "M"; };
 // Frecce animate (G20): verde che scatta in su, rossa che scende, trattino grigio se uguale; se non si sa, niente.
 const TREND_UP = C.green, TREND_DOWN = "#FF5A5F";
 const trendStyle = (size, color) => ({ display: "inline-block", fontFamily: F_HEAD, fontWeight: 800, fontSize: size, lineHeight: 1.2, color, whiteSpace: "nowrap" });
-function PriceChange({ v, size = 11 }) {
-  if (v == null || v === "" || !isFinite(Number(v))) return null;
-  const n = Number(v);
-  if (!n) return <span data-price-change="same" className="trend-same" aria-label="prezzo uguale dopo l'ultima gara" style={trendStyle(size, C.dim)}>–</span>;
-  const up = n > 0;
-  return <span data-price-change={up ? "up" : "down"} className={up ? "trend-up" : "trend-down"} aria-label={(up ? "prezzo salito di " : "prezzo sceso di ") + fmtM(Math.abs(n), true)} style={trendStyle(size, up ? TREND_UP : TREND_DOWN)}>{up ? "▲" : "▼"}{fmtM(Math.abs(n), true)}</span>;
-}
 // Posizione nel mondiale rispetto alla gara prima: prev = posizione prima dell'ultima gara (prevPosition, la salva
 // l'admin con i punti di una gara nuova); senza prev niente freccia.
 const posTrendLabel = (pos, prev) => {
@@ -9156,355 +8347,6 @@ function PosTrend({ pos, prev, size = 10.5 }) {
   if (!d) return <span data-trend="same" className="trend-same" aria-label={label} style={trendStyle(size, C.dim)}>–</span>;
   return <span data-trend={d > 0 ? "up" : "down"} className={d > 0 ? "trend-up" : "trend-down"} aria-label={label} style={trendStyle(size, d > 0 ? TREND_UP : TREND_DOWN)}>{d > 0 ? "▲" : "▼"}{Math.abs(d)}</span>;
 }
-const cardName = d => d.name.replace(/ (.+)$/, (m, sur) => " " + sur.toUpperCase());   // "K. ANTONELLI", come sulle carte di F1 Fantasy
-// Contorno del tracciato, per l'intestazione della squadra.
-function MiniTrack({ circuitId, width = 96 }) {
-  const c = CIRCUITS[circuitId];
-  if (!c) return null;
-  return <svg viewBox="0 0 1600 900" width={width} height={Math.round(width * 900 / 1600)} aria-hidden="true"><polygon points={c.pts} fill="none" stroke="#fff" strokeWidth="38" strokeLinejoin="round" /></svg>;
-}
-
-// Parc fermé (G21): quando si chiudono la squadra del FantaF1 o un pronostico, un telo in carbonio scende sopra con
-// "PARC FERMÉ" e l'ora della chiusura (transform, R4; con "Rimuovi animazioni" è già giù, R5). liftable: la squadra si
-// può guardare alzando il telo; resta giù una striscia per riabbassarlo.
-const CARBON_BG = "repeating-linear-gradient(45deg, rgba(255,255,255,.055) 0 2px, rgba(255,255,255,0) 2px 6px), repeating-linear-gradient(-45deg, rgba(0,0,0,.5) 0 2px, rgba(0,0,0,0) 2px 6px), linear-gradient(180deg, #2A2A31 0%, #111116 100%)";
-const PARC_STRIP = 34;   // px del telo che restano giù quando lo si alza
-function ParcFerme({ kind, at, liftable = false, compact = false }) {
-  const [up, setUp] = useState(false);
-  const when = at ? `Chiusa ${fmtRome(at)}, ora italiana` : "Chiusa";
-  return (
-    <div data-parc-ferme={kind} data-state={up ? "up" : "down"} className="parc-ferme" role="status" aria-label={`Parc fermé. ${when}`}
-      style={{ position: "absolute", inset: 0, zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: compact ? 2 : 6, padding: compact ? "6px 10px" : "12px 14px", background: CARBON_BG, borderRadius: compact ? 10 : 0, boxShadow: "inset 0 -10px 18px rgba(0,0,0,.45)", textAlign: "center", transform: up ? `translateY(calc(-100% + ${PARC_STRIP}px))` : "translateY(0px)" }}>
-      <span aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 4, background: "repeating-linear-gradient(-45deg, #F2C230 0 7px, #111 7px 14px)" }} />
-      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: compact ? 15 : 26, letterSpacing: compact ? 1.5 : 3, color: "#fff", textShadow: "0 2px 6px rgba(0,0,0,.6)" }}>PARC FERMÉ</span>
-      <span style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: compact ? 11 : 12.5, color: "#D6D5DA" }}>{when}</span>
-      {liftable && (up
-        ? <button className="press" aria-label="Copri la squadra con il telo" onClick={() => setUp(false)}
-            style={{ position: "absolute", left: 0, right: 0, bottom: 4, height: PARC_STRIP - 4, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff", letterSpacing: .4 }}>PARC FERMÉ · copri la squadra</button>
-        : <button className="press" aria-label="Alza il telo e guarda la squadra" onClick={() => setUp(true)}
-            style={{ marginTop: 10, padding: "9px 16px", borderRadius: 999, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>Guarda la squadra</button>)}
-    </div>
-  );
-}
-
-// Carta del FantaF1 che si gira in 3D (G23): davanti il pilota (o la scuderia) e il prezzo; toccandola si gira e dietro
-// ci sono i numeri veri che l'app ha già: punti FantaF1 della stagione, quotazione con la variazione, posizione e punti
-// nel mondiale. Dal retro "Cambia" apre la scelta (con la squadra chiusa è spento).
-function FantaSlot({ kind, index, id, stats, boost, locked, standings, onOpen, onRemove, onBoost }) {
-  const [flip, setFlip] = useState(false);
-  const ph = useCommonsPhoto(kind === "drivers" ? "drivers" : "cars", id);   // G30: pilota o monoposto veri
-  useEffect(() => { setFlip(false); }, [id]);
-  const isD = kind === "drivers";
-  const d = isD && id ? driverById(id) : null;
-  const t = isD ? (d && teamById(d.teamId)) : (id && teamById(id));
-  const row = id ? stats[kind][id] : null;
-  if (!id || !t) return (
-    <button data-fanta-add={kind + ":" + index} className="press" onClick={onOpen} disabled={locked} aria-label={isD ? "Aggiungi un pilota" : "Aggiungi una scuderia"}
-      style={{ minHeight: isD ? 122 : 112, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, border: "1px dashed rgba(255,255,255,.18)", background: "rgba(255,255,255,.02)", opacity: locked ? .5 : 1 }}>
-      <span style={{ width: 38, height: 38, borderRadius: "50%", background: "#050507", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="plus" size={18} color="#fff" sw={2.2} /></span>
-      <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: C.text }}>{isD ? "Aggiungi pilota" : "Aggiungi scuderia"}</span>
-    </button>
-  );
-  const label = isD ? d.full : t.name;
-  const champ = ((standings && (isD ? standings.drivers : standings.teams)) || []).find(r => r.id === id) || null;
-  const face = { borderRadius: 14, overflow: "hidden", border: `1px solid ${C.border}`, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden" };
-  // Sul retro: etichetta sopra e valore sotto (le carte dei piloti sono strette).
-  const stat = (k, v, extra) => (
-    <div style={{ padding: "1px 0 0", borderTop: "1px solid rgba(255,255,255,.09)", minWidth: 0 }}>
-      <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 7.5, letterSpacing: .5, lineHeight: 1.1, color: C.dim }}>{k}</div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 3, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10.5, lineHeight: 1.2, color: C.text, whiteSpace: "nowrap", overflow: "hidden" }}>{v}{extra}</div>
-    </div>
-  );
-  return (
-    <div data-fanta-card={id} data-flip={flip ? "back" : "front"} style={{ position: "relative", perspective: 700, opacity: locked ? .85 : 1 }}>
-      <div data-flip-inner="" className="flip-inner" style={{ position: "relative", transformStyle: "preserve-3d", transform: `rotateY(${flip ? 180 : 0}deg)` }}>
-        <div data-card-front="" style={{ ...face, position: "relative", background: "#0B0B0E", pointerEvents: flip ? "none" : "auto" }}>
-          <button className="press" onClick={() => setFlip(true)} aria-label={`Gira la carta di ${label}`} style={{ display: "block", width: "100%", textAlign: "left" }}>
-            {isD
-              ? <div data-card-photo={ph ? "commons" : false ? "foto" : "disegno"} style={{ height: 70, overflow: "hidden", display: "flex", alignItems: "flex-end", justifyContent: "center", background: false ? `${t.color} url(${false}) 50% 0 / 100% auto no-repeat` : ph ? `${t.color} url("${ph.thumb}") 50% 20% / cover no-repeat` : `radial-gradient(circle at 50% 35%, ${alpha("#FFFFFF", .28)}, ${t.color} 70%)` }}>{!false && !ph && <DriverFace d={d} size={78} />}</div>
-              : ph ? <div data-card-photo="commons" style={{ height: 62, background: `${t.color} url("${ph.thumb}") center / cover no-repeat` }} />
-              : <div style={{ height: 62, background: t.color, display: "flex", alignItems: "flex-end", justifyContent: "center", paddingBottom: 2 }}><CarSilhouette color="#F4F2EF" width={118} /></div>}
-            <div style={{ padding: "6px 8px 8px" }}>
-              <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: isD ? (cardName(d).length > 12 ? 10.5 : 11.5) : 13, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{isD ? cardName(d) : t.name.toUpperCase()}</div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, marginTop: 4, paddingTop: 4, borderTop: "1px solid rgba(255,255,255,.12)" }}>
-                <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 12.5, color: C.text }}>{fmtM(row.price)}</span>
-                <PriceChange v={row.change} size={10.5} />
-              </div>
-            </div>
-          </button>
-          {!locked && <button className="press" aria-label={`Togli ${label}`} onClick={onRemove} style={{ position: "absolute", top: 6, right: 6, width: 26, height: 26, borderRadius: "50%", background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="close" size={11} color="#fff" sw={2.6} /></button>}
-          {isD && <button className="press" data-boost={boost ? "on" : "off"} aria-pressed={boost ? "true" : "false"} aria-label={boost ? `${d.full} ha il 2X` : `Metti il 2X su ${d.full}`} onClick={onBoost} disabled={locked}
-            style={{ position: "absolute", top: 6, left: 6, height: 24, minWidth: 32, padding: "0 6px", borderRadius: 12, background: boost ? "#fff" : "rgba(0,0,0,.55)", border: boost ? "none" : "1px dashed rgba(255,255,255,.55)", fontFamily: F_HEAD, fontWeight: 900, fontSize: 11, color: boost ? "#111" : "rgba(255,255,255,.8)" }}>2X</button>}
-        </div>
-        <div data-card-back="" style={{ ...face, position: "absolute", inset: 0, transform: "rotateY(180deg)", background: `linear-gradient(160deg, ${alpha(t.color, .34)} 0%, #0B0B0E 58%)`, display: "flex", flexDirection: "column", pointerEvents: flip ? "auto" : "none" }}>
-          <button className="press" onClick={() => setFlip(false)} aria-label={`Torna davanti: ${label}`} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", width: "100%", padding: "5px 7px 1px", textAlign: "left" }}>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 1 }}>{isD ? cardName(d) : t.name.toUpperCase()}</div>
-            {stat("PUNTI FANTAF1", row.pts == null ? "–" : String(row.pts))}
-            {stat("QUOTAZIONE", fmtM(row.price), <PriceChange v={row.change} size={9} />)}
-            {stat("MONDIALE", champ && champ.position != null ? `${champ.position}° · ${champ.points == null ? "–" : champ.points} pt` : "–")}
-          </button>
-          <button className="press" aria-label={`Cambia ${label}`} onClick={onOpen} disabled={locked}
-            style={{ margin: "0 7px 6px", padding: "4px 0", borderRadius: 8, background: locked ? "rgba(255,255,255,.08)" : C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10.5, color: locked ? C.dim : "#fff" }}>{locked ? "Squadra chiusa" : "Cambia"}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Scelta di un pilota o di una scuderia: tutti, con prezzo, variazione e punti; chi non entra nel budget è spento.
-function FantaPicker({ kind, slot, squad, stats, budget, listing = null, onPick, onClose }) {
-  const isD = kind === "drivers";
-  const [sort, setSort] = useState("price");
-  const current = squad[kind][slot];
-  // 13/11: soldi liberi come in F1 Fantasy (conta quanto hai pagato; chi cambi si vende al prezzo di oggi).
-  const left = BtLogic.bank(squad, stats, budget, listing) + (current && stats[kind][current] ? Number(stats[kind][current].price) : 0);
-  const rows = Object.entries(stats[kind]).map(([id, v]) => ({ id, ...v })).sort((a, b) => sort === "price" ? b.price - a.price || b.pts - a.pts : b.pts - a.pts);
-  const chip = (id, l) => <button key={id} className="press" aria-pressed={sort === id ? "true" : "false"} onClick={() => setSort(id)} style={{ padding: "6px 12px", borderRadius: 999, background: sort === id ? alpha(C.accentInk, .16) : "rgba(255,255,255,.05)", border: `1px solid ${sort === id ? C.accentInk : C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 11.5, color: sort === id ? C.text : C.muted }}>{l}</button>;
-  return (
-    <div role="dialog" aria-modal="true" aria-label={isD ? "Scegli un pilota" : "Scegli una scuderia"} style={{ position: "absolute", inset: 0, zIndex: 640, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "flex-end" }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{ width: "100%", maxHeight: "86%", display: "flex", flexDirection: "column", background: C.card, borderRadius: "24px 24px 0 0" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "18px 18px 10px" }}>
-          <div style={{ flex: 1 }}>
-            <h2 style={{ margin: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text }}>{isD ? "SCEGLI IL PILOTA" : "SCEGLI LA SCUDERIA"}</h2>
-            <div style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, marginTop: 2 }}>Puoi spendere fino a <b data-picker-left="" style={{ color: C.text }}>{fmtM(Math.max(0, left), true)}</b></div>
-          </div>
-          <button className="press" aria-label="Chiudi" onClick={onClose} style={{ width: 32, height: 32, borderRadius: "50%", background: "rgba(255,255,255,.08)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="close" size={13} sw={2.2} /></button>
-        </div>
-        <div style={{ display: "flex", gap: 6, padding: "0 18px 10px" }}>{chip("price", "Per prezzo")}{chip("pts", "Per punti")}</div>
-        {rows.some(r => r.id !== current && !squad[kind].includes(r.id) && !BtLogic.canAfford(squad, stats, budget, kind, slot, r.id, listing)) && <p data-picker-hint="" style={{ margin: "0 18px 8px", padding: "8px 10px", borderRadius: 10, background: "rgba(255,255,255,.05)", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>In grigio chi non entra nel budget. Per liberare soldi togli o cambia chi costa di più: chi vendi vale il prezzo di oggi.</p>}
-        <div className="scrollcol" style={{ flex: 1, minHeight: 0, paddingBottom: 12 }}>
-          {rows.map(r => {
-            const d = isD ? driverById(r.id) : null, t = isD ? (d && teamById(d.teamId)) : teamById(r.id);
-            if (!t) return null;
-            const inSquad = squad[kind].includes(r.id) && r.id !== current;
-            const afford = BtLogic.canAfford(squad, stats, budget, kind, slot, r.id, listing);
-            const why = r.id === current ? "In squadra" : inSquad ? "Già in squadra" : !afford ? `Budget insufficiente: ti mancano ${fmtM(Math.round((Number(r.price) - left) * 10) / 10, true)}` : null;
-            const off = inSquad || (!afford && r.id !== current);
-            return (
-              <button key={r.id} data-pick={r.id} className="press" disabled={off} onClick={() => { onPick(r.id); onClose(); }} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "9px 18px", textAlign: "left", opacity: off ? .42 : 1, background: r.id === current ? alpha(C.accentInk, .08) : "transparent" }}>
-                {d ? <Headshot driver={d} size={36} /> : <span style={{ width: 36, height: 36, borderRadius: 10, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><CarSilhouette color="#F4F2EF" width={30} /></span>}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 13.5, color: C.text }}>{d ? d.full : t.name}</div>
-                  <div style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>{d ? t.name + " · " : ""}{r.pts} pt in stagione{why ? " · " + why : ""}</div>
-                </div>
-                <div style={{ textAlign: "right", flexShrink: 0 }}>
-                  <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 13.5, color: C.text }}>{fmtM(r.price)}</div>
-                  <PriceChange v={r.change} size={10} />
-                </div>
-              </button>
-            );
-          })}
-          <p style={{ margin: "8px 18px 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>{FANTASY_SOURCE}.{madeTag()}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// 15/11 (Edoardo): scelta del pilota "come su chess.com" (la scelta dell'avversario): in alto il pilota scelto in grande
-// con la sua frase nel fumetto (src/data/driver-lines.js, testo di Edoardo; toccandolo di nuovo dice l'altra), sotto
-// tutti i piloti a gruppi per scuderia, in fondo il bottone per prenderlo. Chi non entra nel budget o è già in squadra
-// si può guardare (e sentire) ma non prendere. Le scuderie si scelgono ancora con FantaPicker.
-function ChessDriverPicker({ slot, squad, stats, budget, listing = null, onPick, onClose }) {
-  const current = squad.drivers[slot];
-  const left = BtLogic.bank(squad, stats, budget, listing) + (current && stats.drivers[current] ? Number(stats.drivers[current].price) : 0);
-  const price = id => Number((stats.drivers[id] || {}).price) || 0;
-  const info = id => {
-    const r = stats.drivers[id] || {}, d = driverById(id);
-    const inSquad = squad.drivers.includes(id) && id !== current;
-    const afford = BtLogic.canAfford(squad, stats, budget, "drivers", slot, id, listing);
-    const short = id === current ? "In squadra" : inSquad ? "Già in squadra" : !afford ? "Fuori budget" : null;
-    const why = id === current ? "È già nel tuo posto" : inSquad ? "Già in squadra" : !afford ? `Budget insufficiente: ti mancano ${fmtM(Math.round((price(id) - left) * 10) / 10, true)}` : null;
-    return { d, r, t: d && teamById(d.teamId), off: inSquad || (!afford && id !== current), short, why, isCur: id === current };
-  };
-  const ids = Object.keys(stats.drivers).filter(id => driverById(id));
-  const groups = Object.values(ids.reduce((g, id) => { const t = driverById(id).teamId; (g[t] = g[t] || { team: teamById(t), ids: [] }).ids.push(id); return g; }, {}))
-    .map(g => ({ ...g, ids: g.ids.sort((a, b) => price(b) - price(a)), top: Math.max(...g.ids.map(price)) }))
-    .sort((a, b) => b.top - a.top);
-  const [sel, setSel] = useState(() => current || ids.filter(id => !info(id).off).sort((a, b) => price(b) - price(a))[0] || ids[0]);
-  const [turn, setTurn] = useState({});   // quante volte hai toccato ogni pilota: decide quale frase dice
-  const tap = id => { if (id === sel) setTurn(t => ({ ...t, [id]: (t[id] || 0) + 1 })); else setSel(id); fx.play("tick"); };
-  const s = info(sel);
-  if (!s.d) return null;
-  const line = driverLine(sel, turn[sel] || 0);
-  const take = () => { if (s.off) return; if (!s.isCur) { onPick(sel); fx.buzz("success"); } onClose(); };
-  return (
-    <div role="dialog" aria-modal="true" aria-label="Scegli un pilota" data-chess-picker="" style={{ position: "absolute", inset: 0, zIndex: 640, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "flex-end" }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{ width: "100%", height: "92%", display: "flex", flexDirection: "column", background: C.card, borderRadius: "24px 24px 0 0", overflow: "hidden" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "16px 16px 8px" }}>
-          <div style={{ flex: 1 }}>
-            <h2 style={{ margin: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text }}>SCEGLI IL PILOTA</h2>
-            <div style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, marginTop: 2 }}>Puoi spendere fino a <b data-picker-left="" style={{ color: C.text }}>{fmtM(Math.max(0, left), true)}</b></div>
-          </div>
-          <button className="press" aria-label="Chiudi" onClick={onClose} style={{ width: 44, height: 44, borderRadius: "50%", background: "rgba(255,255,255,.08)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="close" size={13} sw={2.2} /></button>
-        </div>
-        <div data-chess-hero={sel} style={{ display: "flex", gap: 14, alignItems: "flex-start", padding: "6px 16px 10px" }}>
-          <button type="button" className="press" data-chess-face="" aria-label={s.d.full + ": un'altra frase"} onClick={() => tap(sel)} style={{ flexShrink: 0, padding: 0, background: "none", border: "none", borderRadius: "50%" }}><Headshot driver={s.d} size={88} /></button>
-          <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
-            <span aria-hidden="true" style={{ position: "absolute", left: -5, top: 22, width: 12, height: 12, background: "#F4F4F5", transform: "rotate(45deg)", borderRadius: 2 }} />
-            <div data-chess-line="" aria-live="polite" onClick={() => tap(sel)} style={{ position: "relative", minHeight: 82, boxSizing: "border-box", padding: "10px 12px", borderRadius: 14, background: "#F4F4F5", color: "#0B0B0C", fontFamily: F_BODY, fontWeight: 600, fontSize: 13.5, lineHeight: 1.42 }}>
-              {line ? <TypeText key={sel + ":" + (turn[sel] || 0)} text={line} cps={45} cursorColor="#0B0B0C" /> : s.d.full}
-            </div>
-          </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 16px 12px", borderBottom: `1px solid ${C.border}` }}>
-          <span aria-hidden="true" style={{ width: 4, height: 30, borderRadius: 2, background: s.t ? s.t.color : C.dim }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div data-chess-name="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text, lineHeight: 1.15 }}>{s.d.full}</div>
-            <div style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted }}>{s.t ? s.t.name : ""} · {Number(s.r.pts) || 0} pt in stagione</div>
-          </div>
-          <div style={{ textAlign: "right" }}>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 17, color: C.text }}>{fmtM(price(sel))}</div>
-            <PriceChange v={s.r.change} size={10} />
-          </div>
-        </div>
-        <div className="scrollcol" data-chess-grid="" style={{ flex: 1, minHeight: 0, padding: "10px 12px 12px" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
-            {groups.map(g => (
-              <div key={g.team ? g.team.id : g.ids[0]} data-chess-team={g.team ? g.team.id : ""} style={{ padding: "8px 6px 6px", borderRadius: 14, background: "rgba(255,255,255,.04)", border: `1px solid ${C.border}` }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 4px 6px" }}>
-                  <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: g.team ? g.team.color : C.dim }} />
-                  <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{g.team ? g.team.name : ""}</span>
-                </div>
-                <div style={{ display: "flex", gap: 4 }}>
-                  {g.ids.map(id => {
-                    const x = info(id), on = id === sel;
-                    return (
-                      <button key={id} type="button" className="press" data-pick={id} data-pick-off={x.off ? "" : undefined} aria-pressed={on ? "true" : "false"} aria-label={x.d.full + (x.why ? ": " + x.why : "")} onClick={() => tap(id)}
-                        style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: "6px 2px", borderRadius: 12, background: on ? "rgba(255,255,255,.1)" : "transparent", border: `2px solid ${on ? C.text : "transparent"}`, opacity: x.off && !on ? .45 : 1 }}>
-                        <span style={{ position: "relative", display: "inline-flex" }}>
-                          <Headshot driver={x.d} size={46} />
-                          {x.short && <span aria-hidden="true" title={x.short} style={{ position: "absolute", right: -3, bottom: -2, width: 18, height: 18, borderRadius: "50%", background: x.off && !squad.drivers.includes(id) ? "#3A3A42" : TIMING.green, border: `2px solid ${C.card}`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={squad.drivers.includes(id) ? "check" : "lock"} size={9} sw={2.6} color="#fff" /></span>}
-                        </span>
-                        <span style={{ maxWidth: "100%", fontFamily: F_BODY, fontWeight: 700, fontSize: 11.5, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.d.name}</span>
-                        <span style={{ display: "flex", alignItems: "center", gap: 3, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.muted }}>{fmtM(price(id))}<PriceChange v={x.r.change} size={9} /></span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-          <p style={{ margin: "10px 6px 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>{FANTASY_SOURCE}.{madeTag()}</p>
-        </div>
-        <div style={{ padding: "10px 16px 16px", borderTop: `1px solid ${C.border}`, background: C.card }}>
-          {s.why && !s.isCur && <div data-chess-why="" role="status" style={{ fontFamily: F_BODY, fontSize: 12, color: s.off ? "#FF5A5F" : C.muted, textAlign: "center", marginBottom: 8 }}>{s.why}</div>}
-          <button type="button" className="press" data-chess-confirm="" disabled={s.off} onClick={take} style={{ width: "100%", minHeight: 52, borderRadius: 16, background: s.off ? "rgba(255,255,255,.12)" : "#F4F4F5", fontFamily: F_HEAD, fontWeight: 900, fontSize: 16, color: s.off ? C.dim : "#0B0B0C" }}>
-            {s.isCur ? `Tieni ${s.d.name}` : `Prendi ${s.d.name} · ${fmtM(price(sel))}`}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// La tua squadra come in F1 Fantasy: chiusura con conto alla rovescia, nome, cambi gratis, budget, 5 piloti e 2 scuderie.
-function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, onToast, needAccount, standings }) {
-  const [picking, setPicking] = useState(null);   // { kind, slot }
-  const [naming, setNaming] = useState(false);
-  useBack(!!picking, () => setPicking(null));
-  useBack(naming, () => setNaming(false));
-  const [nameDraft, setNameDraft] = useState(squad.name);
-  const value = BtLogic.squadValue(squad, stats);
-  const left = BtLogic.bank(squad, stats, budget, listing);   // 13/11: budget − quanto hai pagato (+ guadagni), non i prezzi di oggi
-  const tr = BtLogic.transfers(base, squad, freeTransfers);
-  const locked = lock.locked;
-  const guard = fn => (...a) => { if (needAccount()) return; if (locked) { onToast(`Squadra bloccata fino alla fine della gara`); return; } fn(...a); };
-  const setSlot = (kind, slot, id) => setSquad(s => BtLogic.fixBoost(BtLogic.place(s, stats, kind, slot, id, listing)));   // 14/11: 2X sempre su un pilota
-  const complete = squad.drivers.every(Boolean) && squad.teams.every(Boolean);
-  const cd = lock.lockAt ? BtLogic.countdown(lock.lockAt - nowMs()) : null;
-  const pad = n => String(n).padStart(2, "0");
-  const slot = (kind, i) => (
-    <FantaSlot key={kind + i} kind={kind} index={i} id={squad[kind][i]} stats={stats} standings={standings} boost={kind === "drivers" && squad.drivers[i] && squad.boost === squad.drivers[i]} locked={locked}
-      onOpen={guard(() => setPicking({ kind, slot: i }))}
-      onRemove={guard(() => setSlot(kind, i, null))}
-      onBoost={guard(() => { setSquad(s => ({ ...s, boost: s.drivers[i] })); onToast(`2X su ${driverById(squad.drivers[i]).name}: i suoi punti del weekend valgono doppio`); })} />
-  );
-  return (
-    <div style={{ margin: "4px 16px 16px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-      <div style={{ padding: "14px 14px 12px", background: "#050507", borderBottom: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: C.dim, letterSpacing: 1 }}>{race ? `ROUND ${race.round} · ${race.country.toUpperCase()}` : "FANTAF1"}</div>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 16, color: C.text, lineHeight: 1.2, marginTop: 2 }}>{race ? race.name : "Stagione conclusa"}</div>
-          </div>
-          {race && <MiniTrack circuitId={race.circuitId} width={92} />}
-        </div>
-        {locked ? (
-          <div role="status" data-team-lock="locked" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, padding: "11px 14px", borderRadius: 14, background: alpha(C.accentInk, .14), border: `1px solid ${alpha(C.accentInk, .4)}` }}>
-            <Icon name="lock" size={15} color={C.accentInk} />
-            <span style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.4 }}><b>Squadra bloccata</b> · si riapre a fine gara{lock.demo ? " (diretta demo)" : lock.unlockAt ? ` (${fmtRome(lock.unlockAt)})` : ""}.</span>
-          </div>
-        ) : (
-          <div data-team-lock="open" style={{ display: "flex", alignItems: "center", marginTop: 12, padding: "10px 14px", borderRadius: 14, background: "#F2F1EE", color: "#101014" }}>
-            <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 14 }}>Chiusura squadra</span>
-            {cd ? <span data-countdown="" aria-label={`Mancano ${cd.d} giorni, ${cd.h} ore e ${cd.m} minuti`} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 19, letterSpacing: .3 }}><RollNumber value={pad(cd.d)} /><small style={{ fontSize: 11 }}>G</small> : <RollNumber value={pad(cd.h)} /><small style={{ fontSize: 11 }}>H</small> : <RollNumber value={pad(cd.m)} /><small style={{ fontSize: 11 }}>M</small></span>
-              : <span style={{ fontFamily: F_BODY, fontSize: 12 }}>all'inizio delle qualifiche</span>}
-          </div>
-        )}
-        {!locked && lock.lockAt && <p style={{ margin: "7px 2px 0", fontFamily: F_BODY, fontSize: 11, color: C.dim }}>Si blocca all'inizio {SESSION_DEL[lock.lockKey] || "delle qualifiche"} ({fmtRome(lock.lockAt)}, ora italiana) e si riapre a fine gara.</p>}
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px 4px" }}>
-        {naming ? (
-          <div style={{ flex: 1, display: "flex", gap: 6 }}>
-            <label htmlFor="fantaName" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>Nome della squadra</label>
-            <input id="fantaName" value={nameDraft} maxLength={24} onChange={e => setNameDraft(e.target.value)} style={{ flex: 1, minWidth: 0, padding: "9px 11px", borderRadius: 10, background: "rgba(255,255,255,.05)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 13, color: C.text, outline: "none" }} />
-            <button className="press" disabled={!nameDraft.trim()} onClick={() => { setSquad(s => ({ ...s, name: nameDraft.trim() })); setNaming(false); onToast("Nome della squadra salvato"); }} style={{ padding: "9px 12px", borderRadius: 10, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: "#fff", opacity: nameDraft.trim() ? 1 : .45 }}>Salva</button>
-          </div>
-        ) : (
-          <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 12, background: "rgba(255,255,255,.05)" }}>
-            <span style={{ padding: "5px 8px", borderRadius: 8, background: "#6A2FC9", fontFamily: F_HEAD, fontWeight: 900, fontSize: 12, color: "#fff" }}>T1</span>
-            <span data-fanta-name="" style={{ flex: 1, minWidth: 0, fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{squad.name}</span>
-            <button className="press" aria-label="Cambia il nome della squadra" onClick={() => { if (needAccount()) return; setNameDraft(squad.name); setNaming(true); }} style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="edit" size={15} /></button>
-          </div>
-        )}
-        <div style={{ textAlign: "right", flexShrink: 0 }}>
-          <div style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>Cambi gratis</div>
-          <div data-transfers="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: tr.extra ? "#FF5A5F" : C.text }}>{tr.unlimited ? "Illimitati" : `${Math.max(0, tr.free - tr.used)} di ${tr.free}`}</div>
-        </div>
-      </div>
-      {tr.extra > 0 && <p role="status" style={{ margin: "4px 14px 0", fontFamily: F_BODY, fontSize: 11.5, color: "#FF5A5F" }}>{tr.extra === 1 ? "1 cambio in più" : `${tr.extra} cambi in più`} dei gratis: −{tr.penalty} punti a fine weekend.</p>}
-
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px 4px" }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>Budget: <b data-budget-left="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 16, color: left < 0 ? "#FF5A5F" : C.text }}>{fmtM(left, true)}</b></div>
-          <div style={{ height: 4, width: 150, marginTop: 5, borderRadius: 2, background: "rgba(255,255,255,.1)", overflow: "hidden" }}><div style={{ height: "100%", width: Math.max(0, Math.min(100, left / budget * 100)) + "%", background: left < 0 ? C.red : TIMING.green }} /></div>
-        </div>
-        <button className="press" disabled={locked} onClick={guard(() => { setSquad(s => BtLogic.clearSquad(s, stats, listing)); onToast("Squadra svuotata: scegli piloti e scuderie"); })} style={{ padding: "8px 10px", fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.muted, textDecoration: "underline", opacity: locked ? .45 : 1 }}>Reset</button>
-        <button className="press" disabled={locked || complete} onClick={guard(() => { setSquad(s => BtLogic.fixBoost(BtLogic.autoFill(s, stats, budget, listing))); onToast("Squadra completata: la combinazione con più punti in stagione che entra nel budget"); })} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 999, background: locked || complete ? "rgba(255,255,255,.12)" : "#fff", fontFamily: F_HEAD, fontWeight: 900, fontSize: 13, color: locked || complete ? C.dim : "#111" }}><Icon name="sparkle" size={14} color={locked || complete ? C.dim : "#111"} />Riempi</button>
-      </div>
-      <p style={{ margin: "2px 14px 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>Budget totale {fmtM(budget, true)} · squadra {fmtM(value, true)} · tocca "2X" per raddoppiare i punti di un pilota.</p>
-
-      <div data-squad-area="" style={{ position: "relative", overflow: "hidden" }}>
-        <div data-fanta-drivers="" style={{ padding: "12px 14px 0" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 8 }}>
-            <div style={{ gridColumn: "2 / span 2" }}>{slot("drivers", 0)}</div>
-            <div style={{ gridColumn: "4 / span 2" }}>{slot("drivers", 1)}</div>
-            <div style={{ gridColumn: "1 / span 2" }}>{slot("drivers", 2)}</div>
-            <div style={{ gridColumn: "3 / span 2" }}>{slot("drivers", 3)}</div>
-            <div style={{ gridColumn: "5 / span 2" }}>{slot("drivers", 4)}</div>
-          </div>
-        </div>
-        <div style={{ height: 1, background: "rgba(255,255,255,.22)", margin: "14px 14px 0" }} />
-        <div data-fanta-teams="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "14px 14px 16px" }}>
-          {slot("teams", 0)}{slot("teams", 1)}
-        </div>
-        {locked && <ParcFerme kind="squad" at={lock.lockAt} liftable />}
-      </div>
-      {!complete && <p role="status" style={{ margin: "-4px 14px 14px", fontFamily: F_BODY, fontSize: 11.5, color: C.gold }}>Mancano {squad.drivers.filter(x => !x).length + squad.teams.filter(x => !x).length} posti: completa la squadra prima della chiusura, altrimenti non prende punti.</p>}
-      {picking && (() => {   // 15/11: i piloti con la scelta stile chess.com, le scuderie con la lista di prima
-        const P = picking.kind === "drivers" ? ChessDriverPicker : FantaPicker;
-        return <P kind={picking.kind} slot={picking.slot} squad={squad} stats={stats} budget={budget} listing={listing} onClose={() => setPicking(null)}
-          onPick={id => { setSlot(picking.kind, picking.slot, id); const d = driverById(id), t = teamById(id); onToast(`${d ? d.full : t ? t.name : id} entra nella tua squadra`); }} />;
-      })()}
-    </div>
-  );
-}
-
-// Previsioni avanzate, tutte a risposta chiusa: sondaggi, piloti (tra tutti), scuderie (tra tutte), numeri
-// (col tastierino numerico) e domande di storia. +1 punto per ogni risposta giusta.
-const PRED_BADGE = { poll: ["SONDAGGIO", "#4C8DFF"], driver: ["PILOTA", "#27D8C8"], team: ["SCUDERIA", "#FF8A1F"], number: ["NUMERO", "#B35CFF"], open: ["DOMANDA", "#27D8C8"], history: ["STORIA", C.gold] };
 const PRED_KINDS = [["poll", "Sondaggio"], ["driver", "Pilota"], ["team", "Scuderia"], ["number", "Numero"], ["history", "Storia"]];
 // Come si legge una risposta: nome del pilota, della scuderia, testo del sondaggio o il numero.
 const predLabel = (q, v) => {
@@ -9576,384 +8418,6 @@ function NumPad({ value, onChange, onOk, okLabel = "Invia", onCancel, max = 3 })
   );
 }
 
-// 13/11 (Edoardo): la risposta a una domanda di storia ha la sua animazione (App.css, .quiz-*): giusta = cinque luci
-// verdi, bandiera a scacchi, coriandoli e "+1"; sbagliata = cinque luci rosse che lampeggiano, scossa e la giusta che
-// pulsa. Parte solo se la risposta l'hai appena toccata tu (non quando arriva dall'account). Coriandoli: direzioni fisse.
-const QUIZ_BURST_MS = 1900;
-const QUIZ_BITS = Array.from({ length: 12 }, (_, i) => {
-  const a = (i / 12) * Math.PI * 2 + (i % 2 ? .22 : -.12), r = 56 + (i % 3) * 24;
-  return { dx: Math.round(Math.cos(a) * r), dy: Math.round(Math.sin(a) * r * .8) - 12, rot: (i % 2 ? 1 : -1) * (160 + i * 23), tone: i % 3, delay: (i % 4) * 30 };
-});
-function PredictionCard({ q, answer, lock, onAnswer }) {
-  const [burst, setBurst] = useState(null);   // "right" | "wrong" finché gira l'animazione della risposta appena data
-  const tapAt = useRef(0), prevAnswer = useRef(answer);
-  // 15/11: di storia anche una domanda dell'admin con la risposta già nota (lock.hist, BtLogic.predKnown)
-  const history = q.kind === "history" || !!(lock && lock.hist);
-  useEffect(() => {
-    const was = prevAnswer.current; prevAnswer.current = answer;
-    if (!history || was != null || answer == null || Date.now() - tapAt.current > 1500) return undefined;
-    const ok = BtLogic.predictionCorrect(q, answer) === true;
-    setBurst(ok ? "right" : "wrong");
-    fx.play(ok ? "flag" : "abort"); fx.buzz(ok ? "success" : "error");
-    const t = setTimeout(() => setBurst(null), QUIZ_BURST_MS);
-    return () => clearTimeout(t);
-  }, [answer]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [picking, setPicking] = useState(false);
-  const [pad, setPad] = useState(null);   // numero che si sta scrivendo (null = tastierino chiuso)
-  useBack(picking, () => setPicking(false));
-  useBack(pad != null, () => setPad(null));
-  const res = BtLogic.predictionCorrect(q, answer);
-  const choice = q.kind === "poll" || q.kind === "history";
-  const done = history ? answer != null : lock.locked;
-  const parcFerme = !history && lock.locked && q.answer == null;   // G21: chiusa e risultato non ancora segnato
-  const right = q.answer == null ? null : predLabel(q, q.answer);
-  const badge = history ? PRED_BADGE.history : PRED_BADGE[q.kind] || ["DOMANDA", C.dim];
-  const mine = predLabel(q, answer);
-  const d = q.kind === "driver" && answer ? driverById(answer) : null, t = q.kind === "team" && answer ? teamById(answer) : null;
-  const openBtn = { display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "9px 11px", borderRadius: 12, textAlign: "left", background: "rgba(255,255,255,.05)", border: `1px solid ${answer != null ? C.accentInk : C.border}`, opacity: done ? .6 : 1 };
-  return (
-    <div data-prediction={q.id} data-quiz-burst={burst || undefined} className={burst === "wrong" ? "quiz-shake" : undefined} style={{ position: "relative", padding: "13px 14px", borderRadius: 16, background: C.card, border: `1px solid ${res === true ? "rgba(62,214,107,.5)" : burst === "wrong" ? "rgba(255,24,1,.55)" : C.border}`, marginBottom: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: badge[1] + "22", fontFamily: F_HEAD, fontWeight: 800, fontSize: 9.5, letterSpacing: .6, color: badge[1] }}>{q.badge || badge[0]}</span>
-        {burst && <span aria-hidden="true" className={burst === "right" ? "quiz-leds-right" : "quiz-leds-wrong"} style={{ display: "flex", gap: 4 }}>{[0, 1, 2, 3, 4].map(i => <span key={i} className="quiz-led" style={{ background: burst === "right" ? TIMING.green : "#FF1801", animationDelay: burst === "right" ? i * 90 + "ms" : undefined }} />)}</span>}
-      </div>
-      <div style={{ margin: "7px 0 10px", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text, lineHeight: 1.3 }}>{q.q}</div>
-      <div style={{ position: "relative", overflow: "hidden", borderRadius: 10, minHeight: parcFerme ? 54 : 0 }}>
-      {parcFerme && <ParcFerme kind="prediction" at={lock.lockAt != null && lock.lockAt <= nowMs() ? lock.lockAt : null} compact />}
-      {choice ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-          {q.options.map(([id, l]) => {
-            const isMine = answer === id, isRight = q.answer === id && (history ? answer != null : true);
-            const show = done && q.answer != null;
-            return <button key={id} data-option={id} data-pred-right={show && isRight ? "" : undefined} className={"press" + (burst && isMine ? (burst === "right" ? " quiz-pop" : " quiz-shake") : burst === "wrong" && isRight ? " quiz-reveal" : "")} disabled={done} aria-pressed={isMine ? "true" : "false"} onClick={() => { if (history) tapAt.current = Date.now(); onAnswer(id); }}
-              style={{ padding: "9px 8px", borderRadius: 10, textAlign: "center", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.text, background: show && isRight ? "rgba(62,214,107,.18)" : isMine ? alpha(C.accentInk, .16) : "rgba(255,255,255,.05)", border: `1px solid ${show && isRight ? "rgba(62,214,107,.6)" : isMine ? C.accentInk : C.border}` }}>{l}</button>;
-          })}
-        </div>
-      ) : q.kind === "number" ? (
-        pad == null ? (
-          <button className="press" data-pred-open="" disabled={done} onClick={() => setPad(answer != null ? String(answer) : "")} style={openBtn}>
-            <span style={{ width: 34, height: 34, borderRadius: 10, background: "rgba(179,92,255,.16)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F_HEAD, fontWeight: 900, fontSize: 16, color: "#C98BFF", flexShrink: 0 }}>{answer != null ? String(answer) : "#"}</span>
-            <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: C.text }}>{answer != null ? "Cambia il numero" : "Scrivi il numero"}</span>
-            {!done && <Icon name="chevron" size={13} color={C.dim} />}
-          </button>
-        ) : <NumPad value={pad} onChange={setPad} onOk={v => { if (history) tapAt.current = Date.now(); onAnswer(v); setPad(null); }} onCancel={() => setPad(null)} />
-      ) : (
-        <button className="press" data-pred-open="" disabled={done} onClick={() => setPicking(true)} style={openBtn}>
-          {d ? <Headshot driver={d} size={34} /> : t ? <span style={{ width: 34, height: 34, borderRadius: 10, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><CarSilhouette color="#F4F2EF" width={28} /></span>
-            : <span style={{ width: 34, height: 34, borderRadius: 10, background: "rgba(255,255,255,.07)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={q.kind === "team" ? "flag" : "person"} size={15} color={C.muted} /></span>}
-          <span data-pred-choice="" style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: answer != null ? C.text : C.muted }}>{answer != null ? mine : q.kind === "team" ? "Scegli la scuderia" : "Scegli il pilota"}</span>
-          {!done && <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim }}>{answer != null ? "Cambia" : "Tutti i " + (q.kind === "team" ? TEAMS.length : DRIVERS.length)}</span>}
-        </button>
-      )}
-      </div>
-      {picking && <EntityPicker id={q.id} kind={q.kind === "team" ? "team" : "driver"} title={q.q} selected={answer} onPick={v => { if (history) tapAt.current = Date.now(); onAnswer(v); setPicking(false); }} onClose={() => setPicking(false)} />}
-      {burst && (
-        <div className="quiz-fx" aria-hidden="true">
-          {burst === "right" ? (
-            <>
-              <span className="quiz-flag" />
-              {QUIZ_BITS.map((b, i) => <span key={i} className="quiz-bit" style={{ "--dx": b.dx + "px", "--dy": b.dy + "px", "--rot": b.rot + "deg", background: b.tone === 0 ? TIMING.green : b.tone === 1 ? "#F4F2EF" : C.accent, animationDelay: b.delay + "ms" }} />)}
-              <span className="quiz-plus" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, color: TIMING.green }}>+1</span>
-            </>
-          ) : <span className="quiz-red" />}
-        </div>
-      )}
-      <p role="status" style={{ margin: "9px 0 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>
-        {res === true ? <b style={{ color: TIMING.green }}>Giusto! +1 punto FantaF1.</b>
-          : res === false ? <span>Non era giusta: la risposta esatta è <b style={{ color: C.text }}>{right}</b>.</span>
-          : history ? <span>Rispondi: se è giusta vale +1 punto. Hai un solo tentativo.</span>
-          : lock.locked ? <span>Chiusa{answer != null ? <> · la tua risposta: <b style={{ color: C.text }}>{mine}</b></> : ""}. Il risultato lo segna l'admin a fine sessione.</span>
-          : <span>{answer != null ? <>La tua risposta: <b style={{ color: C.text }}>{mine}</b> · </> : ""}+1 punto se indovini · si chiude {lock.text}.</span>}
-        {history && answer != null && q.note ? <span> {q.note}</span> : null}
-      </p>
-    </div>
-  );
-}
-
-// 7/11 (Edoardo): l'ELO del FantaF1, come negli scacchi (regole in src/logic/elo.js). Numero a tamburo, fascia,
-// variazione dell'ultimo GP, andamento GP per GP e posto tra quelli delle mie leghe; "Come si calcola" spiega la regola.
-function FantaEloCard({ elo, meAid, people = [] }) {
-  const [open, setOpen] = useState(false);
-  const me = elo && meAid ? elo.ratings[meAid] : null, on = !!(me && me.games > 0);
-  const ranked = elo ? people.map(u => ({ u, r: elo.ratings[u.aid] })).filter(x => x.r && x.r.games > 0).sort((a, b) => b.r.rating - a.r.rating) : [];
-  const pos = on ? ranked.findIndex(x => x.u.aid === meAid) + 1 : 0;
-  const hist = on ? [{ rating: BtElo.START }, ...me.history] : [];
-  const lo = Math.min(...hist.map(h => h.rating)), hi = Math.max(...hist.map(h => h.rating)), span = Math.max(1, hi - lo);
-  const pts = hist.map((h, i) => `${(i / Math.max(1, hist.length - 1)) * 100},${26 - ((h.rating - lo) / span) * 22}`).join(" ");
-  return (
-    <div data-fanta-elo={on ? me.rating : "none"} style={{ margin: "0 16px 16px", padding: 16, borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-        <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>IL TUO ELO</span>
-        {on && <span data-elo-tier={me.tier} style={{ padding: "4px 10px", borderRadius: 8, background: alpha(C.accentInk, .14), fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.accentInk }}>{me.tier}</span>}
-      </div>
-      {on ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 30, color: C.text }}><RollNumber value={me.rating} /></span>
-              {me.last !== 0 && <span data-elo-last={me.last} style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: me.last > 0 ? TIMING.green : "#FF5A5F" }}>{me.last > 0 ? "▲ +" + me.last : "▼ " + me.last}</span>}
-            </div>
-            <span style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted }}>dopo {me.games} GP{pos > 0 && ranked.length > 1 ? ` · ${pos}° di ${ranked.length} ${elo.bt ? "nella lega B&T" : "nelle tue leghe"}` : ""}</span>
-          </div>
-          {hist.length > 1 && <svg aria-hidden="true" width="96" height="30" viewBox="0 0 100 30" preserveAspectRatio="none" style={{ flexShrink: 0 }}><polyline points={pts} fill="none" stroke={C.accent} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>}
-        </div>
-      ) : (
-        <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Parti da {BtElo.START}. Il tuo ELO si muove dopo ogni GP giocato con la squadra completa, contro tutti i tifosi della lega B&T.</p>
-      )}
-      <button className="press" data-elo-how="" aria-expanded={open} onClick={() => setOpen(o => !o)} style={{ marginTop: 10, padding: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.accentInk }}>{open ? "Chiudi" : "Come si calcola"}</button>
-      {open && <p data-elo-rule="" style={{ margin: "8px 0 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.55 }}>
-        ELO B&T: un'unica classifica per tutti i tifosi della lega B&T, come negli scacchi. Tutti partono da {BtElo.START}. Dopo ogni GP conta il tuo punteggio FantaF1 contro quello di chi ha giocato: per l'85% la posizione (davanti a tutti vale 1, ultimo 0) e per il 15% quanto sei vicino al migliore. Il risultato atteso dipende dalla media degli ELO degli altri (la formula degli scacchi, con 400): contro un campo forte serve meno per salire. La variazione è K × (risultato − atteso): K vale 48 nei primi 3 GP, 32 fino al 10°, poi 20, e 16 da 1700 in su. Contano solo i punti dei GP veri, non i bonus dei pronostici.
-      </p>}
-    </div>
-  );
-}
-
-// Regole e punti, come nel gioco ufficiale F1 Fantasy, più i bonus B&T.
-function FantaRules() {
-  const [open, setOpen] = useState(false);
-  const R = BtLogic.RULES;
-  const list = (items) => <ul style={{ margin: "4px 0 10px", paddingLeft: 18, fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.55 }}>{items.map((t, i) => <li key={i}>{t}</li>)}</ul>;
-  const h = t => <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text, marginTop: 6 }}>{t}</div>;
-  return (
-    <div style={{ margin: "0 16px 16px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-      <button className="press" aria-expanded={open ? "true" : "false"} onClick={() => setOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "13px 14px", textAlign: "left" }}>
-        <Icon name="help" size={15} color={C.gold} />
-        <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text }}>Regole e punti</span>
-        <span style={{ transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}><Icon name="chevron" size={14} color={C.dim} /></span>
-      </button>
-      {open && (
-        <div data-fanta-rules="" style={{ padding: "0 14px 12px" }}>
-          <p style={{ margin: "0 0 6px", fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.5 }}>Si gioca come nel gioco ufficiale F1 Fantasy, con in più i bonus B&amp;T.</p>
-          {h("La squadra")}
-          {list([`5 piloti e 2 scuderie. Il budget parte da ${R.startBudget} milioni e sale o scende col valore della tua squadra.`,
-            "2X: scegli un pilota a cui raddoppiare i punti del weekend.",
-            "La squadra si blocca all'inizio delle qualifiche (nei weekend Sprint, all'inizio delle Qualifiche Sprint) e si riapre a fine gara.",
-            `Cambi: ${R.freeTransfers} gratis a weekend. Se non li usi, 1 si accumula (massimo ${R.maxTransfers}). Ogni cambio in più costa ${R.transferCost} punti. Conta la squadra finale: se rimetti chi avevi, non è un cambio.`,
-            "I prezzi salgono o scendono dopo ogni gara, in base ai risultati delle ultime tre."])}
-          {h("Punti dei piloti")}
-          {list([`Qualifiche: dal 1° al 10° posto ${R.qualiPts.join(", ")}. Senza tempo o squalificato: ${R.qualiNoTime}.`,
-            `Sprint: dal 1° all'8° posto ${R.sprintPts.join(", ")}; +1 per ogni posizione guadagnata e −1 per ogni persa; +1 per sorpasso; giro più veloce +${R.sprintFastest}; ritiro o squalifica ${R.sprintDnf}.`,
-            `Gara: dal 1° al 10° posto ${R.racePts.join(", ")}; +1 per ogni posizione guadagnata e −1 per ogni persa; +1 per sorpasso; giro più veloce +${R.raceFastest}; pilota del giorno +${R.dotd}; ritiro o squalifica ${R.raceDnf}.`])}
-          {h("Punti delle scuderie")}
-          {list(["I punti dei suoi due piloti (senza il pilota del giorno).",
-            `Qualifiche: entrambi in Q3 +${R.teamQuali.bothQ3}, entrambi in Q2 +${R.teamQuali.bothQ2}, uno in Q3 +${R.teamQuali.oneQ3}, uno in Q2 +${R.teamQuali.oneQ2}, entrambi fuori in Q1 ${R.teamQuali.bothQ1}.`,
-            `Pit stop: ${R.pitStops.map(([t, p]) => `${t} +${p}`).join(", ")}; il più veloce della gara +${R.fastestStop}; nuovo record +${R.recordStop}.`])}
-          {h("Bonus B&T")}
-          {list([`Meteo indovinato (pioggia sì o no): +${R.wxBonus}.`, `Sondaggio indovinato: +${R.pollBonus}.`, `Previsione avanzata giusta: +${R.predictionBonus}.`])}
-          <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.5 }}>Nella demo i punti del weekend si calcolano dalla diretta demo: posizioni, posizioni guadagnate e giro più veloce (sorpassi, pilota del giorno e pit stop non ci sono). I chip del gioco ufficiale (3X, Wildcard, Limitless…) non ci sono. {FANTASY_SOURCE}.{madeTag()}</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// Zona eliminazione delle leghe (G22, src/logic/qzones.js): in fondo la Zona Q1 in rosso, sopra la Zona Q2 in giallo.
-const LEAGUE_ZONES = {
-  q1: { label: "ZONA Q1", bg: "rgba(255,24,1,.13)", line: "rgba(255,90,95,.45)", ink: "#FF5A5F" },
-  q2: { label: "ZONA Q2", bg: "rgba(255,210,31,.11)", line: "rgba(255,210,31,.45)", ink: "#FFD23F" },
-};
-function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null }) {
-  const [, setTick] = useState(0);
-  useEffect(() => { const iv = setInterval(() => setTick(n => n + 1), 30000); return () => clearInterval(iv); }, []);
-  const bonusPts = bonus.reduce((a, b) => a + b.pts, 0);
-  const weekendPts = weekends.reduce((a, w) => a + w.total, 0);
-  // 31/10: punti veri dei GP già corsi (risultati di Jolpica, regole di sempre, squadra al via di ogni weekend) + quelli
-  // della sessione in corso non ancora nei risultati + i bonus dei pronostici.
-  const total = seasonPts + weekendPts + bonusPts;
-  const [activeLeague, setActiveLeague] = useState(focusLeague ? focusLeague.code : null);
-  // 22/11 sera: dall'invito (NFC, QR, link) "Vai alla classifica della lega" apre quella lega, non la prima dell'elenco
-  useEffect(() => { if (focusLeague && focusLeague.code) setActiveLeague(focusLeague.code); }, [focusLeague && focusLeague.at]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [mode, setMode] = useState(null);   // "create" | "join" | "rename"
-  const [draft, setDraft] = useState("");
-  const [leaveArmed, setLeaveArmed] = useState(false);
-  const [fullTable, setFullTable] = useState(false);   // 7/11: classifica completa della lega (pagina a parte)
-  useBack(!!mode, () => setMode(null));
-  useBack(fullTable, () => setFullTable(false));
-  const league = leagues.find(l => l.code === activeLeague) || leagues[0] || null;
-  const rows = league ? league.members.map(m => ({ ...m, me: m.aid === meAid })) : [];
-  const myPos = rows.findIndex(r => r.me) + 1;
-  // I migliori di tutte le mie leghe (ognuno contato una volta sola).
-  const everyone = [...new Map(leagues.flatMap(l => l.members).map(m => [m.aid, { ...m, me: m.aid === meAid }])).values()].sort((a, b) => b.pts - a.pts);
-  const TIPS = [
-    { driver: "C. Leclerc", note: "Veloce nelle ultime gare: buon potenziale su un tracciato con curve veloci come Sepang." },
-    { driver: "K. Antonelli", note: "Leader del mondiale: il 2X più sicuro per il weekend." },
-  ];
-  const openMode = m => { if (m === "create" && !isPremium) { onPremium(); return; } setDraft(m === "rename" && league ? league.name : ""); setMode(mode === m ? null : m); };
-  const submit = () => {
-    const v = draft.trim(); if (!v) return;
-    const p = mode === "create" ? onCreateLeague(v) : mode === "join" ? onJoinLeague(v) : onRenameLeague(league.code, v);
-    Promise.resolve(p).then(r => { if (!r) return; setMode(null); setDraft(""); if (typeof r === "string") setActiveLeague(r); });
-  };
-  const invite = () => {
-    if (onInvite) { onInvite(league); return; }   // 22/11: schermata "Invita in lega" (QR, link, NFC)
-    const txt = `Entra nella mia lega FantaF1 "${league.name}" su B&T: FANTA → Entra con un codice → ${league.code}`;
-    if (nativeShareKind()) { shareNative({ title: "Lega FantaF1", text: txt }, "Invita nella lega"); return; }
-    Promise.resolve(copyText(txt)).then(ok => onToast(ok ? "Invito copiato: mandalo ai tuoi amici" : "Codice della lega: " + league.code), () => onToast("Codice della lega: " + league.code));
-  };
-  const input = { flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 10, background: "rgba(255,255,255,.05)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 13, color: C.text, outline: "none" };
-  const smallBtn = (label, onClick, opts = {}) => <button className="press" onClick={onClick} disabled={opts.disabled} aria-label={opts.aria} style={{ flexShrink: 0, padding: "9px 12px", borderRadius: 10, background: opts.primary ? C.accent : "rgba(255,255,255,.07)", border: `1px solid ${opts.primary ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: "#fff", opacity: opts.disabled ? .45 : 1 }}>{label}</button>;
-  const heading = (icon, text, right) => (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 16px 10px" }}>
-      <Icon name={icon} size={15} color={C.accentInk} />
-      <h2 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text, margin: 0 }}>{text}</h2>
-      {right && <span style={{ marginLeft: "auto", fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{right}</span>}
-    </div>
-  );
-  const wkLive = race ? weekends.filter(w => w.raceId === race.id) : [];
-  const wk = realWeek ? realWeek.lines.map(l => ({ id: realWeek.round + ":" + l.type, type: l.type, total: l.pts })) : wkLive;
-  if (fullTable && league) {
-    const gpRound = league.members.length ? league.members[0].gpRound : null;
-    return <ClassificaLega name={league.name} rows={rows} gpName={gpRound != null && raceNameOf ? raceNameOf(gpRound) : ""} onBack={() => setFullTable(false)} zoneOf={zoneOf} />;
-  }
-  return (
-    <div className="scrollcol" style={{ height: "100%" }}>
-      <FantaSquadCard squad={squad} setSquad={setSquad} base={base} freeTransfers={freeTransfers} budget={budget} stats={stats} listing={listing} race={race} lock={lock} onToast={onToast} needAccount={needAccount} standings={standings} />
-
-      <div style={{ margin: "0 16px 16px", padding: "16px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-          <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>PUNTI DELLA STAGIONE</span>
-          {myPos > 0 && <span style={{ padding: "4px 10px", borderRadius: 8, background: "rgba(231,179,76,.14)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.gold }}>#{myPos} in lega</span>}
-        </div>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-          <span data-fanta-total="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 30, color: C.accentInk }}><RollNumber value={total} /></span>
-          <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>punti totali{bonusPts ? ` · di cui ${bonusPts} bonus` : ""}</span>
-        </div>
-        <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.divider}` }}>
-          <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
-            <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: C.text }}>Questo weekend{race ? " · " + race.name : ""}</span>
-            <b data-weekend-pts="" style={{ fontFamily: F_HEAD, fontSize: 14, color: wk.length ? C.text : C.dim }}>{wk.reduce((a, w) => a + w.total, 0)} pt</b>
-          </div>
-          {wk.length ? wk.map(w => (
-            <div key={w.id} data-weekend-row={w.type} style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>
-              <span style={{ flex: 1 }}>{w.type === "PEN" ? "Cambi oltre i gratis" : sessionLabelIt(w.type)}</span><b style={{ color: w.total < 0 ? "#FF5A5F" : TIMING.green }}>{w.total > 0 ? "+" : ""}{w.total}</b>
-            </div>
-          )) : <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.45 }}>I punti arrivano con qualifiche e gara: si calcolano dai risultati veri con la squadra che avevi al via del weekend.</p>}
-        </div>
-      </div>
-
-      {heading("sparkle", "PREVISIONI AVANZATE", "+1 punto a risposta")}
-      <div style={{ padding: "0 16px 6px" }}>
-        {predictions.map(q => <PredictionCard key={q.id} q={q} answer={predAnswers[q.id] != null ? predAnswers[q.id] : null} lock={predLockOf(q)} onAnswer={v => onAnswerPrediction(q, v)} />)}
-      </div>
-
-      <div style={{ margin: "0 16px 16px", padding: "12px 14px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: bonus.length ? 8 : 4 }}>
-          <Icon name="sparkle" size={14} color={C.gold} />
-          <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text }}>Punti bonus dei pronostici</span>
-          <span data-bonus-total="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: bonusPts ? C.gold : C.dim }}>+{bonusPts}</span>
-        </div>
-        {bonus.length ? bonus.map(x => (
-          <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>
-            <span style={{ flex: 1 }}>{x.label}</span><b style={{ color: TIMING.green }}>+{x.pts}</b>
-          </div>
-        )) : <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.45 }}>Meteo delle sessioni (pagina Race → Meteo) e sondaggi indovinati valgono +2 punti; ogni previsione avanzata giusta +1.</p>}
-      </div>
-
-      <FantaEloCard elo={elo} meAid={meAid} people={everyone} />
-
-      {everyone.length >= 2 && <>
-        {heading("trophy", "I MIGLIORI DI TUTTE LE LEGHE")}
-        <div data-fanta-podium="" style={{ margin: "0 16px 16px", padding: "14px 12px 0", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-          <Podium label="Podio di tutte le mie leghe" items={everyone.slice(0, 3).map((u, i) => ({ title: u.me ? "Tu" : u.name, value: fmtPts(u.pts), figure: <UserFigure user={u} place={i + 1} /> }))} />
-        </div>
-      </>}
-
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 16px 10px" }}>
-        <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>LE MIE LEGHE</span>
-      </div>
-      <div className="scrollrow" style={{ display: "flex", gap: 8, padding: "0 16px 12px", overflowX: "auto", scrollbarWidth: "none" }}>
-        {leagues.map(l => (
-          <button key={l.code} className="press" data-league={l.code} onClick={() => { setActiveLeague(l.code); setMode(null); setLeaveArmed(false); }} style={{ flexShrink: 0, padding: "9px 14px", borderRadius: 20, background: league && league.code === l.code ? C.accent : C.card, border: `1px solid ${league && league.code === l.code ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 700, fontSize: 12, color: league && league.code === l.code ? "#fff" : C.muted }}>{l.name}</button>
-        ))}
-        <button className="press" data-league-new="" onClick={() => openMode("create")} style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 5, padding: "9px 14px", borderRadius: 20, background: "rgba(231,179,76,.1)", border: "1px solid rgba(231,179,76,.3)" }}>
-          {!isPremium && <Icon name="lock" size={11} color={C.gold} />}
-          <span style={{ fontFamily: F_HEAD, fontWeight: 700, fontSize: 12, color: C.gold }}>+ Nuova lega</span>
-        </button>
-        <button className="press" data-league-join="" onClick={() => openMode("join")} style={{ flexShrink: 0, padding: "9px 14px", borderRadius: 20, background: C.card, border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 700, fontSize: 12, color: C.text }}>Entra con un codice</button>
-      </div>
-      {mode && (
-        <div style={{ display: "flex", gap: 8, margin: "0 16px 12px" }}>
-          <label htmlFor="leagueDraft" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>{mode === "join" ? "Codice della lega" : "Nome della lega"}</label>
-          <input id="leagueDraft" value={draft} onChange={e => setDraft(mode === "join" ? e.target.value.toUpperCase() : e.target.value)} placeholder={mode === "join" ? "Codice, per esempio BT-7Q2K" : "Nome della lega"} maxLength={40} style={input} />
-          {smallBtn(mode === "create" ? "Crea lega" : mode === "join" ? "Entra" : "Salva nome", submit, { primary: true, disabled: !draft.trim() })}
-        </div>
-      )}
-      {mode === "join" && onJoinTap && (nfcPlug() || camAvail()) && (
-        <div data-league-join-alt="" style={{ display: "flex", gap: 8, margin: "-4px 16px 12px", flexWrap: "wrap" }}>
-          <span style={{ width: "100%", fontFamily: F_BODY, fontSize: 11, color: C.dim }}>Oppure, senza scrivere il codice:</span>
-          {nfcPlug() && smallBtn("Avvicina i telefoni (NFC)", () => onJoinTap("leggi"))}
-          {camAvail() && smallBtn("Inquadra il QR", () => onJoinTap("scan"))}
-        </div>
-      )}
-      {!leagues.length && !mode && <p data-league-empty="" style={{ margin: "0 20px 16px", fontFamily: F_BODY, fontSize: 12, color: C.dim, lineHeight: 1.5 }}>Crea una lega o entra col codice di un amico. I punti si calcolano dai risultati veri di ogni GP, con le regole del FantaF1 e la squadra che ognuno aveva al via del weekend.</p>}
-      {league && (
-        <div data-league-card={league.code} style={{ margin: "0 16px 14px", padding: "12px 14px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-          <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{league.name}</div>
-          <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim, marginTop: 2 }}>{league.owner === meAid ? "Creata da te" : "Sei un membro"} · {league.members.length} {league.members.length === 1 ? "partecipante" : "partecipanti"} · codice {league.code}</div>
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-            {smallBtn("Invita amici", invite, { primary: true })}
-            {league.owner === meAid && smallBtn("Rinomina", () => openMode("rename"))}
-            {smallBtn(leaveArmed ? "Esci davvero?" : "Esci dalla lega", () => { if (leaveArmed) { setLeaveArmed(false); onLeaveLeague(league.code); } else setLeaveArmed(true); })}
-          </div>
-        </div>
-      )}
-
-      {league && <>
-      <button type="button" className="press" data-league-open="" aria-label={`Classifica completa di ${league.name}`} onClick={() => setFullTable(true)} style={{ display: "block", width: "100%", padding: 0, background: "transparent", border: 0, textAlign: "left" }}>
-        {heading("trophy", "CLASSIFICA LEGA", <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: C.text, fontWeight: 700 }}>Classifica completa <Icon name="chevron" size={13} color={C.muted} /></span>)}
-      </button>
-      <div data-league-table="" style={{ margin: "0 16px 16px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-        {rows.map((u, i) => { const zone = zoneOf(i + 1, rows.length), Z = LEAGUE_ZONES[zone], first = Z && (i === 0 || zoneOf(i, rows.length) !== zone); return (
-          <React.Fragment key={u.aid}>
-          {first && <div data-zone-label={zone} style={{ padding: "6px 14px 4px", background: Z.bg, borderTop: `1px solid ${Z.line}`, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, letterSpacing: 1.2, color: Z.ink }}>{Z.label}</div>}
-          <div data-zone={zone} data-league-row={u.aid} data-league-me={u.me ? u.pts : undefined}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", background: Z ? Z.bg : u.me ? alpha(C.accentInk, .07) : "transparent", boxShadow: Z && u.me ? `inset 3px 0 0 ${C.accentInk}` : "none" }}>
-              <span style={{ width: 20, fontFamily: F_HEAD, fontWeight: 800, fontSize: 15, color: Z ? Z.ink : C.text }}>{i + 1}</span>
-              <span style={{ width: 10, height: 10, borderRadius: "50%", background: u.color, flexShrink: 0 }} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontFamily: F_BODY, fontWeight: u.me ? 700 : 600, fontSize: 13, color: C.text }}>{u.name}</span>
-                  {u.me && <span style={{ padding: "1px 6px", borderRadius: 5, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 9, color: "#fff" }}>TU</span>}
-                </div>
-                <div style={{ fontFamily: F_BODY, fontSize: 10, color: C.dim }}>{u.team || "Squadra senza nome"}{elo && elo.ratings[u.aid] && elo.ratings[u.aid].games > 0 && <span data-elo={elo.ratings[u.aid].rating}> · ELO {elo.ratings[u.aid].rating}</span>}</div>
-              </div>
-              <span style={{ fontFamily: F_BODY, fontWeight: u.me ? 700 : 600, fontSize: 12, color: u.me ? C.text : C.dim, flexShrink: 0 }}>{fmtPts(u.pts)}</span>
-            </div>
-            {i < rows.length - 1 && <div style={{ height: 1, background: C.divider, margin: "0 14px" }} />}
-          </div>
-          </React.Fragment>
-        ); })}
-        <button type="button" className="press" data-league-full-btn="" onClick={() => setFullTable(true)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "100%", padding: "12px 14px", background: "rgba(255,255,255,.04)", border: 0, borderTop: `1px solid ${C.divider}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: C.text }}>
-          Vedi la classifica completa <Icon name="chevron" size={14} color={C.muted} />
-        </button>
-      </div>
-      <p data-league-note="" style={{ margin: "-8px 20px 16px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>Punti dei GP veri (gara, qualifiche, Sprint) con le regole del FantaF1 e la squadra di ognuno al via del weekend; i cambi oltre i gratis tolgono punti. Contano i weekend da quando si ha la squadra in app.{qZones(rows.length).q1 > 0 ? ` Come nelle qualifiche 2026: con ${rows.length} squadre le ultime ${qZones(rows.length).q1} sono in Zona Q1 e le ${qZones(rows.length).q2} prima in Zona Q2.` : ""}</p>
-      </>}
-
-      <div style={{ padding: "0 16px 12px" }}>
-        {isPremium ? (
-          <div style={{ padding: 16, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <Icon name="bulb" size={15} color={C.gold} />
-              <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text }}>Consigli formazione pre-gara</span>
-            </div>
-            {TIPS.map((t, i) => (
-              <div key={t.driver} style={{ display: "flex", gap: 8, marginTop: i > 0 ? 10 : 0 }}>
-                <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: C.gold, flexShrink: 0 }}>{t.driver}</span>
-                <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.4 }}>{t.note}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <PremiumLockCard icon="bulb" title="Consigli formazione pre-gara" desc="Suggerimenti della redazione su chi schierare prima di ogni weekend." onPremium={onPremium} />
-        )}
-      </div>
-
-      <FantaRules />
-    </div>
-  );
-}
-
 // ── TROFEI (G31) ─────────────────────────────────────────────────────────
 // Medaglia dei trofei: bronzo da 1 trofeo, argento da 5, oro da 10. Nastro e disco disegnati qui; il nome della
 // medaglia è nell'aria-label (non si capisce solo dal colore).
@@ -10005,537 +8469,6 @@ function TrophyNotice({ n }) {
         <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 15, color: "#fff", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.names.join(", ")}</div>
       </div>
     </div>
-  );
-}
-// Bacheca nel Profilo: il casco, la medaglia, "N di 15 trofei" e la prossima medaglia; aperta, i trofei vinti con la
-// data (i più recenti prima) e quelli da vincere con cosa serve e, dove si conta, quanto manca.
-// 7/11 sera: i trofei per la pagina "I miei trofei" (src/profilo/TrofeiPage.jsx): nome (o "Trofeo segreto"), come si
-// vince, data in cui si è vinto e, dove si conta, quanto manca (testo e barra).
-function trophyItems(defs, trophies = {}, progress = {}) {
-  return defs.map(t => {
-    const won = !!trophies[t.id], hidden = !!t.secret && !won, p = progress[t.id] || {};
-    let extra = null, ratio = null;
-    if (!won && !hidden && p.value != null) {
-      if (t.id === "pitcrew" || t.id === "pitperfetto") { extra = `Record ${fmtSec(p.value)} s`; ratio = p.value > 0 ? Math.min(1, t.goal / p.value) : null; }
-      else if (t.goal > 1) { extra = `${Math.min(p.value, t.goal)} di ${t.goal}`; ratio = Math.min(p.value, t.goal) / t.goal; }
-    }
-    return { id: t.id, name: hidden ? SECRET_NAME : t.name, how: hidden ? SECRET_HOW : t.how, won, at: trophies[t.id] || null, hidden, extra, ratio };
-  });
-}
-function TrophyCase({ trophies = {}, helmet = null, defs = TROPHIES, onOpen }) {
-  const won = defs.filter(t => trophies[t.id]);
-  const n = won.length, medal = medalOf(n);
-  const nextAt = n < 1 ? 1 : n < 5 ? 5 : n < 10 ? 10 : null;
-  return (
-    <>
-      <div style={{ padding: "0 24px 10px" }}><span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>I MIEI TROFEI</span></div>
-      <div data-trophies="" style={{ margin: "0 20px 22px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: 14 }}>
-          <div style={{ position: "relative", width: 58, height: 58, borderRadius: "50%", background: "#111114", border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <HelmetArt spec={helmet} size={46} />
-            {medal && <span style={{ position: "absolute", right: -5, bottom: -5, display: "flex" }}><Medal medal={medal} size={26} /></span>}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text }}>{n} di {defs.length} trofei</div>
-            <div style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: medal ? C.gold : C.muted, marginTop: 2 }}>{medal ? MEDAL_INFO[medal].label : "Nessuna medaglia per ora"}</div>
-            <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,.07)", marginTop: 8, overflow: "hidden" }}>
-              <div style={{ width: `${(n / defs.length) * 100}%`, height: "100%", borderRadius: 2, background: C.gold }} />
-            </div>
-            <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim, marginTop: 5 }}>{nextAt ? `${MEDAL_INFO[medalOf(nextAt)].label} a ${nextAt} ${nextAt === 1 ? "trofeo" : "trofei"}` : "Hai la medaglia più alta"}</div>
-          </div>
-        </div>
-        {/* 7/11: il bottone apre la pagina "I miei trofei" (prima la bacheca si apriva qui sotto). */}
-        <button className="press" data-trophies-open="" onClick={onOpen} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "100%", minHeight: 44, borderTop: `1px solid ${C.divider}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: C.text }}>
-          Apri la bacheca
-          <Icon name="chevron" size={13} color={C.muted} />
-        </button>
-      </div>
-    </>
-  );
-}
-
-// 22/11 (Edoardo: "scroll fade" di animate-ui nel Profilo): i bordi sopra e sotto sfumano solo quando da quella parte
-// c'è altro da vedere, e le righe [data-sf] vicino al bordo si rimpiccioliscono un poco e sbiadiscono. Solo transform e
-// opacity (il blur della versione originale no: regola delle animazioni); con "Rimuovi animazioni" resta la sfumatura.
-function ScrollFadeCol({ size = 40, shrink = 0.03, children, style = null, ...rest }) {
-  const ref = useRef(null);
-  const kick = useRef(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const still = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    let raf = 0;
-    const run = () => {
-      raf = 0;
-      const top = el.scrollTop, max = Math.max(0, el.scrollHeight - el.clientHeight);
-      const a = Math.min(1, top / size), b = Math.min(1, (max - top) / size);
-      const m = `linear-gradient(to bottom, rgba(0,0,0,${(1 - a).toFixed(3)}) 0px, #000 ${size}px, #000 calc(100% - ${size}px), rgba(0,0,0,${(1 - b).toFixed(3)}) 100%)`;
-      el.style.webkitMaskImage = m;
-      el.style.maskImage = m;
-      if (still) return;
-      const r = el.getBoundingClientRect();
-      el.querySelectorAll("[data-sf]").forEach(it => {
-        const q = it.getBoundingClientRect();
-        const up = q.top - r.top < size ? Math.min(1, 1 - (q.top - r.top) / size) * a : 0;
-        const down = r.bottom - q.bottom < size ? Math.min(1, 1 - (r.bottom - q.bottom) / size) * b : 0;
-        const t = Math.max(0, Math.min(1, Math.max(up, down)));
-        it.style.transform = t > 0.01 ? `scale(${(1 - shrink * t).toFixed(4)})` : "";
-        it.style.opacity = t > 0.01 ? (1 - 0.45 * t).toFixed(3) : "";
-      });
-    };
-    const on = () => { if (!raf) raf = requestAnimationFrame(run); };
-    kick.current = on;
-    run();
-    el.addEventListener("scroll", on, { passive: true });
-    window.addEventListener("resize", on);
-    return () => { kick.current = null; el.removeEventListener("scroll", on); window.removeEventListener("resize", on); if (raf) cancelAnimationFrame(raf); };
-  }, [size, shrink]);
-  useEffect(() => { if (kick.current) kick.current(); });   // righe che si aprono o cambiano: si ricalcola
-  return <div ref={ref} className="scrollcol" data-scroll-fade="" style={{ height: "100%", ...(style || {}) }} {...rest}>{children}</div>;
-}
-
-// 29/11 (Edoardo: "usa questo design nel profilo: B&T: Nuovo Profilo"): fondo nero, schede #0F0F12, casco grande sul
-// piedistallo con la luce dall'alto, trofei con le tacche e le tre medaglie, voci in gruppi (Il tuo account, Collega e
-// sblocca, Aiuto e community, Informazioni). Animazione del casco da "Modifica casco: animazione": cade sul piedistallo,
-// rimbalza, la visiera si chiude, due anelli e un lampo; poi galleggia. Solo transform e opacity; ferma con "Rimuovi
-// animazioni".
-const PF = { bg: "#000000", card: "#0F0F12", line: "#232329", line2: "#2E2E35", key: "#16161A", text: "#F4F4F5", muted: "#A1A1AA", gold: "#F5B83D", green: "#34D399" };
-const PF_CSS = `
-@keyframes pfDrop{0%{transform:translateY(-170px) rotate(-5deg);opacity:0}12%{opacity:1}62%{transform:translateY(-6px) rotate(0deg);opacity:1}74%{transform:translateY(3px)}100%{transform:translateY(0);opacity:1}}
-.pf-drop{animation:pfDrop 1.1s cubic-bezier(.2,.9,.3,1) both}
-@keyframes pfVisor{0%,55%{transform:rotate(-26deg)}70%{transform:rotate(3deg)}82%,100%{transform:rotate(0deg)}}
-.pf-drop .helmet-visor{animation:pfVisor 1.5s cubic-bezier(.3,.7,.2,1) both}
-@keyframes pfRing{0%{transform:scale(.4);opacity:0}10%{opacity:.65}100%{transform:scale(2.4);opacity:0}}
-.pf-ring{opacity:0;animation:pfRing 1.6s ease-out .75s 2 both}
-.pf-ring2{animation-delay:1.25s}
-@keyframes pfBurst{0%{transform:scale(.3);opacity:0}15%{opacity:.8}100%{transform:scale(2.6);opacity:0}}
-.pf-burst{opacity:0;animation:pfBurst .9s ease-out .7s both}
-@keyframes pfFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
-.pf-float{animation:pfFloat 4s ease-in-out 1.2s infinite}
-@media (prefers-reduced-motion:reduce){.pf-drop,.pf-drop .helmet-visor,.pf-ring,.pf-burst,.pf-float{animation:none}}
-`;
-// Una voce del Profilo nel nuovo design: icona in un quadrato, nome, sotto la scritta grigia, freccia (o interruttore).
-function PfRow({ r, first }) {
-  const sep = first ? "none" : `1px solid ${PF.line}`;
-  const tile = (
-    <span aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: r.sub ? 34 : 40, height: r.sub ? 34 : 40, borderRadius: 12, flexShrink: 0, background: r.ig ? "linear-gradient(135deg,#F58529,#DD2A7B 55%,#8134AF)" : PF.key }}>
-      <Icon name={r.icon} size={r.sub ? 17 : 20} color={r.ig ? "#fff" : PF.text} />
-    </span>
-  );
-  const pad = r.sub ? "0 16px 0 26px" : "0 16px";
-  if (r.toggle) return (
-    <div data-profile-row={r.label} data-sf="" data-settings-sub={r.sub ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 14, minHeight: r.sub ? 56 : 64, padding: pad, borderTop: sep, background: r.sub ? "rgba(255,255,255,.02)" : undefined }}>
-      {tile}
-      <span style={{ flex: 1, minWidth: 0, textWrap: "balance", fontFamily: F_BODY, fontWeight: 700, fontSize: r.sub ? 14 : 15, color: PF.text }}>{r.label}</span>
-      <Toggle on={!!r.toggle.on} onChange={v => r.toggle.onChange && r.toggle.onChange(v)} label={r.label} />
-    </div>
-  );
-  return (
-    <div data-profile-row={r.label} data-sf="" style={{ borderTop: sep }}>
-      <button className="press" data-settings-group={r.group ? "" : undefined} data-settings-sub={r.sub ? "" : undefined} data-ig-big={r.ig ? "" : undefined} aria-expanded={r.group ? !!r.open : undefined} onClick={r.onClick || undefined} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: r.sub ? 56 : 64, padding: pad, textAlign: "left", background: r.sub ? "rgba(255,255,255,.02)" : undefined }}>
-        {tile}
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ display: "block", textWrap: "balance", fontFamily: F_BODY, fontWeight: 700, fontSize: r.sub ? 14 : 15, color: PF.text }}>{r.label}</span>
-          {r.value && <span style={{ display: "block", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: F_BODY, fontWeight: 500, fontSize: 12, color: PF.muted }}>{r.value}</span>}
-        </span>
-        {r.badge && <span style={{ flexShrink: 0, whiteSpace: "nowrap", padding: "3px 8px", borderRadius: 6, background: "rgba(245,184,61,.16)", fontFamily: F_BODY, fontWeight: 800, fontSize: 10, color: PF.gold, letterSpacing: .4 }}>{r.badge}</span>}
-        {r.chevron && <span style={{ display: "inline-flex", transform: r.group && r.open ? "rotate(90deg)" : undefined, transition: "transform .2s ease" }}><Icon name="chevron" size={20} color={PF.muted} sw={2.2} /></span>}
-      </button>
-    </div>
-  );
-}
-function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
-  const ft = favTeam ? teamById(favTeam) : null;
-  const fd = favDriver ? driverById(favDriver) : null;
-  const favRows = [
-    { key: "team", icon: "flag", label: "Scuderia del cuore", value: ft ? ft.name : "Scegli", color: ft && ft.color, tag: ft && ft.tag, onClick: onPickTeam },
-    { key: "driver", icon: "heart", label: "Pilota del cuore", value: fd ? fd.full : "Scegli", color: fd && fd.color, tag: fd && fd.tag, onClick: onPickDriver },
-    { key: "saved", icon: "bookmark", label: "Articoli salvati", value: savedCount ? `${savedCount} ${savedCount === 1 ? "articolo" : "articoli"}` : "Nessuno", color: savedCount ? C.gold : null, onClick: onOpenSaved },
-  ];
-  const [editing, setEditing] = useState(false);
-  const [confirmDel, setConfirmDel] = useState(false);
-  useBack(editing, () => setEditing(false));
-  useBack(confirmDel, () => { if (!delBusy) { setConfirmDel(false); setDelPw(""); setDelErr(""); } });
-  // Nome ed email dell'account (Firebase): il nome si modifica, l'email no.
-  const email = account ? account.email : "";
-  const [name, setName] = useState(account ? account.name : "");
-  const [nameErr, setNameErr] = useState("");
-  const saveName = () => {
-    if (!name.trim()) { setNameErr("Scrivi il tuo nome"); return; }
-    setNameErr("");
-    Promise.resolve(onSaveName && onSaveName(name)).then(() => setEditing(false), () => setNameErr("Non salvato: controlla la connessione e riprova."));
-  };
-  // Eliminazione: si chiede la password, così Firebase la riconosce prima di cancellare qualsiasi cosa.
-  const [delPw, setDelPw] = useState("");
-  const [showDelPw, setShowDelPw] = useState(false);
-  const [delErr, setDelErr] = useState("");
-  const [delBusy, setDelBusy] = useState(false);
-  // 30/11: chi entra con Google o GitHub non ha una password: conferma con lo stesso servizio (delVia).
-  const delSocial = delVia === "google.com" || delVia === "github.com";
-  const doDelete = () => {
-    if (delBusy) return;
-    if (!delSocial && !delPw) { setDelErr(ACCOUNT_MSG["need-password"]); return; }
-    setDelErr(""); setDelBusy(true);
-    Promise.resolve(onDeleteAccount && onDeleteAccount(delPw)).then(() => { setDelBusy(false); setConfirmDel(false); }, e => { setDelBusy(false); setDelErr(messageOf(e)); });
-  };
-  // Profilo non ancora letto da Firebase (avvio senza rete): niente nome né "Su di te" da mostrare o modificare.
-  const waiting = !!account && account.loaded === false;
-  const noAbout = !waiting && !!aboutMe && aboutMe.fan == null && aboutMe.follow == null;   // account di oggi senza "Su di te"
-  const [persOpen, setPersOpen] = useState(false);   // 8/11: la voce "Personalizza l'app" aperta
-  // 29/11: il casco cade sul piedistallo all'apertura del Profilo; "Modifica profilo" lo fa ricadere (dropKey).
-  const [dropKey, setDropKey] = useState(0);
-  const replayDrop = () => setDropKey(k => k + 1);
-  const dropColor = cleanHelmet(helmet).base || C.accent;
-  const nameLen = account && account.name ? account.name.length : 0;
-  const nameSize = nameLen <= 12 ? 30 : nameLen <= 18 ? 26 : 22;
-  const [trophyPage, setTrophyPage] = useState(false);   // 7/11: pagina "I miei trofei"
-  useBack(trophyPage, () => setTrophyPage(false));
-  // 8/11 (Edoardo): nel tuo profilo niente "Su di te" e "I miei preferiti" (li vedono gli altri quando aprono il tuo
-  // profilo); si cambiano dalla pagina "Profilo pubblico".
-  const [pubPage, setPubPage] = useState(false);
-  const [pubEdit, setPubEdit] = useState(false);
-  const [pubDraft, setPubDraft] = useState(null);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  useBack(pubPage && !pubEdit, () => setPubPage(false));
-  useBack(pubEdit && !aboutOpen, () => setPubEdit(false));
-  const rows = [
-    { icon: "person", label: "Profilo pubblico", value: guest ? "Preferiti" : "Su di te e preferiti", onClick: () => setPubPage(true), chevron: true },
-    { icon: "bell", label: "Notifiche", onClick: onNotifiche, chevron: true },
-    // 22/11 (Edoardo): NFC, un tocco tra due telefoni per entrare nella lega dell'amico (e il QR per chi non l'ha).
-    // 8/11 (Edoardo): colori, suoni, vibrazioni, temi delle feste, Pit Board e promemoria in una sola voce che si apre.
-    { icon: "palette", label: "Personalizza l'app", onClick: () => setPersOpen(o => !o), chevron: true, group: true, open: persOpen },
-    ...(persOpen ? [
-      { icon: "palette", label: "Colori, icona e avvio", onClick: onTheme, chevron: true, sub: true },
-      { icon: "sound", label: "Suoni", toggle: { on: sounds, onChange: onSounds }, sub: true },
-      { icon: "vibrate", label: "Vibrazioni", toggle: { on: haptics, onChange: onHaptics }, sub: true },
-      // 15/11 (Edoardo: "la funzione TV: mantieni schermo attivo"): lo schermo non si spegne finché l'app è aperta
-      ...(onTv ? [{ icon: "tv", label: "Modalità TV: schermo sempre acceso", toggle: { on: !!tv, onChange: onTv }, sub: true }] : []),
-      ...(onHolidays ? [{ icon: "sparkle", label: "Temi delle feste", toggle: { on: holidays !== false, onChange: onHolidays }, sub: true }] : []),
-      ...(onMiniPit ? [{ icon: "stopwatch", label: "Pit Board in tutta l'app", toggle: { on: miniPit !== false, onChange: onMiniPit }, sub: true }] : []),
-      // 22/11 (Edoardo): promemoria, novità da B&T e avviso a metà gara sono passati nella pagina Notifiche
-      ...(onTrophiesOn ? [{ icon: "trophy", label: "B&T Trophies dopo la sessione", toggle: { on: trophiesOn !== false, onChange: onTrophiesOn }, sub: true }] : []),
-    ] : []),
-    // 14/11 (Edoardo: "ci sono 2 bottoni admin"): niente più riga per gli admin, si entra solo dal bottone ADMIN qui sotto.
-    { icon: "help", label: "Assistenza", onClick: onHelp, chevron: true },
-    { icon: "chat", label: "Invia feedback", onClick: onFeedback, chevron: true },   // come oggi, ma dal Profilo (niente pulsante fluttuante)
-    // "Offrici un caffè" (1/11): Google Play nell'APK, Stripe sul sito; "in arrivo" solo nell'APK senza Google Play.
-    { icon: "star", label: "Offrici un caffè", onClick: onCoffee || undefined, ...(onCoffee ? { chevron: true, value: coffeePrice || undefined } : { badge: "IN ARRIVO" }) },
-    // 21/11 (Edoardo): codici promo da 6 cifre (PromoSheet), subito sotto "Offrici un caffè"; con i giorni attivi dice
-    // fino a quando.
-    // 21/11 (Edoardo): il Second Screen grande sul PC, collegato col QR; il telefono fa da telecomando. 22/11: subito
-    // sopra "Codice promo".
-    ...(onPcLink ? [{ icon: "tv", label: "Collega PC", value: pcLinked ? "Collegato" : null, onClick: onPcLink, chevron: true }] : []),
-    ...(onPromo ? [{ icon: "ticket", label: "Codice promo", value: promoUntil > nowMs() ? "Pro fino al " + new Date(promoUntil).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : null, onClick: onPromo, chevron: true }] : []),
-    { icon: "info", label: "Info su B&T", onClick: onAbout, chevron: true },
-    { icon: "lock", label: "Privacy Policy", onClick: () => openUrl(PRIVACY_URL), chevron: true },
-    // Scelte sul consenso degli annunci (UE): Google chiede che si possano cambiare quando servono (Termini, punto 7).
-    ...(onAdPrivacy ? [{ icon: "lock", label: "Preferenze privacy annunci", onClick: onAdPrivacy, chevron: true }] : []),
-    { icon: "doc", label: "Termini e Condizioni", onClick: onTerms, chevron: true },
-  ];
-  // 29/11: le stesse voci nei gruppi del nuovo design; Instagram diventa una voce di "Aiuto e community".
-  const pick = (...ls) => ls.map(l => rows.find(r => r.label === l)).filter(Boolean);
-  const igRow = ig && onOpenIg ? [{ icon: "instagram", label: "Seguici su Instagram", value: `@${ig.handle}${ig.followers != null && ig.followers !== "" ? ` · ${fmtK(ig.followers)} follower` : ""}`, onClick: onOpenIg, ig: true, chevron: true }] : [];
-  const pfGroups = [
-    { title: "Il tuo account", rows: [...pick("Profilo pubblico", "Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },
-    { title: "Collega e sblocca", rows: pick("Collega PC", "Codice promo") },
-    { title: "Aiuto e community", rows: [...pick("Assistenza", "Invia feedback"), ...igRow, ...pick("Offrici un caffè")] },
-    { title: "Informazioni", rows: pick("Info su B&T", "Privacy Policy", "Preferenze privacy annunci", "Termini e Condizioni") },
-  ];
-  if (trophyPage && !guest) return <TrofeiPage items={trophyItems(trophyList, trophies, trophyProg)} onBack={() => setTrophyPage(false)} now={nowMs()} />;
-  // 22/11 (Edoardo: "fai diventare questa la sezione profilo (anche quella visibile agli altri): B&T: Profilo pubblico").
-  // Pagina 1: come ti vedono gli altri (casco nel cerchio coi colori della scuderia, nome, #scuderia #pilota, Segue F1 e
-  // Tipo fan, i preferiti grandi, salvati e anno di nascita che restano tuoi). Pagina 2 "Modifica profilo": cosa possono
-  // vedere gli altri (pubHide, nei dati dell'account; i campi nascosti non partono col profilo della chat).
-  if (pubPage) {
-    const PX = { bg: "#000000", card: "#111113", line: "#1E1E22", key: "#1C1C1F", text: "#F4F4F5", muted: "#A1A1AA", red: "#FF1801" };
-    const ring = ft ? ft.color : PX.red;
-    const followTxt = aboutMe && Number.isInteger(aboutMe.years) ? yearsLabel(aboutMe.years) : aboutMe && FOLLOW_STEPS[aboutMe.follow] ? FOLLOW_STEPS[aboutMe.follow] : "Non indicato";
-    const fanTxt = aboutMe && aboutMe.fan ? fanLabel(aboutMe.fan) : "Non indicato";
-    const tag = (txt, color) => <span style={{ padding: "4px 10px", borderRadius: 10, background: alpha(color, .16), border: `1px solid ${alpha(color, .45)}`, fontFamily: F_BODY, fontSize: 13, fontWeight: 800, color: Colors.contrast(color, "#000000") >= 3 ? color : PX.text }}>{txt}</span>;
-    const hidden = k => !!(pubHide && pubHide[k]);
-    const backBtn = (onClick, label = "Indietro") => <button className="press" aria-label={label} onClick={onClick} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, background: PX.key, flexShrink: 0 }}><Icon name="back" size={20} color={PX.text} sw={2.2} /></button>;
-    const page = { height: "100%", background: PX.bg, color: PX.text, padding: "8px 20px 28px", boxSizing: "border-box" };
-    // "Su di te" (anni di F1, tipo di tifoso, nascita) si cambia toccando le schede o le righe: si apre già in modifica
-    const aboutSheet = aboutOpen && !guest ? (
-      <div role="dialog" aria-modal="true" aria-label="Su di te" onClick={e => { if (e.target === e.currentTarget) setAboutOpen(false); }} style={{ position: "absolute", inset: 0, zIndex: 650, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "flex-end" }}>
-        <div className="scrollcol" style={{ width: "100%", maxHeight: "88%", overflowY: "auto", padding: "16px 0 10px", borderRadius: "24px 24px 0 0", background: C.bg }}>
-          <AboutCard about={aboutMe} onSave={onSaveAboutMe} startEdit onDone={() => setAboutOpen(false)} />
-        </div>
-      </div>
-    ) : null;
-    if (pubEdit && !guest) {
-      const draft = pubDraft || {};
-      const rowsE = [
-        { k: "follow", label: "Segue F1", value: followTxt, onClick: () => setAboutOpen(true) },
-        { k: "fan", label: "Tipo fan", value: fanTxt, onClick: () => setAboutOpen(true) },
-        { k: "team", label: "Scuderia del cuore", value: ft ? ft.name : "Scegli", onClick: onPickTeam },
-        { k: "driver", label: "Pilota del cuore", value: fd ? fd.full : "Scegli", onClick: onPickDriver },
-      ];
-      return (
-        <div className="scrollcol" data-profile-public-edit="" style={{ ...page, display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 52 }}>
-            {backBtn(() => setPubEdit(false))}
-            <h1 style={{ margin: 0, fontFamily: F_HEAD, fontSize: 20, fontWeight: 800 }}>Modifica profilo</h1>
-          </div>
-          <p style={{ margin: "4px 0 14px", fontFamily: F_BODY, fontSize: 13, fontWeight: 600, color: PX.muted }}>Scegli cosa possono vedere gli altri tifosi.</p>
-          <div style={{ borderRadius: 18, background: PX.card, border: `1px solid ${PX.line}`, padding: "0 14px" }}>
-            {rowsE.map((r, i) => {
-              const vis = !draft[r.k];
-              return (
-                <div key={r.k} data-pub-row={r.k} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 64, padding: "8px 0", borderTop: i ? `1px solid ${PX.line}` : "none" }}>
-                  <button className="press" onClick={r.onClick} style={{ flex: 1, minWidth: 0, textAlign: "left", padding: "4px 0" }}>
-                    <span style={{ display: "block", fontFamily: F_BODY, fontSize: 12, fontWeight: 700, color: PX.muted }}>{r.label}</span>
-                    <span style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2, fontFamily: F_BODY, fontSize: 15, fontWeight: 800, color: PX.text }}><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.value}</span><Icon name="chevron" size={14} color={PX.muted} /></span>
-                  </button>
-                  <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-                    <span style={{ fontFamily: F_BODY, fontSize: 11, fontWeight: 700, color: PX.muted }}>{vis ? "Visibile" : "Nascosto"}</span>
-                    <Toggle on={vis} onChange={v => setPubDraft(d => ({ ...(d || {}), [r.k]: !v }))} label={r.label + ": visibile agli altri"} />
-                  </span>
-                </div>
-              );
-            })}
-            <div data-pub-row="birth" style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 64, padding: "8px 0", borderTop: `1px solid ${PX.line}` }}>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontFamily: F_BODY, fontSize: 12, fontWeight: 700, color: PX.muted }}>Anno di nascita</span>
-                <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 15, fontWeight: 800 }}>{aboutMe && aboutMe.birth ? aboutMe.birth : "Non indicato"}</span>
-              </span>
-              <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-                <span style={{ fontFamily: F_BODY, fontSize: 11, fontWeight: 700, color: PX.muted }}>Nascosto</span>
-                <Toggle on={false} disabled onChange={() => {}} label="Anno di nascita: sempre nascosto" />
-              </span>
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 12, padding: "12px 14px", borderRadius: 16, background: PX.card, border: `1px solid ${PX.line}` }}>
-            <Icon name="lock" size={15} color={PX.muted} />
-            <span style={{ fontFamily: F_BODY, fontSize: 12.5, fontWeight: 600, lineHeight: "17px", color: PX.muted }}>L'anno di nascita non è mai pubblico: serve solo all'app.</span>
-          </div>
-          <div style={{ flex: 1, minHeight: 20 }} />
-          <button className="press" data-pub-save="" onClick={() => { onPubHide && onPubHide({ ...draft }); fx.play("tick"); setPubEdit(false); }} style={{ width: "100%", height: 52, borderRadius: 16, background: PX.text, fontFamily: F_HEAD, fontSize: 16, fontWeight: 800, color: "#000" }}>Salva</button>
-          {aboutSheet}
-        </div>
-      );
-    }
-    return (
-      <div className="scrollcol" data-profile-public="" style={page}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 52 }}>
-          {backBtn(() => setPubPage(false))}
-          <h1 style={{ flex: 1, margin: 0, fontFamily: F_HEAD, fontSize: 20, fontWeight: 800 }}>Profilo pubblico</h1>
-          {!guest && !waiting && <button className="press" data-pub-edit="" onClick={() => { setPubDraft({ ...(pubHide || {}) }); setPubEdit(true); }} style={{ display: "flex", alignItems: "center", gap: 6, height: 38, padding: "0 14px", borderRadius: 19, background: PX.key, fontFamily: F_BODY, fontSize: 14, fontWeight: 800, color: "#FACC15" }}><Icon name="edit" size={14} color="#FACC15" sw={2.2} />Modifica</button>}
-        </div>
-        {!guest && <p style={{ margin: "2px 0 0", fontFamily: F_BODY, fontSize: 13, fontWeight: 600, lineHeight: "18px", color: PX.muted }}>Così ti vedono gli altri quando aprono il tuo profilo dalla chat.</p>}
-        {!guest && waiting && <p data-profile-waiting="" role="status" style={{ margin: "14px 0", padding: "10px 14px", borderRadius: 12, background: PX.card, border: `1px solid ${PX.line}`, fontFamily: F_BODY, fontSize: 12.5, color: PX.muted, lineHeight: 1.45 }}>{ACCOUNT_MSG["not-loaded"]}</p>}
-        {!guest && !waiting && (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 18 }}>
-            <button className="press" aria-label="Modifica il casco" onClick={onHelmet} style={{ width: 96, height: 96, borderRadius: "50%", border: `3px solid ${ring}`, background: "#151518", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 24px ${alpha(ring, .35)}` }}>
-              <HelmetArt spec={helmet} size={66} />
-            </button>
-            <h2 data-pub-name="" style={{ margin: "14px 0 0", fontFamily: F_HEAD, fontSize: 26, fontWeight: 800 }}>{account ? account.name : ""}</h2>
-            {/* 22/11 (Edoardo): nel proprio profilo niente #scuderia #pilota scritti: ci sono gli avatar qui sotto */}
-          </div>
-        )}
-        {!guest && !waiting && (
-          <button className="press" aria-label="Modifica Su di te" data-pub-about="" onClick={() => setAboutOpen(true)} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, width: "100%", marginTop: 18, textAlign: "left" }}>
-            {[["follow", "Segue F1", followTxt], ["fan", "Tipo fan", fanTxt]].map(([k, l, v]) => (
-              <span key={k} data-pub-info={k} data-about-row={k} style={{ display: "block", padding: "12px 12px", borderRadius: 16, background: PX.card, border: `1px solid ${PX.line}` }}>
-                <span style={{ display: "flex", justifyContent: "space-between", gap: 6, fontFamily: F_BODY, fontSize: 12, fontWeight: 700, color: PX.muted }}><span>{l}</span>{hidden(k) && <span>Nascosto</span>}</span>
-                <span style={{ display: "block", marginTop: 4, fontFamily: F_BODY, fontSize: 15, fontWeight: 800, lineHeight: "19px", color: PX.text, opacity: hidden(k) ? .5 : 1 }}>{v}</span>
-              </span>
-            ))}
-          </button>
-        )}
-        <div style={{ margin: "20px 0 10px", fontFamily: F_BODY, fontSize: 15, fontWeight: 800 }}>I miei preferiti</div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <button className="press" data-pub-fav="team" onClick={onPickTeam} style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", minHeight: 150, padding: 12, borderRadius: 18, textAlign: "left", background: ft ? alpha(ft.color, .12) : PX.card, border: `1px solid ${ft ? alpha(ft.color, .55) : PX.line}`, opacity: hidden("team") ? .55 : 1 }}>
-            <span data-pub-avatar="team" data-pub-avatar-on={ft ? ft.id : ""} style={{ flex: 1, minHeight: 72, marginBottom: 10, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: ft ? `radial-gradient(circle at 50% 40%, ${alpha(ft.color, .35)}, ${alpha(ft.color, .08)} 70%)` : PX.key }}>{ft ? <TeamBadge team={ft} size={64} /> : <Icon name="garage" size={26} color={PX.muted} />}</span>
-            <span style={{ fontFamily: F_BODY, fontSize: 12, fontWeight: 700, color: PX.muted }}>Scuderia del cuore</span>
-            <span style={{ marginTop: 2, fontFamily: F_BODY, fontSize: 17, fontWeight: 800, color: ft ? PX.text : PX.muted }}>{ft ? ft.name : "Scegli"}</span>
-          </button>
-          <button className="press" data-pub-fav="driver" onClick={onPickDriver} style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", minHeight: 150, padding: 12, borderRadius: 18, textAlign: "left", background: fd ? alpha(fd.color, .12) : PX.card, border: `1px solid ${fd ? alpha(fd.color, .55) : PX.line}`, opacity: hidden("driver") ? .55 : 1 }}>
-            <span data-pub-avatar="driver" data-pub-avatar-on={fd ? fd.id : ""} style={{ flex: 1, minHeight: 72, marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>{fd ? <Headshot driver={fd} size={76} /> : <Icon name="helmet" size={26} color={PX.muted} />}</span>
-            <span style={{ fontFamily: F_BODY, fontSize: 12, fontWeight: 700, color: PX.muted }}>Pilota del cuore</span>
-            <span style={{ marginTop: 2, fontFamily: F_BODY, fontSize: 17, fontWeight: 800, color: fd ? PX.text : PX.muted }}>{fd ? fd.full : "Scegli"}</span>
-          </button>
-        </div>
-        <div style={{ marginTop: 10, borderRadius: 18, background: PX.card, border: `1px solid ${PX.line}`, padding: "0 12px" }}>
-          <button className="press" data-pub-saved="" onClick={onOpenSaved} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 58, textAlign: "left" }}>
-            <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, borderRadius: 10, background: alpha("#FACC15", .14) }}><Icon name="bookmark" size={16} color="#FACC15" /></span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: "block", fontFamily: F_BODY, fontSize: 14.5, fontWeight: 800 }}>Articoli salvati</span>
-              <span style={{ display: "block", fontFamily: F_BODY, fontSize: 12, fontWeight: 600, color: PX.muted }}>{savedCount ? `${savedCount} ${savedCount === 1 ? "articolo" : "articoli"}` : "Nessuno"}</span>
-            </span>
-            <span style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 8px", borderRadius: 9, background: PX.key, fontFamily: F_BODY, fontSize: 11, fontWeight: 700, color: PX.muted }}><Icon name="lock" size={11} color={PX.muted} />Solo tu</span>
-            <Icon name="chevron" size={15} color={PX.muted} />
-          </button>
-          {!guest && <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 58, borderTop: `1px solid ${PX.line}` }}>
-            <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, borderRadius: 10, background: PX.key }}><Icon name="lock" size={15} color={PX.muted} /></span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: "block", fontFamily: F_BODY, fontSize: 14.5, fontWeight: 800 }}>{aboutMe && aboutMe.birthDate ? "Data di nascita" : "Anno di nascita"}</span>
-              <span data-about-row="birth" style={{ display: "block", fontFamily: F_BODY, fontSize: 12, fontWeight: 600, color: PX.muted }}>{aboutMe && aboutMe.birthDate ? fmtBirth(aboutMe.birthDate) + " · " : aboutMe && aboutMe.birth ? aboutMe.birth + " · " : ""}Non lo vede nessuno</span>
-            </span>
-          </div>}
-        </div>
-        {aboutSheet}
-        {onGoNotifiche && <button className="press" onClick={onGoNotifiche} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 14, textAlign: "left", fontFamily: F_BODY, fontSize: 12.5, fontWeight: 600, lineHeight: "17px", color: PX.muted }}><Icon name="bell" size={14} color={PX.muted} />Gli avvisi su scuderia e pilota si gestiscono in Notifiche.</button>}
-      </div>
-    );
-  }
-  return (
-    <>
-    <ScrollFadeCol data-profile-v2="" style={{ background: PF.bg, color: PF.text }}>
-      <style>{PF_CSS}</style>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, height: 48, padding: "16px 20px 0" }}>
-        <button className="press" aria-label="Indietro" onClick={onBack} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 44, height: 44, borderRadius: "50%", background: PF.key, border: `1px solid ${PF.line}`, flexShrink: 0 }}><Icon name="back" size={22} color={PF.text} sw={2.2} /></button>
-        <h1 style={{ margin: 0, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 700, fontSize: 22, textTransform: "uppercase", color: PF.text }}>Profilo</h1>
-      </div>
-      <div style={{ padding: "0 20px 32px" }}>
-      {guest ? (
-        <div style={{ marginTop: 18, padding: "22px 18px", borderRadius: 24, background: PF.card, border: `1px solid ${PF.line}`, textAlign: "center" }}>
-          <div style={{ width: 64, height: 64, borderRadius: "50%", background: PF.key, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}><Icon name="person" size={26} color={PF.muted} /></div>
-          <h2 style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 18, color: PF.text, margin: "0 0 4px" }}>Stai navigando come ospite</h2>
-          <p style={{ fontFamily: F_BODY, fontSize: 13, color: PF.muted, lineHeight: 1.5, margin: "0 0 16px" }}>Crea un account per scrivere in chat, giocare a FantaF1 e ricevere le notizie sulla tua scuderia e sul tuo pilota del cuore.</p>
-          <button className="press" onClick={onLogin} style={{ display: "block", width: "100%", height: 48, borderRadius: 16, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: "#fff" }}>ACCEDI O REGISTRATI</button>
-        </div>
-      ) : (
-        // 29/11 (Edoardo: "usa questo design: B&T: Nuovo Profilo", e l'animazione di "Modifica casco: animazione" sul casco
-        // della prima scheda quando si apre il Profilo o si tocca Modifica profilo): il casco cade dall'alto sul
-        // piedistallo, rimbalza, due anelli col suo colore e un lampo; poi galleggia. Il casco si cambia come prima.
-        <div data-profile-hero="" style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", marginTop: 10 }}>
-          <div aria-hidden="true" style={{ position: "absolute", left: "50%", top: 0, marginLeft: -120, width: 240, height: 256, clipPath: "polygon(34% 0,66% 0,100% 100%,0 100%)", background: "linear-gradient(rgba(255,255,255,.09),rgba(255,255,255,0))", pointerEvents: "none" }} />
-          <div key={dropKey} data-helmet-drop={dropKey} style={{ position: "relative", width: 200, height: 164, display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 2 }}>
-            <span aria-hidden="true" className="pf-ring" style={{ position: "absolute", left: "50%", top: "52%", width: 136, height: 136, margin: "-68px 0 0 -68px", borderRadius: "50%", border: `2px solid ${alpha(dropColor, .9)}` }} />
-            <span aria-hidden="true" className="pf-ring pf-ring2" style={{ position: "absolute", left: "50%", top: "52%", width: 136, height: 136, margin: "-68px 0 0 -68px", borderRadius: "50%", border: `2px solid ${alpha(dropColor, .9)}` }} />
-            <span aria-hidden="true" className="pf-burst" style={{ position: "absolute", left: "50%", top: "70%", width: 100, height: 100, margin: "-50px 0 0 -50px", borderRadius: "50%", background: "radial-gradient(circle,rgba(255,255,255,.75),rgba(255,255,255,0) 70%)" }} />
-            <div className="pf-drop">
-              <div className="pf-float">
-                <div data-profile-avatar="" style={{ display: "flex" }}>
-                  <button className="press" aria-label="Modifica il casco" onClick={onHelmet} style={{ display: "block", background: "none", padding: 0 }}>
-                    <HelmetArt spec={helmet} size={187} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-          <svg width="230" height="55" viewBox="0 0 270 64" aria-hidden="true" style={{ display: "block", marginTop: -26, flexShrink: 0, position: "relative", zIndex: 1 }}>
-            <path d="M20 22 V40 C20 54 70 62 135 62 C200 62 250 54 250 40 V22" fill="#101013" stroke="#26262C" strokeWidth="2" />
-            <ellipse cx="135" cy="22" rx="115" ry="19" fill="#17171B" stroke="#2C2C33" strokeWidth="2" />
-            <ellipse cx="135" cy="22" rx="88" ry="13" fill="none" stroke={dropColor} strokeWidth="2" opacity=".5" />
-            <ellipse cx="135" cy="20" rx="46" ry="6" fill="#000" opacity=".65" />
-          </svg>
-          {editing ? (
-            <div style={{ width: "100%", marginTop: 18 }}>
-              <label style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: PF.muted, marginBottom: 6 }} htmlFor="pfName">Nome</label>
-              <input id="pfName" value={name} onChange={e => setName(e.target.value)} style={{ width: "100%", boxSizing: "border-box", height: 48, padding: "0 14px", borderRadius: 14, background: PF.card, border: `1px solid ${PF.line}`, fontFamily: F_BODY, fontSize: 15, color: PF.text, marginBottom: 12 }} />
-              <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: PF.muted, marginBottom: 6 }}>Email</span>
-              <div style={{ display: "flex", alignItems: "center", height: 48, padding: "0 14px", borderRadius: 14, background: "rgba(255,255,255,.03)", border: `1px solid ${PF.line}`, fontFamily: F_BODY, fontSize: 15, color: PF.muted, marginBottom: 6 }}>{email}</div>
-              <p style={{ margin: "0 0 12px", fontFamily: F_BODY, fontSize: 12, color: PF.muted }}>L'email è quella con cui accedi e non si può cambiare.</p>
-              {nameErr && <p role="alert" style={{ margin: "0 0 10px", fontFamily: F_BODY, fontSize: 13, color: "#FF6B5C" }}>{nameErr}</p>}
-              <div style={{ display: "flex", gap: 10 }}>
-                <button className="press" onClick={() => { setEditing(false); setNameErr(""); }} style={{ flex: 1, height: 48, borderRadius: 16, border: `1px solid ${PF.line2}`, fontFamily: F_BODY, fontWeight: 800, fontSize: 14, color: PF.text }}>Annulla</button>
-                <button className="press" aria-label="Salva profilo" onClick={saveName} style={{ flex: 2, height: 48, borderRadius: 16, background: PF.text, fontFamily: F_BODY, fontWeight: 800, fontSize: 14, color: "#000" }}>Salva</button>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* 29/11 (Edoardo): sotto il nome niente riga di medaglie; resta solo la matita per cambiare il nome */}
-              <div style={{ position: "relative", maxWidth: "100%", margin: "18px 0 0", padding: waiting ? 0 : "0 46px" }}>
-                <h2 data-profile-name={waiting ? "waiting" : ""} style={{ margin: 0, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 700, fontSize: nameSize, lineHeight: 1.1, color: waiting ? PF.muted : PF.text, textAlign: "center", overflowWrap: "anywhere" }}>{waiting ? "Profilo in caricamento…" : account ? account.name : ""}</h2>
-                {!waiting && <button className="press" aria-label="Modifica profilo" onClick={() => { setName(account ? account.name : ""); setEditing(true); replayDrop(); }} style={{ position: "absolute", right: 0, top: "50%", marginTop: -20, display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, background: PF.key, border: `1px solid ${PF.line}` }}><Icon name="edit" size={17} color={PF.muted} sw={2.2} /></button>}
-              </div>
-              <div style={{ marginTop: 10, fontFamily: F_BODY, fontSize: 13, fontWeight: 500, color: PF.muted }}>{email}</div>
-              {!waiting && <button className="press" data-helmet-edit="" onClick={onHelmet} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", height: 48, marginTop: 18, borderRadius: 16, border: `1px solid ${PF.line2}`, fontFamily: F_BODY, fontWeight: 800, fontSize: 14, color: PF.text }}><Icon name="edit" size={18} color={PF.text} sw={2.2} />Modifica casco</button>}
-            </>
-          )}
-        </div>
-      )}
-      {!guest && noAbout && <button type="button" className="press" data-about-missing="" onClick={() => setPubPage(true)} style={{ display: "block", width: "100%", textAlign: "left", marginTop: 16, padding: "12px 14px", borderRadius: 16, background: "rgba(245,184,61,.08)", border: "1px solid rgba(245,184,61,.35)", fontFamily: F_BODY, fontSize: 13, color: PF.text, lineHeight: 1.45 }}>Completa il tuo profilo: che tifoso sei e da quanti anni segui la F1</button>}
-      {!guest && waiting && <p data-profile-waiting="" role="status" style={{ margin: "16px 0 0", padding: "12px 14px", borderRadius: 16, background: PF.card, border: `1px solid ${PF.line}`, fontFamily: F_BODY, fontSize: 13, color: PF.muted, lineHeight: 1.45 }}>{ACCOUNT_MSG["not-loaded"]}</p>}
-      {/* 29/11 (Edoardo): trofei e Premium restano con la grafica di prima */}
-      {!guest && !waiting && <div style={{ margin: "22px -20px 0" }}><TrophyCase trophies={trophies} helmet={helmet} defs={trophyList} onOpen={() => setTrophyPage(true)} /></div>}
-
-      <div style={{ margin: "0 -20px" }}>
-      <button className="press cta-shine" onClick={onPremium} style={{ position: "relative", overflow: "hidden", display: "block", textAlign: "left", width: "calc(100% - 40px)", margin: "0 20px 22px", padding: 16, borderRadius: 18, background: "rgba(231,179,76,.1)", border: "1px solid rgba(231,179,76,.3)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 6 }}>
-          <Icon name="star" size={16} color={C.gold} />
-          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.gold }}>{isPremium && trial ? "Prova gratuita Premium" : isPremium ? "Sei B&T Premium" : "Passa a Premium"}</span>
-          <div style={{ flexGrow: 1 }} />
-          <Icon name="chevron" size={16} color={C.gold} />
-        </div>
-        <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: "#D8C8A8", lineHeight: 1.5 }}>{isPremium && trial
-          ? `${trialDaysLeft(trial)} giorni rimasti · fino al ${fmtDay(trial.end)}. Poi la prova finisce da sola, senza addebiti.`
-          : isPremium ? "Grazie per il supporto: tutti i contenuti esclusivi sono sbloccati."
-          : trialUsed ? "Rimuovi la pubblicità e sblocca tutti i contenuti esclusivi B&T." : "Prova gratis per 2 settimane: niente pubblicità e tutti i contenuti esclusivi B&T."}</p>
-      </button>
-      </div>
-
-      {pfGroups.filter(g => g.rows.length > 0).map((g, gi) => (
-        <React.Fragment key={g.title}>
-          <div style={{ margin: `${gi ? 26 : 4}px 0 10px 4px`, fontFamily: F_BODY, fontSize: 12, fontWeight: 800, letterSpacing: 1, color: PF.muted, textTransform: "uppercase" }}>{g.title}</div>
-          <div data-profile-group={g.title} style={{ borderRadius: 22, background: PF.card, border: `1px solid ${PF.line}`, overflow: "hidden" }}>
-            {g.rows.map((r, i) => <PfRow key={r.label} r={r} first={i === 0} />)}
-          </div>
-        </React.Fragment>
-      ))}
-
-      {blocked.length > 0 && <>
-        <div style={{ margin: "26px 0 10px 4px", fontFamily: F_BODY, fontSize: 12, fontWeight: 800, letterSpacing: 1, color: PF.muted, textTransform: "uppercase" }}>Utenti bloccati</div>
-        <div style={{ borderRadius: 22, background: PF.card, border: `1px solid ${PF.line}`, overflow: "hidden" }}>
-          {blocked.map((b, i) => (
-            <div key={(b.aid || "") + ":" + b.name} style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 64, padding: "0 16px", borderTop: i ? `1px solid ${PF.line}` : "none" }}>
-              <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: PF.key, flexShrink: 0 }}><Icon name="no" size={18} color={PF.text} /></span>
-              <span style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: PF.text }}>{b.name}</span>
-              <button className="press" onClick={() => onUnblock && onUnblock(b)} style={{ height: 40, padding: "0 14px", borderRadius: 12, border: `1px solid ${PF.line2}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: PF.text }}>Sblocca</button>
-            </div>
-          ))}
-        </div>
-      </>}
-
-      <div style={{ marginTop: 26 }}><ChangelogCard releases={CHANGELOG} onOpen={onChangelog} fontHead={F_HEAD} fontBody={F_BODY} colors={{ card: PF.card, border: PF.line, text: PF.text, muted: PF.muted, accent: C.accent }} /></div>
-
-      {onHack && (
-        <button className="press" data-hack-open="" onClick={onHack} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 64, marginTop: 26, padding: "0 16px", borderRadius: 20, background: "rgba(52,211,153,.06)", border: "1px solid rgba(52,211,153,.4)", textAlign: "left" }}>
-          <span aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: "rgba(52,211,153,.12)", flexShrink: 0, fontFamily: 'ui-monospace, "Roboto Mono", monospace', fontWeight: 700, fontSize: 14, color: PF.green }}>&gt;_</span>
-          <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ display: "block", fontFamily: 'ui-monospace, "Roboto Mono", monospace', fontWeight: 700, fontSize: 14, color: PF.green, letterSpacing: 2 }}>ADMIN</span>
-            <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 12, fontWeight: 500, color: "#D4D4D8" }}>Terminale del box. Hai un codice?</span>
-          </span>
-          <Icon name="chevron" size={20} color={PF.green} sw={2.2} />
-        </button>
-      )}
-      <div style={{ marginTop: 14, borderRadius: 22, background: PF.card, border: `1px solid ${PF.line}`, overflow: "hidden" }}>
-        <button className="press" onClick={guest ? onLogin : onLogout} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 64, padding: "0 16px", textAlign: "left" }}>
-          <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: PF.key, flexShrink: 0 }}><Icon name="logout" size={20} color={PF.text} /></span>
-          <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: PF.text }}>{guest ? "Accedi" : "Esci"}</span>
-          <Icon name="chevron" size={20} color={PF.muted} sw={2.2} />
-        </button>
-      </div>
-      {!guest && (
-        <button className="press" onClick={() => setConfirmDel(true)} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 20, border: "1px solid rgba(255,24,1,.4)", textAlign: "left" }}>
-          <Icon name="trash" size={20} color="#FF6B5C" />
-          <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: "#FF6B5C" }}>Elimina account</span>
-        </button>
-      )}
-      <p style={{ textAlign: "center", fontFamily: F_BODY, fontSize: 12, fontWeight: 500, color: PF.muted, lineHeight: "18px", margin: "22px 0 0" }}>{F1_DISCLAIMER}{madeTag()}</p>
-      </div>
-    </ScrollFadeCol>
-      {confirmDel && (
-        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.85)", zIndex: 650, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 20, padding: "26px 22px 18px", maxWidth: 330, width: "100%", textAlign: "center" }}>
-            <Icon name="trash" size={30} color={C.accentInk} />
-            <h2 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 19, color: C.text, margin: "12px 0 8px" }}>Eliminare l'account?</h2>
-            <p style={{ fontFamily: F_BODY, fontSize: 13, color: C.muted, lineHeight: 1.6, margin: "0 0 14px" }}>Cancelleremo il tuo profilo, i messaggi che hai scritto in chat, le segnalazioni e i feedback che hai inviato. L'operazione non si può annullare.</p>
-            {delSocial ? (
-              <p data-del-social={delVia} style={{ margin: "0 0 12px", padding: "10px 12px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.5, textAlign: "left" }}>Entri con {SOCIAL_NAME[delVia]}: toccando Elimina ti chiederà di confermare con il tuo account {SOCIAL_NAME[delVia]}.</p>
-            ) : <>
-            <label htmlFor="delPw" style={{ display: "block", textAlign: "left", fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted, marginBottom: 6 }}>Per confermare scrivi la tua password</label>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}><input id="delPw" type={showDelPw ? "text" : "password"} value={delPw} onChange={e => { setDelPw(e.target.value); setDelErr(""); }} placeholder="••••••••" style={{ flex: 1, minWidth: 0, padding: "11px 13px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 14, color: C.text, ...(showDelPw ? PW_SHOWN : {}) }} /><PwEye on={showDelPw} onToggle={setShowDelPw} /></div>
-            </>}
-            {delErr && <p role="alert" style={{ margin: "0 0 10px", fontFamily: F_BODY, fontSize: 12, color: "#ff6b6b", lineHeight: 1.45 }}>{delErr}</p>}
-            <button className="press" onClick={doDelete} disabled={delBusy} style={{ display: "block", width: "100%", padding: "14px 0", borderRadius: 14, background: delBusy ? "#555" : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13.5, color: "#fff", marginBottom: 6 }}>ELIMINA DEFINITIVAMENTE</button>
-            <button className="press" onClick={() => { setConfirmDel(false); setDelPw(""); setDelErr(""); }} style={{ display: "block", width: "100%", padding: "12px 0", fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.muted }}>Annulla</button>
-          </div>
-        </div>
-      )}
-    </>
   );
 }
 
@@ -13658,7 +11591,7 @@ function App() {
   useEffect(() => {
     let alive = true;
     // 30/11: prima i dati dentro l'app (pezzo a parte, dopo il primo disegno), poi sopra quelli nuovi dal sito
-    const base = loadBtData().then(() => { if (alive) setF1Ver(v => v + 1); }, () => {});
+    const base = loadBtData().then(() => { if (alive) setF1Ver(v => v + 1); prefetchLazy(); }, () => {});
     const load = () => base.then(() => F1Data.refresh()).then(r => {
       if (alive && applyF1Data(r, { weekend: BtWeekend, ghostData: BtRealData, ghostSessions: GHOST_SESSIONS, ghostCircuit: GHOST_CIRCUIT })) setF1Ver(v => v + 1);
     }, () => {});
@@ -15916,14 +13849,14 @@ function App() {
     mode={swipe.mode || "taste"} onMode={m => { if (!guest && !userDataWait()) setSwipe(s => ({ ...s, mode: m })); }} rain={psRain} onEgg={psEgg} streak={{ n: (swipe.streak || {}).n || 0 }}
     endInfo={psEndInfo} onRemind={!guest && !remAsked && capPlugin("LocalNotifications") ? remindAsk : null} onSaved={() => { setSavedOnly(true); setView("tab"); goTab("home"); }} onShare={psShare} onDuel={!guest ? sendDuel : null} />;
   else if (view === "chats") body = <ChatsView chats={chats} onOpen={openChat} blocked={blocked} onBack={viewBack.chats} unreadOf={(id, ms) => Chat.unread(id, ms)} />;
-  else if (view === "profilo") body = <ProfiloScreen delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
+  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
     onAdPrivacy={Ads.privacyRequired() ? () => Ads.openPrivacy().catch(() => showToast("Le preferenze sulla privacy degli annunci non sono disponibili in questo momento.")) : null}
     sounds={sounds} haptics={haptics} onSounds={v => { if (userDataWait()) return; setSounds(v); fx.setSounds(v); if (v) fx.play("tick"); }} onHaptics={v => { if (userDataWait()) return; setHaptics(v); fx.setHaptics(v); if (v) fx.buzz("light"); }}
     holidays={holidaysOn} onHolidays={v => { if (userDataWait()) return; setHolidaysOn(v); local.set("bt-holidays-on", v); fx.play("tick"); }}
     miniPit={miniPitOn} onMiniPit={v => { setMiniPitOn(v); local.set("bt-minipit-on", v); fx.play("tick"); }}
     fanLevel={guest ? null : { level: psLevel, xp: BtSwipe.xpOf(swipe.tot || {}, psTrophies), missions: psMissions }}
     trophiesOn={!trophiesOff} onTrophiesOn={v => { setTrophiesOn(v); fx.play("tick"); }}
-    />;
+    /></Suspense>;
   else if (view === "notifiche") body = !netOn
     // 22/11 (Edoardo): senza rete nella pagina Notifiche solo la schermata SENZA RETE
     ? <OfflineScreen news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={() => retryNet()} tryState={offTry} onClose={viewBack.notifiche} />
@@ -15954,10 +13887,10 @@ function App() {
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
-    else if (tab === "garage") body = <GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
+    else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
-      if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} />;
-    else if (tab === "fanta") body = <FantaScreen focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} />;
+      if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
+    else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} /></Suspense>;
     return body;
   }
 
@@ -16078,4 +14011,4 @@ export default App;
 // Usati dalle prove della 2.0 dentro la pagina (nell'anteprima erano variabili globali).
 export { weekendWeather, RACES_INIT, premiumOffer, of1NeedsReload };
 // Usati dai file caricati a parte (React.lazy):
-export { C, DRIVERS, DnfRow, DnfTile, DotdVote, FLAG_UI, F_BODY, F_HEAD, Icon, InsightBanner, InsightPopup, LiveMap, LiveNotice, PitDialView, RADIO_EMPTY, RaceControlList, RadioList, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, SubHeader, TEAMS, TIMING, TYRES_EMPTY, WX_EMPTY, Watermark, alpha, dialPlace, driverById, driverCode, fmtGap, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, prefersReduced, radioFeed, sessionName, sessionWeather, ssChosen, teamById, trackOf, tyreUi, useBack, useKeepAwake };
+export { ABOUT_INIT, AeroCalc, BIRTH_YEARS, BtWeekend, C, CHANGELOG, CIRCUIT_IDS, CarSilhouette, ClashTool, DRIVERS, DnfRow, DnfTile, DotdVote, DriverFace, EntityPicker, F1_DISCLAIMER, FLAG_UI, FOLLOW_STEPS, F_BODY, F_HEAD, FanTypePicker, GARAGE_COLS, GARAGE_GAP, GameHeader, GarageIcon, GhostLap, GuideTool, Headshot, HelmetArt, Icon, InsightBanner, InsightPopup, LED_RED, LiveMap, LiveNotice, MEDAL, MEDAL_INFO, Medal, NumPad, OF1_SRC, OdometerYears, PRIVACY_URL, PW_SHOWN, PitDialView, PitStopGame, Podium, PremiumLockCard, PwEye, RADIO_EMPTY, RaceControlList, RadioList, RollNumber, SESSION_DEL, SILLY_SEATS, SOCIAL_NAME, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, SubHeader, TEAMS, TIMING, TREND_DOWN, TREND_UP, TYRES_EMPTY, TeamBadge, Toggle, TracksideScreen, WX_EMPTY, Watermark, alpha, camAvail, copyText, dialPlace, driverById, driverCode, fanLabel, fmtBirth, fmtDMY, fmtGap, fmtK, fmtLapMs, fmtRome, fmtSec, followOf, ghostForNow, ghostInfo, ghostSessions, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, madeTag, memoFmt, nativeShareKind, nfcPlug, nowMs, openUrl, predLabel, prefersReduced, raceStartMs, radioFeed, sessionLabelIt, sessionName, sessionWeather, shareNative, shortCircuit, sillyName, ssChosen, teamById, trackOf, trendStyle, trialDaysLeft, tyreUi, useBack, useCommonsPhoto, useKeepAwake, withBtData, yearsLabel };
