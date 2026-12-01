@@ -411,3 +411,37 @@
 .news-in{animation:newsIn .62s cubic-bezier(.16,.84,.24,1) both}
 @keyframes newsIn{0%{opacity:0;filter:blur(10px);transform:perspective(700px) translateZ(-170px) translateY(16px)}60%{opacity:1;filter:blur(1.5px)}100%{opacity:1;filter:blur(0);transform:none}}
 @media (prefers-reduced-motion: reduce){ .news-in{animation:none} }
+
+/* 1/12 Copertine dei GP (grafica "B&T: Copertine GP" di Edoardo, ui/CopertinaGP.jsx): stessi valori e animazioni della
+   grafica, con le classi prefissate "gpc-". Il blur dell'entrata è voluto da Edoardo (come per le notizie): dura 0,6-0,8 s
+   e solo all'apertura o al tocco. Con "Rimuovi animazioni" tutto fermo. */
+.gpc{position:relative;height:300px;border-radius:18px;overflow:hidden;background:#0B0C14;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;isolation:isolate;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.gpc:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.gpc-run{position:absolute;inset:0}
+.gpc-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.gpc-bg{position:absolute;inset:0;z-index:-3}
+.gpc-motif{position:absolute;right:0;top:-6px;width:66%;aspect-ratio:200/140;z-index:-2;overflow:visible;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 30%),linear-gradient(180deg,#000 60%,transparent 98%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent 0,#000 30%),linear-gradient(180deg,#000 60%,transparent 98%);mask-composite:intersect}
+.gpc-fade{position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,transparent 0,transparent 46%,rgba(11,12,20,.5) 60%,rgba(11,12,20,.88) 74%,#0B0C14 88%)}
+.gpc-txt{position:absolute;left:18px;top:18px;right:18px}
+.gpc-yr{font:italic 900 46px/1 "Titillium Web","Arial Black",Impact,sans-serif;letter-spacing:-1px;color:transparent;-webkit-text-stroke:1.5px rgba(255,255,255,.9);margin:6px 0 62px}
+.gpc-nm{font:italic 900 30px/1 "Titillium Web","Arial Black",Impact,sans-serif;letter-spacing:-1px;text-transform:uppercase;text-shadow:0 2px 12px rgba(0,0,0,.45)}
+.gpc-gpx{font:italic 900 30px/1.05 "Titillium Web","Arial Black",Impact,sans-serif;letter-spacing:-.5px;color:transparent;-webkit-text-stroke:1.4px #fff}
+.gpc-chips{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.gpc-chip{font-size:11px;font-weight:700;border:1px solid rgba(255,255,255,.5);border-radius:99px;padding:4px 10px;background:rgba(11,12,20,.35)}
+.gpc-chip.gpc-w{background:#fff;color:#111;border-color:#fff}
+.gpc-chip.gpc-live{background:#FF1801;color:#fff;border-color:#FF1801}
+.gpc-city{position:absolute;left:0;right:0;bottom:0;height:70px}
+.gpc-city path{fill:rgba(150,160,190,.09)}
+.gpc-line{position:absolute;left:12px;right:12px;bottom:14px;height:2px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);border-radius:2px;box-shadow:0 0 10px rgba(255,255,255,.35)}
+.gpc-run .gpc-motif{animation:gpcM .8s cubic-bezier(.2,.8,.2,1) both}
+.gpc-run .gpc-yr,.gpc-run .gpc-nm,.gpc-run .gpc-gpx,.gpc-run .gpc-chips{animation:gpcT .6s cubic-bezier(.2,.8,.2,1) both}
+.gpc-run .gpc-nm{animation-delay:.08s}.gpc-run .gpc-gpx{animation-delay:.16s}.gpc-run .gpc-chips{animation-delay:.26s}
+.gpc-run .gpc-city{animation:gpcC .7s .15s cubic-bezier(.2,.8,.2,1) both;transform-origin:bottom}
+.gpc-run .gpc-line{animation:gpcL .6s .35s ease-out both}
+@keyframes gpcM{from{transform:translate(40px,-20px) scale(.88) rotate(5deg);filter:blur(14px);opacity:0}to{transform:none;filter:none;opacity:1}}
+@keyframes gpcT{from{transform:translateY(12px) rotate(2deg);filter:blur(10px);opacity:0}to{transform:none;filter:none;opacity:1}}
+@keyframes gpcC{from{transform:scaleY(0);opacity:0}to{transform:none;opacity:1}}
+@keyframes gpcL{from{transform:scaleX(0)}to{transform:none}}
+.gpc-float{animation:gpcF 5s ease-in-out infinite}
+@keyframes gpcF{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.gpc *{animation:none!important}}

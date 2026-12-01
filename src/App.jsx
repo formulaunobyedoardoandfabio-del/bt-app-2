@@ -79,6 +79,7 @@ import HalfW from "./logic/halfway";
 import PitWallResult, { BoxOrOut, RedPlay, PitWallCard } from "./gara/PitWall";
 import { eventsLeft as champEventsLeft } from "./logic/champ-calc";
 import { TpConfetti } from "./profilo/TrofeiPage";
+import CopertinaGP, { hasCover } from "./ui/CopertinaGP";   // 1/12: copertine dei GP nella prossima gara
 import FantaSeason from "./logic/fanta-season";
 import { createFantaLeague } from "./services/fantaleague";
 import { createProfiles } from "./services/profiles";
@@ -7418,7 +7419,13 @@ function RaceScreen({ onOpenArchive = null, champion = null, proUnlocked = [], p
       {st && st.flag === "red" && <div role="status" data-red-banner="" style={{ position: "sticky", top: 0, zIndex: 6, margin: "0 0 10px", padding: "10px 12px", background: FLAG_UI.red.color, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, letterSpacing: .8, color: "#fff", textAlign: "center", overflow: "hidden" }}><WarnPulse />BANDIERA ROSSA · SESSIONE SOSPESA</div>}
       {st && curTab === "classifica" && <PitBoard st={st} driverId={favDriver} visible={board} />}
       {realLive && (!live || live.source === "openf1") && <SessionPicker sessions={of1Sessions} onPick={onOf1Pick} note={st ? sessionNote : null} />}
-      {st && liveRace ? <LiveCard race={liveRace} st={st} track={live.track} source={live.source} onExpand={onExpandMap} replay={replay} live={live} /> : (
+      {st && liveRace ? <LiveCard race={liveRace} st={st} track={live.track} source={live.source} onExpand={onExpandMap} replay={replay} live={live} /> : shown && hasCover(shown.circuitId) ? (
+      // 1/12: la prossima gara con la copertina del GP (grafica di Edoardo); sotto, la scheda del circuito
+      <div data-next-cover="" style={{ margin: "4px 16px 14px" }}>
+        <CopertinaGP race={shown} live={shown.status === "LIVE"} />
+        {CIRCUIT_INFO[shown.circuitId] && <CircuitCta circuitId={shown.circuitId} onOpen={() => onOpenCircuit && onOpenCircuit(shown.circuitId)} />}
+      </div>
+      ) : (
       <div style={{ position: "relative", margin: "4px 16px 14px", borderRadius: 18, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
         {shown && <CircuitArt circuitId={shown.circuitId} uid="next" />}
         {shown && <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(13,13,16,.94) 0%, rgba(13,13,16,.72) 48%, rgba(13,13,16,.18) 100%)" }} />}

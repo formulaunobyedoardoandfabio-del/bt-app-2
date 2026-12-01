@@ -83,7 +83,8 @@ const tests = {
   // ── Circuiti ──────────────────────────────────────────────────────────
   async 'prossima gara: sfondo con il disegno del circuito e invito "Esplora il circuito"'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await goRace(p);
-    const art = await p.evaluate(() => { const s = document.querySelector('[data-race-art]'); return s ? s.querySelectorAll('path').length : 0; });
+    // 1/12: al posto del disegno del circuito c'è la copertina del GP (grafica di Edoardo); il disegno resta per le gare senza copertina
+    const art = await p.evaluate(() => { const s = document.querySelector('[data-gp-cover] .gpc-motif') || document.querySelector('[data-race-art]'); return s ? s.querySelectorAll('path').length : 0; });
     const t = await text(p); await ctx.close();
     assert(art >= 1, 'manca il disegno del circuito come sfondo della prossima gara');
     assert(/GP del Bahrain in Malesia/.test(t) && /ESPLORA IL CIRCUITO/.test(t), 'manca "Esplora il circuito" nella prossima gara');
