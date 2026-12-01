@@ -145,6 +145,8 @@ const SecondScreen = lazy(loadSecond);
 const ProfiloScreen = lazy(loadProfilo);
 const FantaScreen = lazy(loadFanta);
 const loadGarage = () => import(/* webpackChunkName: "garage" */ "./garage/Garage");
+const loadAvvento = () => import(/* webpackChunkName: "avvento" */ "./feste/Avvento");
+const AvventoScreen = lazy(() => loadAvvento().then(m => ({ default: withBtData(m.default) })));
 const GarageScreen = lazy(loadGarage);
 // Poco dopo l'avvio, quando il telefono è libero, i pezzi si scaricano da soli: così aprire Profilo, Archivio o
 // Second Screen è subito pronto, ma non rallenta la prima schermata. Una volta sola.
@@ -7422,7 +7424,7 @@ function RaceScreen({ onOpenArchive = null, champion = null, proUnlocked = [], p
       {st && liveRace ? <LiveCard race={liveRace} st={st} track={live.track} source={live.source} onExpand={onExpandMap} replay={replay} live={live} /> : shown && hasCover(shown.circuitId) ? (
       // 1/12: la prossima gara con la copertina del GP (grafica di Edoardo); sotto, la scheda del circuito
       <div data-next-cover="" style={{ margin: "4px 16px 14px" }}>
-        <CopertinaGP race={shown} live={shown.status === "LIVE"} />
+        <CopertinaGP race={shown} live={shown.status === "LIVE"} total={races.length} />
         {CIRCUIT_INFO[shown.circuitId] && <CircuitCta circuitId={shown.circuitId} onOpen={() => onOpenCircuit && onOpenCircuit(shown.circuitId)} />}
       </div>
       ) : (
@@ -11547,6 +11549,8 @@ function App() {
   const [pumpkins, setPumpkins] = useState(() => { const v = local.get("bt-pumpkins"); return v && typeof v === "object" && typeof v.day === "string" ? v : { day: "", n: 0, visits: 0 }; });
   const [pumpkinAt, setPumpkinAt] = useState(null), [pumpkinStep, setPumpkinStep] = useState(null), [trickOn, setTrickOn] = useState(false);
   const [eggFound, setEggFound] = useState(false);                 // tre tocchi sul logo (trofeo segreto)
+  // 1/12: tutte le 24 caselle della griglia dell'Avvento aperte (feste/Avvento.jsx) → trofeo segreto "Pole di Natale"
+  const [adventDone, setAdventDone] = useState(() => { const v = local.get("bt-advent-2026"); return Array.isArray(v) && new Set(v.filter(n => Number.isInteger(n) && n >= 1 && n <= 24)).size === 24; });
   const [trophyNotice, setTrophyNotice] = useState(null);         // avviso "Trofeo sbloccato"
   const trophyTimer = useRef(null);
   const [hidden, setHidden] = useState(USER_INIT.hidden);
@@ -12971,6 +12975,7 @@ function App() {
   const viewBack = {
     article: backFromLink, circuit: backFromLink, ghost: backFromLink, chats: () => setView("tab"),
     profilo: () => setView("tab"), notifiche: () => setView("tab"), archivio: () => setView("tab"), instagram: () => setView(igFrom),
+    avvento: () => setView("tab"),
     adminLock: () => setView("profilo"), hack: () => setView("profilo"), admin: () => setView("profilo"), chatThread: () => goTab("race"), pitswipe: () => setView("tab"),
   };
   const closeLogin = () => { setLoginOpen(false); setLoginReason(null); setLoginMode("login"); };
@@ -13123,7 +13128,7 @@ function App() {
     about: aboutMe, helmet, squad: squadOwn ? squad : null, saved, pitBest, sillyPreds,
     ratings: { ...demoVotes.ratings, ...ratings }, dotd: { ...demoVotes.dotd, ...dotd },
     correctPreds: bonus.filter(x => x.kind === "previsione").length, correctWx: bonus.filter(x => x.kind === "meteo").length,
-    correctPolls: bonus.filter(x => x.kind === "sondaggio").length, events: { chat: chatMine, egg: eggFound, pumpkins: holiday === "halloween" && pumpkins.day === BtHolidays.romeDay(nowMs()) ? pumpkins.n : 0, eggs: Array.isArray(swipe.eggs) ? swipe.eggs : [], promo: promoMine.used.length },
+    correctPolls: bonus.filter(x => x.kind === "sondaggio").length, events: { chat: chatMine, egg: eggFound, advent: adventDone, pumpkins: holiday === "halloween" && pumpkins.day === BtHolidays.romeDay(nowMs()) ? pumpkins.n : 0, eggs: Array.isArray(swipe.eggs) ? swipe.eggs : [], promo: promoMine.used.length },
     swipe: { box: (swipe.tot || {}).box, votes: (swipe.tot || {}).votes, tfBest: (swipe.tf || {}).best },
   }, trophyList);
   const trophyReady = !!userEmail && userLoaded === userEmail;
@@ -13747,6 +13752,7 @@ function App() {
   // 31/10: dove porta la card della festa nella Home.
   const holidayOpen = id => id === "halloween" ? () => { setGhostInit(null); setView("ghost"); }
     : id === "monza" ? () => { setCircuitId("it-1922"); setView("circuit"); }
+    : id === "natale" ? () => setView("avvento")   // 1/12: prima la carta non aveva il tasto (la griglia non c'era)
     : null;
   const activeChat = chats.find(c => c.id === chatId);
   // 2/11: campione del mondo (champOf) e la sua schermata, una volta per telefono (bt-champ-<anno>-<pilota>).
@@ -13849,6 +13855,7 @@ function App() {
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "instagram") body = <InstagramView ig={ig} onToast={showToast} onBack={viewBack.instagram} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
+  else if (view === "avvento") body = <Suspense fallback={<LazyWait />}><AvventoScreen weekend={BtWeekend} races={races} onBack={viewBack.avvento} onAllOpen={() => setAdventDone(true)} /></Suspense>;
   else if (view === "ghost") body = <GhostLap key={ghostInit ? JSON.stringify(ghostInit) : "ghost"} init={ghostInit} onBack={viewBack.ghost} />;
   else if (view === "pitswipe") body = <PitSwipeScreen cards={psCards} deck={psDeck || { i: 0, acts: {}, hist: [] }} results={psRes} onAct={psAct} onUndo={psUndo} onBack={() => setView("tab")}
     onOpenArticle={openArticle} whyOf={c => BtSwipe.whyReasons(c, { fav: { driver: favDriver, team: favTeam }, weights: swipe.w || {}, hot: ((psTally["f:" + c.id] || {}).total || 0) >= 3, labelOf: psLabelOf })}

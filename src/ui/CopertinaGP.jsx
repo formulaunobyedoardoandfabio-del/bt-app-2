@@ -98,7 +98,7 @@ export const coverDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso 
 const reduced = () => { try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; } };
 
 // race: { circuitId, name (italiano, per i lettori di schermo), date }; live: gara messa "In diretta"
-export default function CopertinaGP({ race, live = false }) {
+export default function CopertinaGP({ race, live = false, total = 0 }) {
   const g = BY_CIRCUIT[race && race.circuitId];
   const [run, setRun] = useState(0);
   const motifRef = useRef(null);
@@ -110,7 +110,7 @@ export default function CopertinaGP({ race, live = false }) {
   return (
     <div className="gpc" data-gp-cover={race.circuitId} tabIndex={0} role="button" aria-label={label} onClick={replay}
       onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); replay(); } }}>
-      <span className="gpc-sr">{live ? "IN DIRETTA" : "PROSSIMA GARA"} · {race.name}</span>
+      <span className="gpc-sr">{live ? "IN DIRETTA" : "PROSSIMA GARA"} · {race.name}{race.round && total ? ` · ROUND ${race.round}/${total}` : ""}</span>
       <div key={run} className="gpc-run">
         <div className="gpc-bg" style={{ background: g.bg || `linear-gradient(200deg,${g.color} 0%,${g.color}cc 22%,#0B0C14 72%)` }} />
         <svg ref={motifRef} className="gpc-motif" viewBox="0 0 200 140" preserveAspectRatio="xMaxYMin meet" aria-hidden="true" dangerouslySetInnerHTML={{ __html: motifSvg(g.motif) }} />
