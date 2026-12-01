@@ -3329,6 +3329,17 @@ function CircuitScreen({ circuitId, races, articles, onBack, onTag, onOpenArticl
   return (
     <div data-circuit-page="" className="scrollcol" style={{ height: "100%" }}>
       <SubHeader title={race ? race.name : circ.name} onBack={onBack} right={race ? <ShareChatBtn round k={{ t: "race", id: circuitId, ti: race.name, su: [circ.name, status].filter(Boolean).join(" · ") }} /> : null} />
+      {race && hasCover(circuitId) ? (
+        // 1/12 (Edoardo): anche nella scheda del circuito la copertina del GP, con la sua entrata appena si apre;
+        // sotto, il nome del circuito e l'hashtag (prima erano sul disegno del circuito)
+        <div data-circuit-cover="" style={{ margin: "0 16px 14px" }}>
+          <CopertinaGP race={race} live={race.status === "LIVE"} total={races.length} />
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 10, padding: "0 2px" }}>
+            <div style={{ minWidth: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text, lineHeight: 1.2 }}>{circ.name}</div>
+            <HashtagChips tags={[tag]} onTag={onTag} size="sm" />
+          </div>
+        </div>
+      ) : (
       <div style={{ position: "relative", margin: "0 16px 14px", height: 190, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.border}` }}>
         <CircuitArt circuitId={circuitId} uid="page" />
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(0deg, rgba(10,10,12,.9) 0%, rgba(10,10,12,.2) 60%, rgba(10,10,12,0) 100%)" }} />
@@ -3338,6 +3349,7 @@ function CircuitScreen({ circuitId, races, articles, onBack, onTag, onOpenArticl
           <HashtagChips tags={[tag]} onTag={onTag} size="sm" />
         </div>
       </div>
+      )}
 
       {circuitId === TRACKSIDE_CIRCUIT && (
         <button className="press" data-trackside-open="" onClick={() => setTsOpen(true)} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 32px)", margin: "0 16px 16px", padding: 14, borderRadius: 16, textAlign: "left", background: "#0b0f14", border: `1px solid ${C.border}` }}>

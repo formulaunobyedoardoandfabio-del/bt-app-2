@@ -48,6 +48,18 @@ run({
     assert(a.motif === 'gpcM' && a.nm === 'gpcT' && a.float === 'gpcF', 'animazioni: ' + JSON.stringify(a));
     assert(before !== undefined && replayed, 'il tocco non rivede l\'entrata');
   },
+  async 'ogni volta che si apre RACE l\'entrata riparte; la copertina c\'è anche nella scheda del circuito'(b) {
+    const { ctx, p } = await open(b); await login(p); await goRace(p); await w(p, 300);
+    await p.evaluate(() => { window.__gpcOld = document.querySelector('[data-gp-cover] .gpc-run'); });
+    await tapText(p, 'HOME', { exact: true }); await w(p, 500); await goRace(p); await w(p, 200);
+    const again = await p.evaluate(() => { const r = document.querySelector('[data-gp-cover] .gpc-run'); return { fresh: !!r && r !== window.__gpcOld, anim: r ? getComputedStyle(r.querySelector('.gpc-motif')).animationName : null }; });
+    await p.click('[data-next-cover] [data-circuit-cta]'); await w(p, 900);
+    const page = await p.evaluate(() => { const c = document.querySelector('[data-circuit-cover]'); return c ? { cid: c.querySelector('[data-gp-cover]').getAttribute('data-gp-cover'), text: c.innerText, h: Math.round(c.querySelector('[data-gp-cover]').getBoundingClientRect().height), anim: getComputedStyle(c.querySelector('.gpc-motif')).animationName } : null; });
+    const el = await p.$('[data-circuit-cover]'); if (el) await el.screenshot({ path: '/tmp/bt/copertina-circuito.png' });
+    await ctx.close();
+    assert(again.fresh && again.anim === 'gpcM', 'riaprendo RACE l\'entrata non riparte: ' + JSON.stringify(again));
+    assert(page && page.cid === 'sg-2008' && page.h === 300 && page.anim === 'gpcM' && /Marina Bay Street Circuit/.test(page.text) && /#/.test(page.text), 'scheda del circuito: ' + JSON.stringify(page));
+  },
   async 'Rimuovi animazioni: tutto fermo, niente bandiera che sventola'(b) {
     const { ctx, p } = await open(b, { reducedMotion: 'reduce' }); await login(p); await goRace(p); await w(p, 600);
     const r = await p.evaluate(() => {
