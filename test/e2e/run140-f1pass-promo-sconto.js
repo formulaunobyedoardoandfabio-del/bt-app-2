@@ -128,9 +128,16 @@ run({
     await login(p); await w(p, 900);
     await tapSel(p, '[data-premium-chip="off"]'); await w(p, 900);
     const shown = await p.evaluate(() => { const e = document.querySelector('[data-sale]'); return e ? { id: e.getAttribute('data-sale'), text: e.innerText } : null; });
+    // 1/12: sopra al prezzo "SCONTO −50%", il prezzo pieno barrato e quello scontato; anche nel tasto
+    const look = await p.evaluate(() => {
+      const q = s => document.querySelector(s); const b = q('[data-sale-badge]'), f = q('[data-sale-full]'), pr = q('[data-sale-price]');
+      return { badge: b && b.textContent, full: f && f.textContent, struck: f && getComputedStyle(f).textDecorationLine, price: pr && pr.innerText, above: b && pr ? b.getBoundingClientRect().bottom <= [...pr.children].pop().getBoundingClientRect().top + 1 : false };
+    });
+    await (await p.$('[data-season-plan]')).screenshot({ path: '/tmp/bt/premium-sconto.png' }).catch(() => {});
     await ctx.close();
     // La percentuale scritta è quella vera dei prezzi di Play (5,99 → 2,99 = 50%), non il 40 scritto a mano.
     assert(shown && shown.id === 'sconto50' && /Sconto di Natale −50%/.test(shown.text) && /2,99/.test(shown.text), 'nel Premium: ' + JSON.stringify(shown));
+    assert(look.badge === 'SCONTO −50%' && /5,99/.test(look.full) && /line-through/.test(look.struck) && /2,99 € il primo anno/.test(look.price) && look.above, 'aspetto dello sconto: ' + JSON.stringify(look));
     assert(!errs.length, errs.join(' | '));
   },
 

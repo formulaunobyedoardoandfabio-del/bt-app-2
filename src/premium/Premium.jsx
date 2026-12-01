@@ -129,19 +129,46 @@ function Perks() {
     </div>
   );
 }
-function Plans({ plan, setPlan, prices }) {
+// 1/12 (Edoardo): con uno sconto, sopra al prezzo "SCONTO −X%", il prezzo pieno barrato e quello scontato. Il prezzo
+// scontato è quello vero dell'offerta (Google Play); se manca, si calcola dal prezzo pieno e dalla percentuale.
+export function discounted(full, pct) {
+  const m = /(\d+)(?:([.,])(\d{1,2}))?/.exec(String(full || ""));
+  if (!m || !(pct > 0 && pct < 100)) return null;
+  const n = parseFloat(m[1] + "." + (m[3] || "0")), v = Math.round(n * (100 - pct)) / 100;
+  if (!(v > 0)) return null;
+  const sep = m[2] || ",", txt = v.toFixed(2).replace(".", sep);
+  return String(full).replace(m[0], txt);
+}
+// Prezzo al mese di un prezzo annuale scritto ("2,99 €" → "0,25 €"), stesso formato.
+function perMonthOf(price) {
+  const m = /(\d+)(?:([.,])(\d{1,2}))?/.exec(String(price || ""));
+  if (!m) return null;
+  const v = Math.round(parseFloat(m[1] + "." + (m[3] || "0")) / 12 * 100) / 100;
+  return v > 0 ? String(price).replace(m[0], v.toFixed(2).replace(".", m[2] || ",")) : null;
+}
+function Plans({ plan, setPlan, prices, sale = null }) {
   const month = plan === "month" && !!prices.month;
+  const salePrice = sale ? (sale.price || discounted(prices.season, sale.pct)) : null;
+  const saleColor = (sale && sale.color) || P.gold;
   return (
     <div role="radiogroup" aria-label="Piano" style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 20 }}>
       <button type="button" className={"pm-btn" + (!month ? " pm-glow2" : "")} role="radio" aria-checked={!month} data-plan="annual" data-season-plan="" onClick={() => setPlan && setPlan("annual")} style={{ position: "relative", padding: 16, borderRadius: 20, background: P.card, border: `2px solid ${!month ? P.gold : P.line}`, color: P.text, textAlign: "left", fontFamily: P.font }}>
         <span style={{ position: "absolute", top: -11, right: 16, display: "flex", alignItems: "center", height: 22, padding: "0 10px", borderRadius: 11, background: P.gold, color: "#000", fontSize: 11, fontWeight: 800 }}>Consigliato</span>
         <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <span style={{ fontSize: 18, fontWeight: 800 }}>Stagione</span>
-          <span style={{ fontSize: 26, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{prices.season} <span style={{ fontSize: 13, fontWeight: 700, color: P.muted }}>all'anno</span></span>
+          {salePrice ? (
+            <span data-sale-price="" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {sale.pct ? <span data-sale-badge="" style={{ height: 20, padding: "0 8px", borderRadius: 10, background: saleColor, color: "#000", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", letterSpacing: .3 }}>SCONTO −{sale.pct}%</span> : null}
+                <s data-sale-full="" style={{ fontSize: 14, fontWeight: 700, color: P.muted, fontVariantNumeric: "tabular-nums" }}>{prices.season}</s>
+              </span>
+              <span style={{ fontSize: 26, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: saleColor }}>{salePrice} <span style={{ fontSize: 13, fontWeight: 700, color: P.muted }}>il primo anno</span></span>
+            </span>
+          ) : <span style={{ fontSize: 26, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{prices.season} <span style={{ fontSize: 13, fontWeight: 700, color: P.muted }}>all'anno</span></span>}
         </span>
         {prices.ratio != null && <span style={{ display: "block", marginTop: 10, height: 8, borderRadius: 4, background: P.track, overflow: "hidden" }}><span className="pm-bar" style={{ display: "block", width: `${Math.round(prices.ratio * 100)}%`, height: 8, background: P.green, borderRadius: 4 }} /></span>}
         <span style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 6 }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: P.muted }}>{prices.perMonth ? `Solo ${prices.perMonth} al mese` : ""}</span>
+          <span style={{ fontSize: 13, fontWeight: 600, color: P.muted }}>{salePrice ? (perMonthOf(salePrice) ? `Solo ${perMonthOf(salePrice)} al mese il primo anno` : "") : prices.perMonth ? `Solo ${prices.perMonth} al mese` : ""}</span>
           {prices.saving ? <span data-saving={`RISPARMI ${prices.saving}%`} style={{ fontSize: 13, fontWeight: 800, color: P.green }}>Risparmi il {prices.saving}%</span> : null}
         </span>
       </button>
@@ -172,7 +199,8 @@ export default function PremiumFlow(props) {
   const back = () => setStack(st => { const n = st.slice(); const prev = n.pop(); setScreen(prev || first); return n; });
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [screen]);
   const cta = () => { setPath(trialUsed ? "buy" : "trial"); go("confirm"); };
-  const ctaLabel = trialUsed ? `Abbonati · ${plan === "month" && prices.month ? prices.month + " al mese" : prices.season + " all'anno"}` : `Prova ${TRIAL_DAYS === 14 ? "2 settimane" : TRIAL_DAYS + " giorni"} gratis`;
+  const salePrice = sale ? (sale.price || discounted(prices.season, sale.pct)) : null;   // 1/12: con lo sconto, il prezzo scontato anche nel tasto
+  const ctaLabel = trialUsed ? `Abbonati · ${plan === "month" && prices.month ? prices.month + " al mese" : salePrice ? salePrice + " il primo anno" : prices.season + " all'anno"}` : `Prova ${TRIAL_DAYS === 14 ? "2 settimane" : TRIAL_DAYS + " giorni"} gratis`;
   const run = () => {
     setScreen("paying"); setPhase(0); setErr(null);
     const job = path === "trial" ? onTrial() : onSubscribe();
@@ -203,7 +231,7 @@ export default function PremiumFlow(props) {
       <div style={{ fontSize: 13, fontWeight: 800, color: sale.color || P.gold }}>Sconto{sale.name ? " " + sale.name : ""}{sale.pct ? ` −${sale.pct}%` : ""}</div>
       <Muted style={{ color: P.text }}>La prima stagione a {sale.price}</Muted>
     </div>}
-    <Plans plan={plan} setPlan={setPlan} prices={prices} />
+    <Plans plan={plan} setPlan={setPlan} prices={prices} sale={sale} />
     <div style={{ marginTop: 14 }}><Primary data-premium-cta="" onClick={cta}>{ctaLabel}</Primary></div>
     {!trialUsed && <button type="button" className="pm-btn" data-premium-buy="" onClick={() => { setPath("buy"); go("confirm"); }} style={{ marginTop: 6, background: "none", border: "none", color: P.text, fontFamily: P.font, fontSize: 14, fontWeight: 800, padding: "10px 0", minHeight: 44 }}>Oppure abbonati subito</button>}
     <Muted style={{ textAlign: "center", marginTop: 8 }}><span data-after-trial="">{trialUsed ? "Si rinnova da solo finché non disdici. Disdici quando vuoi da Google Play → Abbonamenti." : `La prova finisce da sola dopo ${TRIAL_DAYS} giorni: nessun addebito. Poi scegli tu se abbonarti.`}</span></Muted>
