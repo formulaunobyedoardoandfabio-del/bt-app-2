@@ -47,6 +47,7 @@ import { createAccount, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from ".
 import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
 import { createLettera } from "./services/lettera";
+import { poleFromSession, gridWithPenalties, fmtLap as poleLapText } from "./logic/pole";
 import { local, IMG_REF, uploadImage, loadImage as loadStoredImage, dropImage, errLog, dbGet, dbSet, dbDelete } from "./services/firebase";
 import ErrLogMod from "./services/errlog";
 // 15/11 (codice 06): console, errori non presi e rete finiscono nel registro degli errori del telefono
@@ -153,6 +154,9 @@ const AvventoScreen = lazy(() => loadAvvento().then(m => ({ default: withBtData(
 // 5/12: Lettera a Babbo Natale (dal tasto sulla carta "NATALE"), pezzo a parte
 const loadLettera = () => import(/* webpackChunkName: "lettera" */ "./feste/Lettera");
 const LetteraScreen = lazy(loadLettera);
+// 5/12: Pole position dopo la qualifica (design "Sector 4: Pole position"), con l'intro all'apertura e dalla notifica.
+const loadPole = () => import(/* webpackChunkName: "pole" */ "./pole/Pole");
+const PoleScreen = lazy(loadPole);
 const GarageScreen = lazy(loadGarage);
 // 5/12: la diretta su PC (design "Sector 4: Diretta su PC") e la mappa Mapbox: solo quando servono (PC collegato, tasto Mappa).
 const DirettaPc = lazy(() => import(/* webpackChunkName: "diretta-pc" */ "./pc/DirettaPc"));
@@ -7411,7 +7415,7 @@ function EndSpy({ onEnd }) {
   }, []);
   return <div ref={ref} data-end-spy="" aria-hidden="true" style={{ height: 1 }} />;
 }
-function RaceScreen({ onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null }) {
+function RaceScreen({ onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, onOpenPole = null }) {
   const [pitOpen, setPitOpen] = useState(null);   // 1/11 notte: pilota con le gomme dei pit aperte (scheda Gomme)
   const [trophyPage, setTrophyPage] = useState(false);   // 8/11: pagina dei B&T Trophies
   useBack(trophyPage, () => setTrophyPage(false));
@@ -7533,6 +7537,13 @@ function RaceScreen({ onSeasonMap = null, onOpenArchive = null, champion = null,
       {/* 8/11 (Edoardo): podio, B&T Trophies e griglia di partenza non più in cima ma subito prima della classifica dei tempi */}
       {st && liveRace && st.finished && isRaceType(st.type) && <FinishPodium st={st} race={liveRace} onSelectDriver={onSelectDriver} />}
       {st && st.finished && trophies && trophies.headline && <TrophiesCard data={trophies} onOpen={() => setTrophyPage(true)} onHide={onHideTrophies} />}
+      {/* 5/12: la pagina Pole position (design "Sector 4: Pole position") */}
+      {pole && onOpenPole && <button type="button" className="press" data-pole-open="" onClick={onOpenPole} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 32px)", margin: "0 16px 14px", padding: "12px 14px", borderRadius: 16, background: `linear-gradient(110deg, ${alpha(pole.pole.color, .35)}, ${C.card} 60%)`, border: `1px solid ${alpha("#8B2BE2", .55)}`, textAlign: "left" }}>
+        <span style={{ fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 12, padding: "4px 8px", background: "#fff", color: "#000", transform: "skewX(-12deg)" }}>POLE</span>
+        <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 18, color: "#fff" }}>{String(pole.pole.last || pole.pole.code).toUpperCase()}</b>
+          <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>{pole.pole.lap != null ? poleLapText(pole.pole.lap) + " · " : ""}{pole.pole.team}</span></span>
+        <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: "#fff" }}>Apri ›</span>
+      </button>}
       {st && st.finished && /^(QUALI|SQ)$/.test(String(st.type)) && <StartGrid st={st} official={startGrid} rc={live && live.raw ? live.raw.race_control : []} />}
       {tabs.length > 1 && <div className="scrollrow" style={{ display: "flex", gap: 8, padding: "0 16px", marginBottom: 16, overflowX: "auto", scrollbarWidth: "none" }}>
         {tabs.map(([id, label]) => (
@@ -11849,7 +11860,10 @@ function App() {
   // 8/11: finita la qualifica (o la Sprint Qualifying) la griglia ufficiale di OpenF1 con le penalità (starting_grid),
   // riletta ogni 10 minuti finché la FIA non la pubblica; StartGrid in RACE mostra prima l'ordine della qualifica.
   const [startGrid, setStartGrid] = useState(null);   // { key, rows }
-  const gridKey = simDone && /^(QUALI|SQ)$/.test(String(live.type)) ? live.sessionKey : null;
+  // 5/12: la qualifica è finita (dati di OpenF1, non più in diretta): serve anche alla pagina Pole position, anche
+  // mentre la si rivede dall'inizio.
+  const qualiOver = isOf1Live(live) && !!live.raw && !live.ongoing && /^(QUALI|SQ)$/.test(String(live.type));
+  const gridKey = qualiOver ? live.sessionKey : null;
   useEffect(() => {
     if (!gridKey || !live || !live.raw || !live.raw.session) return undefined;
     let off = false;
@@ -11859,6 +11873,12 @@ function App() {
     const iv = setInterval(load, 10 * 60e3);
     return () => { off = true; clearInterval(iv); };
   }, [gridKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 5/12: Pole position (src/logic/pole.js) dalla qualifica finita: classifica di OpenF1 (session_result), settori del
+  // giro della pole, griglia con le penalità quando la FIA la pubblica. Solo la qualifica della gara (non la Sprint).
+  const poleRaw = qualiOver && live.type === "QUALI" ? live.raw : null;
+  const poleData = React.useMemo(() => (poleRaw ? poleFromSession(poleRaw, { drivers: LIVE_DRIVERS }) : null), [poleRaw]);
+  const poleGrid = React.useMemo(() => (poleData ? gridWithPenalties(poleData, startGrid && startGrid.key === poleData.sessionKey ? startGrid.rows : []) : null), [poleData, startGrid]);
+  const poleRace = poleData && live ? races.find(r => r.id === live.raceId) || null : null;
   const replayAt = t => { if (!isOf1Live(live) || !live.sim) return; live.sim.jumpTo(Math.max(0, t || 0)); syncNotices(live); setReplay(r => ({ ...r, playing: true })); setLiveTick(n => n + 1); };
   // 8/11: Muretto dei tifosi (src/logic/pit-wall.js): Box o fuori sotto Safety Car e giochi della bandiera rossa sui
   // dati veri della sessione. Le giocate restano sul telefono (ultime 12 pause), una per pausa.
@@ -13036,10 +13056,43 @@ function App() {
     profilo: () => setView("tab"), notifiche: () => setView("tab"), archivio: () => setView("tab"), instagram: () => setView(igFrom),
     avvento: () => setView("tab"),
     lettera: () => setView("tab"),
+    pole: () => setView("tab"),
     adminLock: () => setView("profilo"), hack: () => setView("profilo"), admin: () => setView("profilo"), chatThread: () => goTab("race"), pitswipe: () => setView("tab"),
   };
   const closeLogin = () => { setLoginOpen(false); setLoginReason(null); setLoginMode("login"); };
   const inApp = authed || guest;
+  // ── 5/12: Pole position ─────────────────────────────────────────────────
+  // Edoardo: "usa l'animazione iniziale appena uno apre l'app o quando si clicca sulla notifica". Finita la qualifica
+  // (dati veri di OpenF1: poleData), la prima volta che si entra nell'app su questo telefono si apre la pagina con l'intro
+  // (bt-pole-seen ricorda la qualifica già vista), fino alla partenza della gara; dalla notifica "Pole position"
+  // (Reminders.ID.pole, programmata dopo la fine della qualifica) si apre sempre, anche se già vista.
+  const [poleIntro, setPoleIntro] = useState(false);
+  const [poleWanted, setPoleWanted] = useState(0);   // tocco sulla notifica: aperta appena arrivano i dati (2 minuti)
+  const openPole = intro => { if (poleData) local.set("bt-pole-seen", poleData.sessionKey); setPoleIntro(!!intro); setView("pole"); };
+  const sharePole = text => {
+    const SH = capPlugin("Share");
+    if (SH && SH.share && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) { SH.share({ title: "Pole position", text }).catch(() => {}); return; }
+    if (navigator.share) { navigator.share({ title: "Pole position", text }).catch(() => {}); return; }
+    (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => showToast("Testo copiato"), () => showToast("Non sono riuscito a condividere"));
+  };
+  useEffect(() => {
+    const LN = capPlugin("LocalNotifications");
+    if (!LN || !LN.addListener) return undefined;
+    let handle = null, gone = false;
+    try {
+      const h = LN.addListener("localNotificationActionPerformed", ev => { if (ev && ev.notification && Number(ev.notification.id) === Reminders.ID.pole) setPoleWanted(nowMs()); });
+      Promise.resolve(h).then(x => { if (gone && x && x.remove) x.remove(); else handle = x; }).catch(() => {});
+    } catch (e) { /* senza plugin: niente */ }
+    return () => { gone = true; if (handle && handle.remove) handle.remove(); };
+  }, []);
+  const poleKey = poleData && !poleData.sprint ? poleData.sessionKey : null;
+  const poleUntil = poleRace && isFinite(Date.parse(poleRace.date)) ? Date.parse(poleRace.date) : poleData && poleData.end ? poleData.end + 30 * 3600e3 : 0;
+  useEffect(() => {
+    if (!poleKey || !inApp || loginOpen) return;
+    if (poleWanted && nowMs() - poleWanted < 120e3) { setPoleWanted(0); openPole(true); return; }
+    if (view !== "tab" || tourOn || duoOn || welcome || local.get("bt-pole-seen") === poleKey || !(nowMs() < poleUntil)) return;
+    openPole(true);
+  }, [poleKey, inApp, loginOpen, view, poleWanted, tourOn, duoOn, welcome]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (inApp && payMsg) { const t = setTimeout(() => { showToast(payMsg); setPayMsg(null); }, 600); return () => clearTimeout(t); } }, [inApp, payMsg]);
   // 30/10 (Edoardo): mentre una notizia è aperta niente screenshot, registrazioni né "Cerchia e cerca" (FLAG_SECURE col
   // plugin nativo SecureScreen di scripts/prepare_android.py; per condividere la notizia c'è Condividi).
@@ -13955,6 +14008,7 @@ function App() {
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "instagram") body = <InstagramView ig={ig} onToast={showToast} onBack={viewBack.instagram} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
+  else if (view === "pole" && poleData) body = <Suspense fallback={<LazyWait />}><PoleScreen data={poleData} grid={poleGrid} title={poleRace ? poleRace.name : ""} intro={poleIntro} onBack={viewBack.pole} onShare={sharePole} onIntroEnd={() => setPoleIntro(false)} /></Suspense>;
   else if (view === "lettera") body = <Suspense fallback={<LazyWait />}><LetteraScreen onBack={viewBack.lettera} onSend={(text, sign, id) => Lettera.send({ text, sign, id, email: account ? account.email : "", name: account ? (account.nick || account.name || "") : "" })} /></Suspense>;
   else if (view === "avvento") body = <Suspense fallback={<LazyWait />}><AvventoScreen weekend={BtWeekend} races={races} onBack={viewBack.avvento} onAllOpen={() => setAdventDone(true)} /></Suspense>;
   else if (view === "ghost") body = <GhostLap key={ghostInit ? JSON.stringify(ghostInit) : "ghost"} init={ghostInit} onBack={viewBack.ghost} />;
@@ -14001,7 +14055,7 @@ function App() {
     else if (tab === "race") body = <RaceScreen onSeasonMap={() => setMapSheet({ mode: "stagione" })} onOpenArchive={openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => proGate("ss", () => setSsOpen(true))} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
-      pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
+      pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} onOpenPole={() => openPole(false)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
     else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
       if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;

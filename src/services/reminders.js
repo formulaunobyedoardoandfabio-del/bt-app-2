@@ -3,7 +3,11 @@
 // contano (qualifiche, sprint, gara) un'ora prima, la serie in pericolo la domenica del GP alle 18. Mai tra le 22 e le 8
 // di Roma, si spengono dal Profilo (prefs.reminders === false). Il permesso si chiede solo dopo il primo giro completato.
 const HOUR = 3600000, DAY = 86400000;
-const ID = { deck: 101, streak: 102, session: 110, half: 120, halfLive: 121, trial: 130 };
+const ID = { deck: 101, streak: 102, session: 110, half: 120, halfLive: 121, trial: 130, pole: 140 };
+// 5/12 (Edoardo, pagina Pole position): avviso dopo la qualifica della gara, 70 minuti dopo l'inizio (la qualifica dura
+// un'ora). Il telefono non sa chi ha fatto la pole (niente server): l'avviso invita ad aprire; toccandolo l'app apre la
+// pagina Pole position con l'intro, coi dati veri di OpenF1.
+const POLE_MS = 70 * 60000;
 // 8/11: avviso di metà gara, 50 minuti dopo il via (una gara dura di solito un'ora e mezza): solo se non hai visto la
 // partenza (startSeen). Il telefono non sa chi è in testa (niente server): l'avviso invita ad aprire; con l'app aperta a
 // metà gara il riassunto vero lo dà l'app (src/logic/halfway.js).
@@ -73,6 +77,12 @@ function plan({ now, race = null, sessions = [], deckDone = false, streak = null
     const at = romeAt(String(race.date).slice(0, 10), 18, 0);
     if (at > now) out.push({ id: ID.streak, at, title: "La tua serie è in pericolo", body: `${streak.n} GP di fila: basta un giro di Pit Swipe per tenerla.` });
   }
+  // Pole position: dopo la qualifica della gara (non la Sprint).
+  const qs = (sessions || []).find(x => x && x.key === "QUALI");
+  if (qs) {
+    const at = Date.parse(qs.utc) + POLE_MS;
+    if (isFinite(at) && at > now && at <= now + 7 * DAY) out.push({ id: ID.pole, at, title: `Pole position: ${race && race.name ? race.name : "il GP"}`, body: "Le qualifiche sono finite: apri B&T e guarda chi parte davanti, con la griglia di partenza." });
+  }
   // Metà gara, se non hai visto la partenza e non l'hai spento dal Profilo.
   const rs = (sessions || []).find(x => x && x.key === "RACE");
   if (rs && !startSeen && !(prefs && prefs.halfway === false)) {
@@ -96,7 +106,7 @@ const CHANNELS = [
   { id: "bt-news", name: "Novità da B&T", description: "Notizie e avvisi del team B&T", importance: 4, visibility: 1, sound: "bt_news.ogg", vibration: true },
   { id: "bt-gara", name: "Gara: inizio e metà", description: "Quando parte una sessione e a metà gara", importance: 4, visibility: 1, sound: "bt_gara.ogg", vibration: true },
 ];
-const isGara = id => id === ID.half || id === ID.halfLive || (id >= ID.session && id < ID.session + 10);
+const isGara = id => id === ID.half || id === ID.halfLive || id === ID.pole || (id >= ID.session && id < ID.session + 10);
 const look = id => ({ ...LOOK, summaryText: FROM(id), channelId: isGara(id) ? "bt-gara" : "bt-news" });
 // Crea i canali (una volta basta; rifarlo non cambia niente). Senza plugin (sito) non fa niente.
 async function ensureChannels(plugin) {
@@ -110,7 +120,7 @@ async function apply(plugin, list, { ask = false } = {}) {
     let perm = plugin.checkPermissions ? await plugin.checkPermissions() : { display: "granted" };
     if (perm.display !== "granted" && ask && plugin.requestPermissions) perm = await plugin.requestPermissions();
     if (perm.display !== "granted") return false;
-    const ids = [ID.deck, ID.streak, ID.half, ID.trial, ...Array.from({ length: 10 }, (_, i) => ID.session + i)];
+    const ids = [ID.deck, ID.streak, ID.half, ID.trial, ID.pole, ...Array.from({ length: 10 }, (_, i) => ID.session + i)];
     if (plugin.cancel) await plugin.cancel({ notifications: ids.map(id => ({ id })) });
     if (!list.length) return true;
     await plugin.schedule({ notifications: list.map(x => ({ id: x.id, title: x.title, body: x.body, ...look(x.id), largeBody: x.body, schedule: { at: new Date(x.at), allowWhileIdle: true } })) });
