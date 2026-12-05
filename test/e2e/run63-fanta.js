@@ -77,23 +77,26 @@ run({
     assert(shown.includes('m1'), 'quella del Messico (gara da fare) resta: ' + shown.join(','));
     assert(!errs.length, errs.join(' | '));
   },
+  // 5/12 (design "Fanta più corta"): nella scheda Leghe la classifica è riassunta (prime 5 e la mia riga, con la
+  // striscia della zona e la legenda "Zona Q2 dal…"); le zone di tutte le righe sono nella classifica completa.
   async 'lega di 12: zone Q1 e Q2 colorate'(b) {
-    const zonesOf = p => p.evaluate(() => [...document.querySelectorAll('[data-league-table] [data-zone]')].map(e => e.getAttribute('data-zone')));
-    const seven = await open(b, { seed: { addDocs: leagueSeed({ members: ['Anna', 'Bruno', 'Carla', 'Dario', 'Elena', 'Fabio', 'Gina', 'Ivo', 'Luca', 'Mara', 'Nico'].slice(0, 6).map(name => ({ name })) }) } }); await login(seven.p); await goTab(seven.p, 'FANTA'); await w(seven.p, 600);
-    const zones0 = await zonesOf(seven.p); await seven.ctx.close();
+    const summary = p => p.evaluate(() => ({ rows: [...document.querySelectorAll('[data-league-table] [data-zone]')].map(e => ({ zone: e.getAttribute('data-zone'), me: e.hasAttribute('data-league-me'), bar: getComputedStyle(e).boxShadow })), legend: (document.querySelector('[data-fanta-panel="leghe"] .zones') || { innerText: '' }).innerText.replace(/\s+/g, ' ') }));
+    const seven = await open(b, { seed: { addDocs: leagueSeed({ members: ['Anna', 'Bruno', 'Carla', 'Dario', 'Elena', 'Fabio'].map(name => ({ name })) }) } }); await login(seven.p); await goTab(seven.p, 'FANTA'); await w(seven.p, 600);
+    await tapSel(seven.p, '[data-fanta-tab="leghe"]'); await w(seven.p, 300);
+    const s7 = await summary(seven.p); await seven.ctx.close();
     const members = ['Anna', 'Bruno', 'Carla', 'Dario', 'Elena', 'Fabio', 'Gina', 'Ivo', 'Luca', 'Mara', 'Nico'].map((name, i) => ({ name, bonus: 100 - i }));
     const { ctx, p, errs } = await open(b, { seed: { addDocs: leagueSeed({ members }) } }); await login(p); await goTab(p, 'FANTA'); await w(p, 600);
-    const rows = await p.evaluate(() => [...document.querySelectorAll('[data-league-table] [data-zone]')].map(e => ({ zone: e.getAttribute('data-zone'), bg: getComputedStyle(e.firstElementChild).backgroundColor, text: e.innerText.replace(/\s+/g, ' ') })));
-    const labels = await p.evaluate(() => [...document.querySelectorAll('[data-league-table] [data-zone-label]')].map(e => ({ zone: e.getAttribute('data-zone-label'), text: e.innerText.trim(), color: getComputedStyle(e).color })));
+    await tapSel(p, '[data-fanta-tab="leghe"]'); await w(p, 300);
+    const s12 = await summary(p);
+    await tapSel(p, '[data-league-full-btn]'); await w(p, 700);
+    const full = await p.evaluate(() => ({ rows: document.querySelectorAll('[data-league-full] [data-lt-row]').length, podium: !!document.querySelector('[data-league-full] [data-lt-podium-row]'), zones: [...document.querySelectorAll('[data-league-full] [data-lt-zone]')].map(e => e.getAttribute('data-lt-zone')) }));
     await ctx.close();
-    assert(zones0.length === 7 && zones0.every(z => z === 'q3'), 'lega di 7: niente zone ' + JSON.stringify(zones0));
-    assert(rows.length === 12, 'righe della lega: ' + rows.length);
-    assert(rows.map(r => r.zone).join() === 'q3,q3,q3,q3,q3,q3,q2,q2,q2,q1,q1,q1', 'zone: ' + rows.map(r => r.zone).join());
-    const rgb = s => (s.match(/\d+(\.\d+)?/g) || []).map(Number);
-    const [r1, g1, b1] = rgb(rows[11].bg), [r2, g2, b2] = rgb(rows[7].bg);
-    assert(r1 > g1 + 10 && r1 > b1 + 10, 'la Zona Q1 non è rossa: ' + rows[11].bg);
-    assert(r2 > b2 + 10 && g2 > b2 + 10, 'la Zona Q2 non è gialla: ' + rows[7].bg);
-    assert(labels.map(l => l.text).join() === 'ZONA Q2,ZONA Q1', 'etichette delle zone: ' + JSON.stringify(labels));
+    assert(s7.rows.length === 6 && s7.rows.every(r => r.zone === 'q3') && !s7.legend, 'lega di 7: prime 5 e la mia riga, niente zone ' + JSON.stringify(s7));
+    assert(s12.rows.length === 6 && s12.rows.slice(0, 5).every(r => r.zone === 'q3'), 'lega di 12, riepilogo: ' + JSON.stringify(s12.rows));
+    const me = s12.rows[5];
+    assert(me.me && me.zone === 'q1' && /255, 90, 95/.test(me.bar), 'io ultimo, in Zona Q1 con la striscia rossa: ' + JSON.stringify(me));
+    assert(/Zona Q2 dal 7°/.test(s12.legend) && /Zona Q1 dal 10°/.test(s12.legend), 'legenda delle zone: ' + s12.legend);
+    assert(full.rows + (full.podium ? 3 : 0) >= 12 && full.zones.join() === 'q2,q1', 'classifica completa con le zone: ' + JSON.stringify(full));
     assert(!errs.length, errs.join(' | '));
   },
   async 'carta del pilota: tocco e si gira con punti, prezzo e statistiche veri'(b) {

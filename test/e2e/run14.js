@@ -273,7 +273,7 @@ const tests = {
     await p.fill('#leagueDraft', 'Pit Stop Club'); await tapText(p, 'Crea lega', { exact: true }); await w(p, 800);
     const t = norm(await text(p));
     await ctx.close();
-    assert(/Lega Ufficio/.test(card) && /Sei un membro/.test(card) && !/Rinomina/.test(card), 'entrato nella lega di un altro: ' + card);
+    assert(/Lega Ufficio/i.test(card) && /Sei un membro/.test(card) && !/Rinomina/.test(card), 'entrato nella lega di un altro: ' + card);
     assert(doc && Object.values(doc.members).some(m => m.name === 'Tester'), 'nel documento della lega manca il nuovo membro');
     assert(/Pit Stop Club/.test(t) && /Creata da te/.test(t) && /Rinomina/.test(t), 'la nuova lega non viene creata come mia');
   },

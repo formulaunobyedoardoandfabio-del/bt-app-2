@@ -115,6 +115,7 @@ run({
   async 'swipe: la scheda accanto si vede dal punto dove l\'avevi lasciata'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await w(p, 500);
     await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 700);
+    await tapSel(p, '[data-garage-view="lista"]'); await w(p, 300);   // 5/12: la lente del Garage non scorre, l'elenco sì
     const saved = await p.evaluate(() => { const el = document.querySelector('[data-tab-page="garage"] .scrollcol'); el.scrollTop = 420; el.dispatchEvent(new Event('scroll')); return el.scrollTop; });
     await w(p, 200);
     await tapSel(p, '[data-nav-tab="home"]'); await w(p, 700);
@@ -138,6 +139,7 @@ run({
     await p.evaluate(() => { const h = document.querySelector('[data-home]'); h.scrollTop = h.scrollHeight; h.dispatchEvent(new Event('scroll')); });
     await w(p, 400);
     await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 700);
+    await tapSel(p, '[data-garage-view="lista"]'); await w(p, 300);   // 5/12: col Garage in elenco (la lente non scorre)
     const tapG = await p.evaluate(() => document.querySelector('[data-tab-page="garage"] .scrollcol').scrollTop);
     await tapSel(p, '[data-nav-tab="home"]'); await w(p, 700);
     const backH = await p.evaluate(() => document.querySelector('[data-home]').scrollTop);

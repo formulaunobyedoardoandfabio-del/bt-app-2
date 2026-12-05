@@ -584,6 +584,16 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
   const [tipI, setTipI] = useState(0);
   const scRef = useRef(null), tabsRef = useRef(null);
   useBack(!!sheet, () => setSheet(null));
+  // Dal registro delle novità (anello sul pezzo): se il pezzo è in un'altra scheda, si apre quella.
+  useEffect(() => {
+    const reveal = () => {
+      const sel = window.__btRevealSel; if (!sel) return;
+      const root = document.querySelector("[data-fanta-root]"), el = root && root.querySelector(sel), pan = el && el.closest("[data-fanta-panel]");
+      if (pan) { window.__btRevealSel = null; setTab(pan.getAttribute("data-fanta-panel")); }
+    };
+    reveal(); window.addEventListener("bt-reveal", reveal);
+    return () => window.removeEventListener("bt-reveal", reveal);
+  }, []);
   useBack(!!mode, () => setMode(null));
   useBack(fullTable, () => setFullTable(false));
   const league = leagues.find(l => l.code === activeLeague) || leagues[0] || null;
@@ -595,7 +605,8 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
     { driver: "C. Leclerc", note: "Veloce nelle ultime gare: buon potenziale su un tracciato con curve veloci come Sepang." },
     { driver: "K. Antonelli", note: "Leader del mondiale: il 2X più sicuro per il weekend." },
   ];
-  const openMode = m => { if (m === "create" && !isPremium) { onPremium(); return; } setDraft(m === "rename" && league ? league.name : ""); setMode(mode === m ? null : m); };
+  // 5/12: i tasti delle leghe stanno nella scheda Leghe; se arrivano da fuori (invito, NFC) la scheda si apre da sola.
+  const openMode = m => { if (m === "create" && !isPremium) { onPremium(); return; } setTab("leghe"); setDraft(m === "rename" && league ? league.name : ""); setMode(mode === m ? null : m); };
   const submit = () => {
     const v = draft.trim(); if (!v) return;
     const p = mode === "create" ? onCreateLeague(v) : mode === "join" ? onJoinLeague(v) : onRenameLeague(league.code, v);

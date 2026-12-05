@@ -12663,7 +12663,8 @@ function App() {
     if (g.action === "archive") { openArchive(); return; }
     if (g.action === "premium") { setPremiumOpen(true); return; }
     if (g.view) setView(g.view); else { setView("tab"); if (g.tab) setTab(g.tab); }
-    if (g.sel) setFlash({ sel: g.sel, n: Date.now() });
+    // 5/12: il pezzo può stare in una scheda nascosta (Fanta a schede): la pagina lo mostra prima dell'anello
+    if (g.sel) { window.__btRevealSel = g.sel; window.dispatchEvent(new Event("bt-reveal")); setFlash({ sel: g.sel, n: Date.now() }); }
     fx.play("tick");
   };
   // 15/11 (Edoardo: "quando una persona si registra dagli comunque il tutorial"): account appena creato = giro guidato,

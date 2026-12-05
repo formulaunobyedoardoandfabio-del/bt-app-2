@@ -117,6 +117,7 @@ run({
   async 'previsioni del weekend fatte da sole e corrette coi risultati; prezzi cambiati dopo il GP'(b) {
     const { ctx, p, errs } = await open(b, { now: NOW, seed: SEED, routes: jolpica }); await login(p); await w(p, 1200);
     await goTab(p, 'FANTA'); await w(p, 1200);
+    await tapSel(p, '[data-fanta-tab="pron"]'); await w(p, 400);   // 5/12: Fanta a schede, i pronostici nella seconda
     const s = await p.evaluate(() => ({
       preds: [...document.querySelectorAll('[data-prediction]')].map(e => e.getAttribute('data-prediction')),
       text: document.body.innerText,

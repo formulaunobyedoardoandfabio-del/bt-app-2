@@ -1,7 +1,7 @@
 // 14/11 (Edoardo): "metti tutti gli utenti in automatico nella lega B&T (codice BT-M7AS)". Una volta per account: chi
 // poi esce dalla lega non ci viene rimesso a forza. Ospite: niente lega (serve un account).
 // Uso: node test/build-test.js && node test/e2e/run110-lega-bt.js [filtro]
-const { open, w, login, goTab, assert, run } = require('./helpers');
+const { open, w, login, goTab, tapSel, assert, run } = require('./helpers');
 
 const LEAGUE = { 'fanta/lega-BT-M7AS': { name: 'Lega B&T', owner: 'uowner', created: 1, members: { uowner: { name: 'Edoardo', team: 'B&T' } } } };
 const doc = (p, path) => p.evaluate(x => window.firebase.__fake.doc(x), path);
@@ -13,6 +13,7 @@ run({
     const lg = await doc(p, 'fanta/lega-BT-M7AS');
     const user = await doc(p, 'users/a@b.it');
     await goTab(p, 'FANTA'); await w(p, 900);
+    await tapSel(p, '[data-fanta-tab="leghe"]'); await w(p, 400);   // 5/12: Fanta a schede, le leghe sono nella terza
     const body = await p.evaluate(() => document.body.innerText);
     await ctx.close();
     const mine = Object.entries((lg && lg.members) || {}).filter(([k]) => k !== 'uowner');
