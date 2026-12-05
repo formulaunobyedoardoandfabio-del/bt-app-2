@@ -45,6 +45,7 @@ import Compat from "./services/compat";
 import { createAccount, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from "./services/account";
 import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
+import { createLettera } from "./services/lettera";
 import { local, IMG_REF, uploadImage, loadImage as loadStoredImage, dropImage, errLog, dbGet, dbSet, dbDelete } from "./services/firebase";
 import ErrLogMod from "./services/errlog";
 // 15/11 (codice 06): console, errori non presi e rete finiscono nel registro degli errori del telefono
@@ -148,6 +149,9 @@ const FantaScreen = lazy(loadFanta);
 const loadGarage = () => import(/* webpackChunkName: "garage" */ "./garage/Garage");
 const loadAvvento = () => import(/* webpackChunkName: "avvento" */ "./feste/Avvento");
 const AvventoScreen = lazy(() => loadAvvento().then(m => ({ default: withBtData(m.default) })));
+// 5/12: Lettera a Babbo Natale (dal tasto sulla carta "NATALE"), pezzo a parte
+const loadLettera = () => import(/* webpackChunkName: "lettera" */ "./feste/Lettera");
+const LetteraScreen = lazy(loadLettera);
 const GarageScreen = lazy(loadGarage);
 // 5/12: la diretta su PC (design "Sector 4: Diretta su PC") e la mappa Mapbox: solo quando servono (PC collegato, tasto Mappa).
 const DirettaPc = lazy(() => import(/* webpackChunkName: "diretta-pc" */ "./pc/DirettaPc"));
@@ -10171,7 +10175,7 @@ const HOLIDAY_STORY = {
   befana: { kicker: "BEFANA", line: "La Befana ha spazzato la pista: si riparte. Nella tua calza c'è quello che hai fatto davvero in stagione.", cta: "APRI LA CALZA" },
   monza: { kicker: "GP D'ITALIA", line: "Il tempio della velocità: rettilinei, Parabolica e tifosi sotto il podio. Se la segui in diretta, a fine gara si corre in pista.", cta: "GUIDA DEL CIRCUITO" },
 };
-function HolidayCard({ id, onOpen }) {
+function HolidayCard({ id, onOpen, extra = null }) {
   const h = HOL[id], st = HOLIDAY_STORY[id];
   if (!h || !st) return null;
   return (
@@ -10181,7 +10185,10 @@ function HolidayCard({ id, onOpen }) {
         <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, letterSpacing: 1, color: h.color }}>{st.kicker}</div>
         <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text, marginTop: 2 }}>{h.title}</div>
         <p style={{ margin: "4px 0 10px", fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>{st.line}</p>
-        {onOpen && <button className="press" data-holiday-open={id} onClick={onOpen} style={{ padding: "8px 12px", borderRadius: 10, background: h.color, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11.5, color: "#fff" }}>{st.cta}</button>}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {onOpen && <button className="press" data-holiday-open={id} onClick={onOpen} style={{ padding: "8px 12px", borderRadius: 10, background: h.color, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11.5, color: "#fff" }}>{st.cta}</button>}
+          {extra && <button className="press" data-holiday-extra={id} onClick={extra.onClick} style={{ padding: "7px 12px", borderRadius: 10, background: "transparent", border: `1.5px solid ${alpha(h.color, .7)}`, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11.5, color: C.text }}>{extra.label}</button>}
+        </div>
       </div>
     </div>
   );
@@ -10682,6 +10689,9 @@ ACCOUNT_CLEANUPS.push(u => Chat.cleanupFor(u));
 // Feedback (src/services/feedback.js): eliminando l'account si cancellano anche quelli che ha mandato.
 const Feedback = createFeedback({ now: nowMs });
 ACCOUNT_CLEANUPS.push(u => Feedback.cleanupFor(u));
+// Lettere a Babbo Natale (src/services/lettera.js): eliminando l'account si cancellano anche quelle.
+const Lettera = createLettera({ now: nowMs });
+ACCOUNT_CLEANUPS.push(u => Lettera.cleanupFor(u));
 ACCOUNT_CLEANUPS.push(u => FantaL.cleanupFor(u));   // 31/10: leghe FantaF1
 // Profilo pubblico (31/10 sera): tifo, casco e trofei di ognuno, visibili nel profilo veloce della chat.
 const Profiles = createProfiles({ store: local, now: nowMs });
@@ -12943,6 +12953,7 @@ function App() {
     article: backFromLink, circuit: backFromLink, ghost: backFromLink, chats: () => setView("tab"),
     profilo: () => setView("tab"), notifiche: () => setView("tab"), archivio: () => setView("tab"), instagram: () => setView(igFrom),
     avvento: () => setView("tab"),
+    lettera: () => setView("tab"),
     adminLock: () => setView("profilo"), hack: () => setView("profilo"), admin: () => setView("profilo"), chatThread: () => goTab("race"), pitswipe: () => setView("tab"),
   };
   const closeLogin = () => { setLoginOpen(false); setLoginReason(null); setLoginMode("login"); };
@@ -13862,6 +13873,7 @@ function App() {
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "instagram") body = <InstagramView ig={ig} onToast={showToast} onBack={viewBack.instagram} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
+  else if (view === "lettera") body = <Suspense fallback={<LazyWait />}><LetteraScreen onBack={viewBack.lettera} onSend={(text, sign, id) => Lettera.send({ text, sign, id, email: account ? account.email : "", name: account ? (account.nick || account.name || "") : "" })} /></Suspense>;
   else if (view === "avvento") body = <Suspense fallback={<LazyWait />}><AvventoScreen weekend={BtWeekend} races={races} onBack={viewBack.avvento} onAllOpen={() => setAdventDone(true)} /></Suspense>;
   else if (view === "ghost") body = <GhostLap key={ghostInit ? JSON.stringify(ghostInit) : "ghost"} init={ghostInit} onBack={viewBack.ghost} />;
   else if (view === "pitswipe") body = <PitSwipeScreen cards={psCards} deck={psDeck || { i: 0, acts: {}, hist: [] }} results={psRes} onAct={psAct} onUndo={psUndo} onBack={() => setView("tab")}
@@ -13895,7 +13907,7 @@ function App() {
   // 7/11: il contenuto di una scheda della barra (anche di quella accanto, che si vede durante lo swipe come su WhatsApp).
   function tabBodyFor(tab) {
     let body = null;
-    if (tab === "home") body = <HomeScreen onNovita={duoOpen} novitaNew={novitaSeen !== NOVITA_VER} onOpenArchive={openArchive} holidayTop={holiday ? <HolidayCard id={holiday} onOpen={holidayOpen(holiday)} /> : null}
+    if (tab === "home") body = <HomeScreen onNovita={duoOpen} novitaNew={novitaSeen !== NOVITA_VER} onOpenArchive={openArchive} holidayTop={holiday ? <HolidayCard id={holiday} onOpen={holidayOpen(holiday)} extra={holiday === "natale" ? { label: "SCRIVI A BABBO NATALE", onClick: () => { fx.play("bell"); setView("lettera"); } } : null} /> : null}
       social={socialPosts} onOpenSocial={p => { fx.buzz("select"); setSocialOpen(p); }}
       pitSwipe={<>
         {onboardShow && <OnboardCard steps={onboardSteps} onHide={() => setSwipe(s => ({ ...s, onb: "off" }))} />}
