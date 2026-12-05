@@ -2,6 +2,7 @@
 // Profilo); al posto della Chat c'è GARAGE con i Giochi: Pit Stop Challenge e Silly Season Predictor.
 // Uso: bash rtest/build.sh && node rtest/run20.js [filtro]      (PAGE=real.html per React vero)
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
+require('./helpers');   // 5/12 (Login nuovo): apre "Continua con email" prima di riempire i campi dell'accesso
 // Le notizie, le previsioni, i video e il calendario d'esempio della 2.0 ora stanno su Firebase (Task 6): il Firebase
 // finto parte con quei documenti, così le prove li ritrovano.
 const SEED_20 = require('../fixtures/seed-2.0.json');
@@ -95,10 +96,12 @@ const tests = {
   },
   async 'garage: sezione Giochi con Pit Stop Challenge e Silly Season Predictor'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await goTab(p, 'GARAGE');
-    const games = await attrs(p, '[data-game]', 'data-game'), names = await attrs(p, '[data-game]', 'aria-label');
+    // 5/12 (Garage a lente): nella lente l'ordine parte dal centro; l'ordine delle sezioni si legge nella lista.
+    const names = await attrs(p, '[data-game]', 'aria-label');
     await tapSel(p, '[data-garage-view="lista"]'); await w(p, 300);   // 8/11: piastrelle solo icone; i nomi nella lista
+    const games = await attrs(p, '[data-garage-list] [data-game]', 'data-game');
     const t = norm(await text(p)); await ctx.close();
-    assert(/^Pit Stop Challenge/.test(names[0] || '') && /GIOCHI/.test(t), 'piastrelle col nome per il lettore dello schermo e lista con le sezioni: ' + names.slice(0, 2));
+    assert(names.some(n => /^Pit Stop Challenge/.test(n || '')) && /GIOCHI/i.test(t), 'piastrelle col nome per il lettore dello schermo e lista con le sezioni: ' + names.slice(0, 2));
     assert(JSON.stringify(games.slice(0, 3)) === JSON.stringify(['pitstop', 'silly', 'aero']) && games.includes('ghost'), 'giochi: ' + games.join(','));
     assert(/Pit Stop Challenge/i.test(t) && /Silly Season/i.test(t), 'mancano i nomi dei giochi');
     assert(!errs.length, errs.join(' | '));

@@ -27,6 +27,7 @@ import QR from "./logic/qr";   // 21/11: QR del PC, senza librerie
 import Invite from "./logic/invite";   // 22/11: inviti in lega (QR, link, NFC)
 import { LiveOrb, TypeText, VanishCanvas, RollingText } from "./ui/effetti";
 import { AppGuide, EnzoChat, DuoGuide, FlashSpot } from "./ui/guida";
+import { LoginTrack, LOGIN_ART } from "./ui/loginArt";
 import { createArchive } from "./services/archive";
 import BtTrophyPro from "./logic/trophypro";
 import { createSwipeVotes } from "./services/swipevotes";
@@ -88,7 +89,7 @@ import { createProfiles } from "./services/profiles";
 import PremiumFlow from "./premium/Premium";
 import FaceRating from "./feedback/FaceRating";
 import ReceiptPdf from "./premium/receipt-pdf";
-import { WelcomeFlow, GuestTour, OrbitLoader, SlowSwap, ENTRY_KEY, TOUR_KEY, WT, btnWhite, btnOutline } from "./benvenuto/Benvenuto";
+import { WelcomeFlow, GuestTour, OrbitLoader, SlowSwap, ENTRY_KEY, TOUR_KEY, WT } from "./benvenuto/Benvenuto";
 
 // 30/11 app più veloce: i dati veri dentro l'app (Ghost Lap, gare, qualifiche e prove libere 2026, circa 1 MB) non sono più
 // nel file principale. Arrivano in un pezzo a parte subito dopo il primo disegno, così login e Home compaiono prima
@@ -2172,8 +2173,12 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
   const [socRing, setSocRing] = useState(null);         // anello del tocco sui bottoni Google/GitHub ({ p, x, y, k })
   useEffect(() => { if (!socRing) return undefined; const t = setTimeout(() => setSocRing(null), 650); return () => clearTimeout(t); }, [socRing]);
   const isLogin = mode === "login";
-  // Tasto indietro: da REGISTRATI torna ad ACCEDI; aperto dall'Entrata (o su REGISTRATI dall'Entrata) torna all'Entrata.
-  useBack(!isLogin || !!onDoor || !!social, () => { if (social) cancelSocial(); else if (!isLogin && !(onDoor && initialMode === "register")) setMode("login"); else if (onDoor) onDoor(); });
+  // 5/12 (design "B&T: Login nuovo"): nel pannello in basso due viste: le scelte rapide (Google, GitHub, email, ospite)
+  // e il modulo con l'email (ACCEDI / REGISTRATI). Arrivati da "Crea il tuo account" si parte dal modulo.
+  const [view, setView] = useState(initialMode === "register" ? "mail" : "start");
+  const pickMode = m => { setMode(m); setView("mail"); setErr(""); setInfo(""); };
+  // Tasto indietro: dal modulo torna alle scelte rapide (ACCEDI); aperto dall'Entrata su REGISTRATI torna all'Entrata.
+  useBack(view === "mail" || !!onDoor || !!social, () => { if (social) cancelSocial(); else if (view === "mail" && !(onDoor && initialMode === "register" && !isLogin)) { setView("start"); setMode("login"); setErr(""); } else if (onDoor) onDoor(); });
   // Password diverse (G08): fuori pista quando la conferma è lunga almeno quanto la password (o dopo CREA ACCOUNT).
   const offTrack = !isLogin && pw2 !== "" && pw !== pw2 && (pw2.length >= pw.length || kerbTried);
   const typePw = v => { setPw(v); if (aborts) setAborts(0); };
@@ -2260,170 +2265,247 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
     setBusy(false);
   };
 
-  const fieldStyle = { display: "flex", alignItems: "center", gap: 10, minHeight: 52, boxSizing: "border-box", padding: "0 14px", borderRadius: 14, background: WT.card, border: `1px solid ${WT.line}` };
-  const inputStyle = { flex: 1, minWidth: 0, padding: "14px 0", border: "none", background: "none", outline: "none", fontFamily: WT.font, fontWeight: 600, fontSize: 15, color: WT.ink };
-  const labelStyle = { display: "block", fontFamily: WT.font, fontWeight: 700, fontSize: 13, color: WT.muted, marginBottom: 8 };
-  const linkStyle = { display: "inline", padding: 0, border: "none", background: "none", fontFamily: WT.font, fontWeight: 800, fontSize: 13.5, color: C.accentInk, cursor: "pointer" };
-  const segBtn = on => ({ flex: 1, height: 44, borderRadius: 12, border: "none", background: on ? WT.ink : "transparent", fontFamily: WT.font, fontWeight: 800, fontSize: 13, color: on ? WT.bg : WT.muted, letterSpacing: .4, textAlign: "center", cursor: "pointer", transition: "background-color .18s ease, color .18s ease" });
+  // ── 5/12 grafica "B&T: Login nuovo": icona B&T in alto, linee della pista, pannello di vetro in basso ──
+  const RM = prefersReduced();
+  const rootRef = useRef(null), heroRef = useRef(null), ledsRef = useRef(null), panelRef = useRef(null), startAt = useRef(0);
+  const [phase, setPhase] = useState(RM ? "settled" : "pre");   // entrata: pre → run → settled
+  const [exitAt, setExitAt] = useState(0);
+  useEffect(() => { if (shiftDone && !exitAt) setExitAt(performance.now()); if (!shiftDone && exitAt) setExitAt(0); }, [shiftDone]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // L'entrata parte quando i livelli dell'icona sono pronti (al massimo dopo 1,5 s).
+  useEffect(() => {
+    let done = false, t2 = 0;
+    const go = () => { if (done) return; done = true; startAt.current = performance.now(); if (RM) return; setPhase("run"); t2 = setTimeout(() => setPhase("settled"), 2400); };
+    const imgs = heroRef.current ? [...heroRef.current.querySelectorAll("img")] : [];
+    Promise.race([Promise.all(imgs.map(i => (i.decode ? i.decode() : Promise.resolve()).catch(() => {}))), new Promise(r => setTimeout(r, 1500))]).then(go);
+    return () => { done = true; clearTimeout(t2); };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Icona grande quando c'è spazio; rimpicciolisce (fino al 42%) quando il pannello cresce.
+  useLayoutEffect(() => {
+    const root = rootRef.current, panel = panelRef.current, hero = heroRef.current; if (!root || !panel || !hero) return undefined;
+    const layout = () => {
+      const pw = root.clientWidth, hh = pw * 794 / 1100, top = onBack || onDoor ? 64 : 24, avail = panel.offsetTop - top - 14;
+      const sc = Math.max(.42, Math.min(1, avail / hh)), y = top + Math.max(0, (avail - hh * sc) * .4);
+      hero.style.setProperty("--hero-s", sc.toFixed(3)); hero.style.setProperty("--hero-y", Math.round(y) + "px");
+    };
+    layout();
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(layout); ro.observe(panel); ro.observe(root); } else window.addEventListener("resize", layout);
+    return () => { if (ro) ro.disconnect(); else window.removeEventListener("resize", layout); };
+  }, [onBack, onDoor]);
+  const ringAt = (e, p) => { const r = e.currentTarget.getBoundingClientRect(); setSocRing({ p, x: e.clientX - r.left, y: e.clientY - r.top, k: Date.now() }); };
+  const socBtn = (p, i, mini) => (
+    <button key={p + (mini ? "-mini" : "")} type="button" className={"soc-btn " + (p === "google.com" ? "soc-g" : "soc-h") + (socialBusy === p ? " soc-load" : "")} {...(mini ? { "data-social-mini": p } : { "data-social": p })}
+      onPointerDown={e => ringAt(e, p + (mini ? "-mini" : ""))} onClick={() => goSocial(p)} disabled={busy || !!socialBusy} aria-busy={socialBusy === p ? "true" : undefined} aria-label={mini ? `Continua con ${SOCIAL_NAME[p]}` : undefined}
+      style={{ "--soc-i": `${(i + 2) * 70 + (phase === "run" ? 1000 : 0)}ms`, height: mini ? 44 : 52, borderRadius: 16, fontSize: mini ? 13 : 15, fontWeight: 700, opacity: socialBusy && socialBusy !== p ? .5 : 1, ...(mini ? { flex: 1 } : null) }}>
+      {socRing && socRing.p === p + (mini ? "-mini" : "") && <i key={socRing.k} className="soc-ring" aria-hidden="true" style={{ left: socRing.x, top: socRing.y }} />}
+      <SocialMark provider={p} size={mini ? 18 : 20} />
+      <span style={{ whiteSpace: "nowrap" }}>{mini ? SOCIAL_NAME[p] : `Continua con ${SOCIAL_NAME[p]}`}</span>
+    </button>
+  );
+  const f1Toggle = small => passOn && (
+    <label data-f1pass={keepF1 ? "on" : "off"} className={"f1p" + (small ? " small" : "")}>
+      <input type="checkbox" checked={keepF1} onChange={e => setKeepF1(e.target.checked)} style={{ accentColor: C.accent }} />
+      <span><b>Mantieni il mio F1 Pass</b>{!small && <span>Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con "Esci" lo togli.</span>}</span>
+    </label>
+  );
+  const errBox = role => err ? <p role={role} className="err">{err}</p> : null;
+  const aboutBox = id => (
+    <div className="about">
+      <div className="ah">Su di te</div>
+      <div className="lbl">Data di nascita <span>· serve per controllare che tu abbia almeno 14 anni</span></div>
+      <div style={{ marginBottom: 16 }}><BirthDateField id={id + "Birth"} value={birth} minYear={BIRTH_YEARS[BIRTH_YEARS.length - 1]} maxYear={BIRTH_YEARS[0]} onChange={setBirth} /></div>
+      <OdometerYears id={id + "Follow"} value={years} onChange={setYears} />
+      <div className="lbl" style={{ marginTop: 16 }}>Che tifoso sei?</div>
+      <FanTypePicker value={fan} onChange={setFan} />
+    </div>
+  );
+  const busyLabel = shiftDone ? "Accesso riuscito" : socialBusy || isLogin ? "Accesso in corso" : "Creazione dell'account in corso";
 
   return (
-    <div className="scrollcol" data-login={isLogin ? "login" : "register"} style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative", background: WT.bg, color: WT.ink, fontFamily: WT.font }}>
+    <div ref={rootRef} className={"btl " + phase + (exitAt ? " exit" : "") + (onBack || onDoor ? " has-top" : "")} data-login={isLogin ? "login" : "register"} data-login-view={social ? "social" : view} style={{ "--btl-accent": C.accent, "--btl-on-accent": C.onAccent }}>
+      <style>{LOGIN_CSS}</style>
+      <LoginTrack rootRef={rootRef} heroRef={heroRef} ledsRef={ledsRef} startAt={startAt} reduced={RM} exitAt={exitAt} />
+      <div ref={heroRef} className="hero" aria-hidden="true"><div className="hero-in">
+        <img className="car" src={LOGIN_ART.car} alt="" width="1100" height="794" draggable="false" />
+        <img ref={ledsRef} className="leds" src={LOGIN_ART.leds} alt="" width="1100" height="794" draggable="false" style={{ opacity: 0 }} />
+        <img className="logo" src={LOGIN_ART.logo} alt="" width="1100" height="794" draggable="false" />
+      </div></div>
       {onBack && (
-        <button className="press" aria-label="Torna all'app" onClick={onBack} style={{ position: "absolute", top: 16, left: 16, display: "flex", alignItems: "center", gap: 6, height: 40, padding: "0 14px 0 10px", borderRadius: 999, background: WT.card, border: `1px solid ${WT.edge}`, fontFamily: WT.font, fontWeight: 700, fontSize: 13, color: WT.muted, zIndex: 2 }}>
-          <Icon name="back" size={15} color={WT.muted} /> Torna all'app
+        <button className="press topbtn" aria-label="Torna all'app" onClick={onBack} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
+          <Icon name="back" size={15} color="#A1A1AA" /> Torna all'app
         </button>
       )}
       {onDoor && !onBack && (
-        <button className="press" aria-label="Torna all'entrata" data-login-door="" onClick={onDoor} style={{ position: "absolute", top: 14, left: 16, width: 44, height: 44, borderRadius: "50%", background: WT.card, border: `1px solid ${WT.edge}`, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-          <Icon name="back" size={18} color={WT.ink} />
+        <button className="press topbtn" aria-label="Torna all'entrata" data-login-door="" onClick={onDoor} style={{ width: 44, padding: 0, justifyContent: "center", borderRadius: "50%" }}>
+          <Icon name="back" size={18} color="#fff" />
         </button>
       )}
-      <div style={{ padding: "72px 24px 22px", flexShrink: 0 }}>
-        {/* Il colore dell'app (rosso LED di serie, come nel design) resta sul segno B&T e sui link. */}
-        <div data-login-badge="" style={{ width: 64, height: 64, borderRadius: 18, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <img src={BT_LOGO} alt="B&T" style={{ width: 42, height: 42, objectFit: "contain" }} />
-        </div>
-        <h1 style={{ fontFamily: WT.font, fontWeight: 800, fontSize: 30, lineHeight: 1.1, letterSpacing: -0.5, color: WT.ink, margin: "20px 0 8px" }}>
-          {/* 21/11 (Edoardo): "Sector 4" sempre insieme, mai il "4" da solo sulla riga sotto */}
-          {social ? "Ultimo passo" : isLogin ? <>Bentornato su <span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span></> : "Crea il tuo account"}
-        </h1>
-        <p style={{ fontFamily: WT.font, fontWeight: 500, fontSize: 15, lineHeight: "22px", color: WT.muted, margin: 0, overflowWrap: "anywhere" }}>
-          {social ? `Entri con ${SOCIAL_NAME[social.provider]} come ${social.email}. Scegli il nome che vedranno gli altri e scrivi la data di nascita.`
-            : isLogin ? "Notizie, classifiche live, FantaF1 e la community B&T, tutto in un'app." : "Salvi squadra, chat e casco, e ritrovi tutto su ogni telefono."}
-        </p>
-        {reason && <div role="status" style={{ marginTop: 14, padding: "12px 14px", borderRadius: 14, background: "rgba(255,24,1,.10)", border: "1px solid rgba(255,24,1,.35)", fontFamily: WT.font, fontWeight: 600, fontSize: 13, color: WT.ink, lineHeight: 1.45 }}>{reason}</div>}
-      </div>
 
-      {social ? (
-        <div data-social-finish={social.provider} style={{ padding: "0 24px" }}>
-          <div style={{ marginBottom: 14 }}>
-            <label style={labelStyle} htmlFor="socName">Nome</label>
-            <div style={fieldStyle}><Icon name="person" size={16} color={WT.muted} /><input id="socName" style={inputStyle} placeholder="Il tuo nome" value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
-          </div>
-          <div style={{ marginBottom: 18, padding: 16, borderRadius: 18, background: "#111113", border: `1px solid ${WT.edge}` }}>
-            <div style={{ fontFamily: WT.font, fontWeight: 800, fontSize: 15, color: WT.ink, marginBottom: 14 }}>Su di te</div>
-            <div style={labelStyle}>Data di nascita <span style={{ fontWeight: 500, color: "#71717A" }}>· serve per controllare che tu abbia almeno 14 anni</span></div>
-            <div style={{ marginBottom: 16 }}><BirthDateField id="socBirth" value={birth} minYear={BIRTH_YEARS[BIRTH_YEARS.length - 1]} maxYear={BIRTH_YEARS[0]} onChange={setBirth} /></div>
-            <OdometerYears id="socFollow" value={years} onChange={setYears} />
-            <div style={{ ...labelStyle, marginTop: 16 }}>Che tifoso sei?</div>
-            <FanTypePicker value={fan} onChange={setFan} />
-          </div>
-          {passOn && (
-            <label data-f1pass={keepF1 ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 12, minHeight: 44, marginBottom: 16, padding: "12px 14px", borderRadius: 14, background: WT.card, border: `1px solid ${WT.edge}`, cursor: "pointer" }}>
-              <input type="checkbox" checked={keepF1} onChange={e => setKeepF1(e.target.checked)} style={{ width: 20, height: 20, margin: "1px 0 0", flexShrink: 0, accentColor: C.accent }} />
-              <span>
-                <span style={{ display: "block", fontFamily: WT.font, fontWeight: 800, fontSize: 14, color: WT.ink }}>Mantieni il mio F1 Pass</span>
-                <span style={{ display: "block", marginTop: 3, fontFamily: WT.font, fontWeight: 500, fontSize: 12.5, lineHeight: 1.45, color: WT.muted }}>Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con "Esci" lo togli.</span>
-              </span>
-            </label>
-          )}
-          {err && <p role="alert" style={{ background: "rgba(225,6,0,.10)", border: `1px solid ${C.red}`, borderRadius: 12, padding: "10px 14px", marginTop: 0, marginBottom: 14, fontFamily: WT.font, fontWeight: 600, color: "#ff6b6b", fontSize: 13, lineHeight: 1.5 }}>{err}</p>}
-          <button className="press" data-social-done="" onClick={finishSocial} disabled={busy} style={busy ? { ...btnWhite, background: "#0E0E12", border: `1px solid ${WT.edge}`, color: WT.ink, marginBottom: 12 } : { ...btnWhite, fontSize: 16, letterSpacing: .4, marginBottom: 12 }}>
-            {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : "Creazione dell'account in corso"} /> : "ENTRA IN SECTOR 4"}
-          </button>
-          {!busy && <button className="press" data-social-cancel="" onClick={cancelSocial} style={{ display: "block", width: "100%", minHeight: 44, border: "none", background: "none", fontFamily: WT.font, fontWeight: 700, fontSize: 13.5, color: WT.muted }}>Annulla e torna indietro</button>}
-        </div>
-      ) : <>
-      <div role="tablist" aria-label="Accedi o registrati" style={{ display: "flex", gap: 4, margin: "0 24px 22px", padding: 4, borderRadius: 16, background: WT.card, border: `1px solid ${WT.edge}`, flexShrink: 0 }}>
-        <button className="press" role="tab" aria-selected={isLogin} onClick={() => setMode("login")} style={segBtn(isLogin)}>ACCEDI</button>
-        <button className="press" role="tab" aria-selected={!isLogin} onClick={() => setMode("register")} style={segBtn(!isLogin)}>REGISTRATI</button>
-      </div>
-
-      <div style={{ padding: "0 24px" }}>
-        {!isLogin && (
-          <div style={{ marginBottom: 14 }}>
-            <label style={labelStyle} htmlFor="regName">Nome</label>
-            <div style={fieldStyle}><Icon name="person" size={16} color={WT.muted} /><input id="regName" style={inputStyle} placeholder="Il tuo nome" value={name} onChange={e => setName(e.target.value)} /></div>
-          </div>
-        )}
-        <div style={{ marginBottom: 14 }}>
-          <label style={labelStyle} htmlFor="authEmail">Email</label>
-          <div style={fieldStyle}><Icon name="mail" size={16} color={WT.muted} /><input id="authEmail" type="email" style={inputStyle} placeholder="nome@email.com" value={email} onChange={e => setEmail(e.target.value)} /></div>
-        </div>
-        <div style={{ marginBottom: 14 }}>
-          <label style={labelStyle} htmlFor="authPw">Password</label>
-          <div style={{ ...fieldStyle, position: "relative" }} data-vanish-count={vanish}><Icon name="lock" size={16} color={WT.muted} /><input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} style={{ ...(showPw ? { ...inputStyle, ...PW_SHOWN } : inputStyle), ...(vanishing ? { WebkitTextFillColor: "transparent" } : null) }} placeholder="••••••••" value={pw} onChange={e => typePw(e.target.value)} /><PwEye on={showPw} onToggle={setShowPw} />{vanishing && <VanishCanvas key={vanish} input={pwRef} text={showPw ? pw : "•".repeat(pw.length)} onDone={() => setVanishing(false)} />}</div>
-          {!isLogin && pw && <PwMeter level={pwStrength(pw)} />}
-        </div>
-        {!isLogin && (
-          <div style={{ marginBottom: 14 }}>
-            <label style={labelStyle} htmlFor="regPw2">Conferma password</label>
-            {/* Fuori pista: il bordo diventa un cordolo bianco e rosso (stesso campo, così chi scrive non perde il punto). */}
-            <div data-kerb={offTrack ? "" : undefined} style={offTrack ? { ...fieldStyle, padding: "0 13px", border: "2px solid transparent", background: `linear-gradient(${WT.card}, ${WT.card}) padding-box, repeating-linear-gradient(135deg, #FFFFFF 0 9px, ${C.red} 9px 18px) border-box` } : fieldStyle}><Icon name="lock" size={16} color={WT.muted} /><input id="regPw2" type={showPw ? "text" : "password"} style={showPw ? { ...inputStyle, ...PW_SHOWN } : inputStyle} placeholder="••••••••" value={pw2} onChange={e => setPw2(e.target.value)} aria-invalid={offTrack ? "true" : undefined} aria-describedby={offTrack ? "regPw2Err" : undefined} /></div>
-            {offTrack && <p id="regPw2Err" role="alert" style={{ margin: "8px 2px 0", fontFamily: WT.font, fontSize: 13, fontWeight: 600, color: "#ff6b6b" }}><b style={{ fontWeight: 800 }}>Track Limits Exceeded:</b> le password non coincidono</p>}
-          </div>
-        )}
-        {!isLogin && (
-          <div style={{ marginBottom: 18, padding: 16, borderRadius: 18, background: "#111113", border: `1px solid ${WT.edge}` }}>
-            <div style={{ fontFamily: WT.font, fontWeight: 800, fontSize: 15, color: WT.ink, marginBottom: 14 }}>Su di te</div>
-            <div style={labelStyle}>Data di nascita <span style={{ fontWeight: 500, color: "#71717A" }}>· serve per controllare che tu abbia almeno 14 anni</span></div>
-            <div style={{ marginBottom: 16 }}><BirthDateField id="regBirth" value={birth} minYear={BIRTH_YEARS[BIRTH_YEARS.length - 1]} maxYear={BIRTH_YEARS[0]} onChange={setBirth} /></div>
-            <OdometerYears id="regFollow" value={years} onChange={setYears} />
-            <div style={{ ...labelStyle, marginTop: 16 }}>Che tifoso sei?</div>
-            <FanTypePicker value={fan} onChange={setFan} />
-          </div>
-        )}
-        {isLogin && <div style={{ textAlign: "right", marginBottom: 18 }}><button className="press" onClick={forgot} style={{ minHeight: 44, padding: "0 2px", border: "none", background: "none", fontFamily: WT.font, fontWeight: 700, fontSize: 13.5, color: C.accentInk }}>Password dimenticata?</button></div>}
-        {passOn && (
-          <label data-f1pass={keepF1 ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 12, minHeight: 44, marginBottom: 16, padding: "12px 14px", borderRadius: 14, background: WT.card, border: `1px solid ${WT.edge}`, cursor: "pointer" }}>
-            <input type="checkbox" checked={keepF1} onChange={e => setKeepF1(e.target.checked)} style={{ width: 20, height: 20, margin: "1px 0 0", flexShrink: 0, accentColor: C.accent }} />
-            <span>
-              <span style={{ display: "block", fontFamily: WT.font, fontWeight: 800, fontSize: 14, color: WT.ink }}>Mantieni il mio F1 Pass</span>
-              <span style={{ display: "block", marginTop: 3, fontFamily: WT.font, fontWeight: 500, fontSize: 12.5, lineHeight: 1.45, color: WT.muted }}>Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con "Esci" lo togli.</span>
-            </span>
-          </label>
-        )}
-        {info && <p style={{ background: "rgba(255,255,255,.05)", border: `1px solid ${WT.edge}`, borderRadius: 12, padding: "10px 14px", marginTop: 0, marginBottom: 14, fontFamily: WT.font, fontWeight: 500, color: WT.ink, fontSize: 13, lineHeight: 1.5 }}>{info}</p>}
-        {isLogin && aborts > 0 && <AbortLights key={aborts} />}
-        {err && <p style={{ background: "rgba(225,6,0,.10)", border: `1px solid ${C.red}`, borderRadius: 12, padding: "10px 14px", marginTop: 0, marginBottom: 14, fontFamily: WT.font, fontWeight: 600, color: "#ff6b6b", fontSize: 13, lineHeight: 1.5 }}>{err}</p>}
-        <button key={"go-" + aborts} className={aborts && isLogin ? "press abort-shake" : "press"} data-login-submit="" data-shake={aborts && isLogin ? "1" : undefined} onClick={submit} disabled={busy} style={busy ? { ...btnWhite, background: "#0E0E12", border: `1px solid ${WT.edge}`, color: WT.ink, marginBottom: 16 } : { ...btnWhite, fontSize: 16, letterSpacing: .4, marginBottom: 16 }}>
-          {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : socialBusy ? "Accesso in corso" : isLogin ? "Accesso in corso" : "Creazione dell'account in corso"} /> : isLogin ? "ACCEDI" : "CREA ACCOUNT"}
-        </button>
-        {socialOn && (
-          <div data-social-buttons="" style={{ marginBottom: 18 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "2px 0 14px" }}>
-              <span style={{ flex: 1, height: 1, background: WT.edge }} />
-              <span style={{ fontFamily: WT.font, fontWeight: 600, fontSize: 12, color: "#71717A" }}>{isLogin ? "oppure entra con" : "oppure iscriviti con"}</span>
-              <span style={{ flex: 1, height: 1, background: WT.edge }} />
-            </div>
-            {/* 30/11 grafica "B&T: Varianti Login": vetro, ombra colorata, riflesso, anello al tocco (App.css, .soc-btn) */}
-            <div style={{ display: "grid", gap: 12 }}>
-              {["google.com", "github.com"].map((p, i) => (
-                <button key={p} className={"soc-btn " + (p === "google.com" ? "soc-g" : "soc-h") + (socialBusy === p ? " soc-load" : "")} data-social={p}
-                  onPointerDown={e => { const r = e.currentTarget.getBoundingClientRect(); setSocRing({ p, x: e.clientX - r.left, y: e.clientY - r.top, k: Date.now() }); }}
-                  onClick={() => goSocial(p)} disabled={busy || !!socialBusy} aria-busy={socialBusy === p ? "true" : undefined}
-                  style={{ "--soc-i": `${i * 70}ms`, fontFamily: WT.font, opacity: socialBusy && socialBusy !== p ? .5 : 1 }}>
-                  {socRing && socRing.p === p && <i key={socRing.k} className="soc-ring" aria-hidden="true" style={{ left: socRing.x, top: socRing.y }} />}
-                  <SocialMark provider={p} />
-                  <span style={{ whiteSpace: "nowrap" }}>Continua con {SOCIAL_NAME[p]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <p style={{ textAlign: "center", fontFamily: WT.font, fontWeight: 500, fontSize: 13.5, color: WT.muted, margin: 0 }}>
-          {isLogin ? <>Non hai un account? <button className="press" onClick={() => setMode("register")} style={linkStyle}>Registrati</button></>
-                   : <>Hai già un account? <button className="press" onClick={() => setMode("login")} style={linkStyle}>Accedi</button></>}
-        </p>
-        {onGuest && (
-          <>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "22px 0 16px" }}>
-              <span style={{ flex: 1, height: 1, background: WT.edge }} />
-              <span style={{ fontFamily: WT.font, fontWeight: 600, fontSize: 12, color: "#71717A" }}>oppure</span>
-              <span style={{ flex: 1, height: 1, background: WT.edge }} />
-            </div>
-            <button className="press" data-login-guest="" onClick={onGuest} style={{ ...btnOutline, height: 52, gap: 8, fontSize: 15, letterSpacing: .4 }}>
-              <Icon name="person" size={16} color={WT.ink} /> ENTRA COME OSPITE
+      <section ref={panelRef} className="panel" aria-label="Accesso">
+        {social ? (
+          <div data-social-finish={social.provider}>
+            <h1>Ultimo passo</h1>
+            <p className="lead">Entri con {SOCIAL_NAME[social.provider]} come <span style={{ overflowWrap: "anywhere" }}>{social.email}</span>. Scegli il nome che vedranno gli altri e scrivi la data di nascita.</p>
+            <div className="f"><label htmlFor="socName">Nome</label><input id="socName" placeholder="Come ti chiamano al box" value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
+            {aboutBox("soc")}
+            {f1Toggle(false)}
+            {errBox("alert")}
+            <button type="button" className="b pri" data-social-done="" onClick={finishSocial} disabled={busy}>
+              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : "Creazione dell'account in corso"} /> : "Entra in Sector 4"}
             </button>
-            <p style={{ textAlign: "center", fontFamily: WT.font, fontWeight: 500, fontSize: 12.5, color: "#71717A", lineHeight: 1.45, margin: "10px 8px 0" }}>Puoi leggere news, seguire la gara e le classifiche. Per chat, FantaF1 e preferiti serve un account.</p>
-          </>
-        )}
-      </div>
-      </>}
-      <div style={{ flexGrow: 1, minHeight: 28 }} />
+            {!busy && <button type="button" className="guest" data-social-cancel="" onClick={cancelSocial}>Annulla e torna indietro</button>}
+          </div>
+        ) : <>
+          {/* vista 1: scelte rapide */}
+          <div className="view" data-login-pane="start" hidden={view !== "start"}>
+            <div className="asm">
+              <h1 style={{ "--i": 0 }}>Sei a un tocco dalla pista</h1>
+              {/* 21/11 (Edoardo): "Sector 4" sempre insieme, mai il "4" da solo sulla riga sotto */}
+              <p className="lead" style={{ "--i": 1 }}>Bentornato su <span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span>. Accedi per salvare notizie, Fanta e pronostici.</p>
+              {reason && <div className="reason" role="status" style={{ "--i": 1 }}>{reason}</div>}
+              {busy && view === "start" && <div className="status" role="status"><ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /></div>}
+              <div className="stack">
+                {socialOn && <div data-social-buttons="" className="stack">{["google.com", "github.com"].map((p, i) => socBtn(p, i, false))}</div>}
+                {socialOn && <div className="or" style={{ "--i": 4 }}>oppure</div>}
+                <button type="button" className="b mail" data-login-mail-open="" style={{ "--i": 5 }} onClick={() => { setView("mail"); setErr(""); setInfo(""); fx.play("tick"); }}>
+                  <svg className="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M4 7l8 6 8-6" /></svg>
+                  <span>Continua con email</span>
+                </button>
+              </div>
+              {f1Toggle(true)}
+              {view === "start" && errBox("alert")}
+              {onGuest && <button type="button" className="guest" data-login-guest="" style={{ "--i": 6 }} onClick={onGuest}>Prima voglio guardare: <b>ENTRA COME OSPITE</b></button>}
+              <p className="legal" style={{ "--i": 7 }}>Continuando accetti i Termini e la <button type="button" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy">Privacy Policy</button>.</p>
+            </div>
+          </div>
+          {/* vista 2: email */}
+          <div className={"view" + (view === "mail" && phase !== "pre" ? " enter" : "")} data-login-pane="mail" hidden={view !== "mail"}>
+            <button type="button" className="back" data-login-mail-back="" onClick={() => { setView("start"); setMode("login"); setErr(""); setInfo(""); }}>
+              <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6.5 1.5L2 6l4.5 4.5" /></svg>Altri modi per entrare
+            </button>
+            <div className={"seg" + (isLogin ? "" : " up")} role="tablist" aria-label="Accedi o registrati">
+              <i aria-hidden="true" />
+              <button type="button" role="tab" aria-selected={isLogin} onClick={() => pickMode("login")}>ACCEDI</button>
+              <button type="button" role="tab" aria-selected={!isLogin} onClick={() => pickMode("register")}>REGISTRATI</button>
+            </div>
+            {!isLogin && <p className="mh">Crea il tuo account: salvi squadra, chat e casco, e ritrovi tutto su ogni telefono.</p>}
+            {reason && view === "mail" && <div className="reason" role="status">{reason}</div>}
+            {!isLogin && <div className="f"><label htmlFor="regName">Nome</label><input id="regName" autoComplete="given-name" placeholder="Come ti chiamano al box" value={name} onChange={e => setName(e.target.value)} /></div>}
+            <div className="f"><label htmlFor="authEmail">Email</label><input id="authEmail" type="email" inputMode="email" autoComplete="email" placeholder="nome@esempio.it" value={email} onChange={e => setEmail(e.target.value)} /></div>
+            <div className="f">
+              <label htmlFor="authPw">Password</label>
+              <div className="box" data-vanish-count={vanish}>
+                <input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} autoComplete={isLogin ? "current-password" : "new-password"} placeholder={isLogin ? "La tua password" : "Almeno 6 caratteri"} value={pw} onChange={e => typePw(e.target.value)}
+                  style={{ ...(showPw ? PW_SHOWN : null), ...(vanishing ? { WebkitTextFillColor: "transparent" } : null), paddingRight: 52 }} />
+                <span className="eye"><PwEye on={showPw} onToggle={setShowPw} /></span>
+                {vanishing && <VanishCanvas key={vanish} input={pwRef} text={showPw ? pw : "•".repeat(pw.length)} onDone={() => setVanishing(false)} />}
+              </div>
+              {!isLogin && pw && <PwMeter level={pwStrength(pw)} />}
+            </div>
+            {!isLogin && (
+              <div className="f">
+                <label htmlFor="regPw2">Conferma password</label>
+                {/* Fuori pista: il bordo diventa un cordolo bianco e rosso (stesso campo, così chi scrive non perde il punto). */}
+                <div className="box" data-kerb={offTrack ? "" : undefined} style={offTrack ? { borderRadius: 12, padding: 2, background: `repeating-linear-gradient(135deg, #FFFFFF 0 9px, ${C.red} 9px 18px)` } : undefined}>
+                  <input id="regPw2" type={showPw ? "text" : "password"} autoComplete="new-password" placeholder="Di nuovo la password" value={pw2} onChange={e => setPw2(e.target.value)} aria-invalid={offTrack ? "true" : undefined} aria-describedby={offTrack ? "regPw2Err" : undefined} style={{ ...(showPw ? PW_SHOWN : null), ...(offTrack ? { border: "none" } : null) }} />
+                </div>
+                {offTrack && <p id="regPw2Err" role="alert" className="kerb-err"><b>Track Limits Exceeded:</b> le password non coincidono</p>}
+              </div>
+            )}
+            {!isLogin && aboutBox("reg")}
+            {isLogin && <div className="row2"><span /><button type="button" className="lnk" onClick={forgot}>Password dimenticata?</button></div>}
+            {f1Toggle(false)}
+            {info && <p className="info">{info}</p>}
+            {isLogin && aborts > 0 && <AbortLights key={aborts} />}
+            {view === "mail" && errBox(undefined)}
+            <button key={"go-" + aborts} type="button" className={"b pri" + (aborts && isLogin ? " abort-shake" : "")} data-login-submit="" data-login-badge="" data-shake={aborts && isLogin ? "1" : undefined} onClick={submit} disabled={busy}>
+              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /> : isLogin ? "ACCEDI" : "CREA ACCOUNT"}
+            </button>
+            {socialOn && <div className="mini">{["google.com", "github.com"].map((p, i) => socBtn(p, i, true))}</div>}
+          </div>
+        </>}
+      </section>
     </div>
   );
 }
+
+// Stile del Login (design "B&T: Login nuovo"): pannello di vetro, bottoni, campi. Animazioni solo transform e opacity.
+const LOGIN_CSS = `
+.btl{position:relative;height:100%;overflow:hidden;background:#000;color:#ECECEF;font-family:'Titillium Web',system-ui,sans-serif;isolation:isolate}
+.btl button,.btl input{font:inherit;color:inherit}
+.btl button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.btl :focus-visible{outline:2px solid #fff;outline-offset:3px}
+.btl .bg{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.btl .hero{position:absolute;left:50%;top:0;width:100%;aspect-ratio:1100/794;z-index:1;pointer-events:none;transform-origin:50% 0;transform:translate(-50%,var(--hero-y,60px)) scale(var(--hero-s,1));transition:transform .45s cubic-bezier(.3,.8,.3,1)}
+.btl .hero-in{position:absolute;inset:0;transform-origin:52.8% 24.7%;transition:transform .6s cubic-bezier(.6,0,.9,.4),opacity .6s ease-in}
+.btl.exit .hero-in{transform:scale(4.5);opacity:0}
+.btl .hero img{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+.btl .hero .leds{filter:drop-shadow(0 0 2px rgb(255 24 1)) drop-shadow(0 0 9px rgb(255 24 1 / .7))}
+.btl .hero .logo{filter:drop-shadow(0 0 16px rgba(255,255,255,.2))}
+.btl .topbtn{position:absolute;top:14px;left:16px;z-index:4;display:flex;align-items:center;gap:6px;height:40px;background:rgba(15,15,18,.8);border:1px solid #232329;font-weight:700;font-size:13px;color:#A1A1AA}
+.btl .panel{position:absolute;left:12px;right:12px;bottom:12px;z-index:3;max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:20px 18px 14px;border-radius:24px;background:rgba(15,15,18,.72);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid #232329;box-shadow:0 -20px 60px -20px rgba(0,0,0,.9)}
+.btl .panel::-webkit-scrollbar{display:none}
+.btl.has-top .panel{max-height:calc(100% - 76px)}
+.btl h1{margin:0 0 4px;font:italic 900 24px/1.1 'Titillium Web',sans-serif;color:#fff}
+.btl .lead{margin:0 0 16px;font-size:14px;line-height:1.45;color:#A1A1AA}
+.btl .reason{margin:-4px 0 14px;padding:10px 12px;border-radius:12px;background:rgba(255,24,1,.10);border:1px solid rgba(255,24,1,.35);font-size:13px;font-weight:600;line-height:1.45;color:#fff}
+.btl .status{margin:0 0 12px;padding:12px;border-radius:14px;background:#0E0E12;border:1px solid #232329;display:flex;justify-content:center}
+.btl .stack{display:flex;flex-direction:column;gap:12px}
+.btl .b{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:52px;border-radius:16px;font-size:15px;font-weight:700;color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);transition:transform .15s}
+.btl .b:active{transform:translateY(2px)}
+.btl .b .ic{width:20px;height:20px;flex:none}
+.btl .b.mail{background:transparent;border-color:#232329;color:#ECECEF}
+.btl .b.pri{background:var(--btl-accent);border-color:var(--btl-accent);color:var(--btl-on-accent);box-shadow:0 12px 26px -12px var(--btl-accent);letter-spacing:.4px;margin-top:2px}
+.btl .b:disabled{cursor:default}
+.btl .b.pri:disabled{background:#0E0E12;border-color:#232329;color:#fff;box-shadow:none}
+.btl .or{display:flex;align-items:center;gap:10px;font-size:12px;color:#6B6B75}.btl .or::before,.btl .or::after{content:"";flex:1;height:1px;background:#232329}
+.btl .guest{display:block;margin:12px auto 0;border:0;background:transparent;color:#A1A1AA;font-size:14px;font-weight:600;padding:8px 10px;min-height:40px;text-align:center}
+.btl .guest b{color:#fff;font-weight:800}
+.btl .legal{margin:4px 0 0;text-align:center;font-size:11px;color:#6B6B75;line-height:1.4}
+.btl .legal button{border:0;background:none;padding:0;color:#A1A1AA;text-decoration:underline;font-size:11px}
+.btl .back{display:flex;align-items:center;gap:6px;border:0;background:transparent;color:#A1A1AA;font-size:13px;font-weight:600;padding:4px 0 10px;min-height:36px}
+.btl .seg{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border-radius:14px;background:#050507;border:1px solid #232329;position:relative;margin-bottom:14px}
+.btl .seg button{position:relative;z-index:1;border:0;background:transparent;height:38px;border-radius:11px;font-weight:700;font-size:13px;letter-spacing:.4px;color:#A1A1AA}
+.btl .seg button[aria-selected=true]{color:#fff}
+.btl .seg i{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 4.5px);border-radius:11px;background:#1C1D24;transition:transform .28s cubic-bezier(.3,.8,.3,1)}
+.btl .seg.up i{transform:translateX(calc(100% + 3px))}
+.btl .mh{margin:-4px 0 14px;font-size:13px;line-height:1.45;color:#A1A1AA}
+.btl .f{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.btl .f > label{font-size:12px;font-weight:600;color:#A1A1AA}
+.btl .f .box{position:relative}
+.btl .f input{width:100%;box-sizing:border-box;height:48px;border-radius:12px;border:1px solid #232329;background:#050507;padding:0 14px;font-size:15px;font-weight:600;color:#fff;outline:none;transition:border-color .15s}
+.btl .f input:focus{border-color:#6B6B75}
+.btl .f input[aria-invalid=true]{border-color:#FF1801}
+.btl .f .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex}
+.btl .kerb-err{margin:6px 2px 0;font-size:13px;font-weight:600;color:#ff6b6b}.btl .kerb-err b{font-weight:800}
+.btl .about{margin:2px 0 16px;padding:16px;border-radius:18px;background:#111113;border:1px solid #232329}
+.btl .about .ah{font-weight:800;font-size:15px;color:#fff;margin-bottom:14px}
+.btl .about .lbl{font-size:13px;font-weight:700;color:#A1A1AA;margin-bottom:8px}.btl .about .lbl span{font-weight:500;color:#71717A}
+.btl .row2{display:flex;align-items:center;justify-content:space-between;margin:-4px 0 12px}
+.btl .lnk{border:0;background:transparent;color:#A1A1AA;font-size:13px;font-weight:600;padding:6px 0;min-height:36px}
+.btl .f1p{display:flex;align-items:flex-start;gap:12px;margin:0 0 14px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid #232329;cursor:pointer}
+.btl .f1p input{width:20px;height:20px;margin:1px 0 0;flex-shrink:0}
+.btl .f1p b{display:block;font-weight:800;font-size:14px;color:#fff}.btl .f1p span span{display:block;margin-top:3px;font-weight:500;font-size:12.5px;line-height:1.45;color:#A1A1AA}
+.btl .f1p.small{margin:12px 0 0;padding:10px 12px}.btl .f1p.small b{font-size:13px}
+.btl .info{margin:0 0 14px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid #232329;font-size:13px;line-height:1.5;color:#fff}
+.btl .err{margin:12px 0 0;padding:10px 14px;border-radius:12px;background:rgba(225,6,0,.10);border:1px solid #E10600;font-size:13px;font-weight:600;line-height:1.5;color:#ff6b6b}
+.btl [data-login-pane="mail"] .err{margin:0 0 14px}
+.btl [data-social-finish] .err{margin:0 0 14px}
+.btl .mini{display:flex;gap:8px;margin-top:12px}
+.btl .view.enter{animation:btl-view .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes btl-view{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+.btl.pre .hero .car,.btl.pre .hero .logo,.btl.pre .panel,.btl.pre .asm>*{opacity:0}
+.btl.run .hero .car{animation:btl-car .8s .35s cubic-bezier(.3,.7,.2,1) both}
+@keyframes btl-car{from{opacity:0;transform:translateY(5%) scale(.94)}to{opacity:1;transform:none}}
+.btl.run .hero .logo{animation:btl-logo .6s .85s cubic-bezier(.2,.8,.2,1) both}
+@keyframes btl-logo{from{opacity:0;transform:translateX(-22%) skewX(-14deg)}60%{opacity:1;transform:translateX(1.5%) skewX(-3deg)}to{opacity:1;transform:none}}
+.btl.run .panel{animation:btl-panel .6s 1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes btl-panel{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+.btl.run .asm>*{animation:btl-asm .55s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*70ms + 1000ms)}
+@keyframes btl-asm{from{opacity:0;transform:rotate(2.5deg) translateY(14px)}to{opacity:1;transform:none}}
+.btl [hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.btl *,.btl *::before,.btl *::after{animation:none!important;transition:none!important}.btl.pre .hero .car,.btl.pre .hero .logo,.btl.pre .panel,.btl.pre .asm>*{opacity:1}}
+`;
 
 // Sondaggio: si vota una risposta; quando l'admin segna quella esatta si vede chi ha indovinato (+2 punti FantaF1).
 function PollCard({ poll, vote, onVote, title = "SONDAGGIO" }) {

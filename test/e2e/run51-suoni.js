@@ -37,7 +37,7 @@ run({
   async "l'audio parte solo dopo il primo tocco dell'app"(b) {
     const { ctx, p, errs } = await open(b);
     const before = await p.evaluate(() => !!(window.__btFx && window.__btFx.ready()));
-    await p.tap('#authEmail'); await w(p, 300);
+    await p.tap('[data-login-mail-open]'); await w(p, 300);   // 5/12 (Login nuovo): il primo tocco su "Continua con email" (prima sul campo Email)
     const after = await p.evaluate(() => !!(window.__btFx && window.__btFx.ready()));
     await ctx.close();
     assert(before === false, 'l\'audio è partito prima di un tocco');

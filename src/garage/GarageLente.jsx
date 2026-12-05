@@ -153,7 +153,7 @@ export default function GarageLente({ items, onPick }) {
   };
   const openAt = i => {
     const s = S.current, c = s.cells[i]; if (!c) return;
-    s.focus = i;
+    s.focus = i; s.user = true;
     const ic = tileRefs.current[i] && tileRefs.current[i].querySelector(".in");
     if (ic && ic.animate && !RM) ic.animate([{ transform: "scale(1)" }, { transform: "scale(1.14)" }, { transform: "scale(1)" }], { duration: 260 });
     if (Math.hypot(c.gx + s.ox, c.gy + s.oy) > 30) glideTo(-c.gx, -c.gy, () => onPick(items[i])); else onPick(items[i]);
@@ -171,21 +171,22 @@ export default function GarageLente({ items, onPick }) {
   useEffect(() => {
     if (BREATHED || RM || LENS_POS && (LENS_POS.x || LENS_POS.y)) { BREATHED = true; return undefined; }
     BREATHED = true;
-    const t = setTimeout(() => glideTo(-40, -26, () => setTimeout(() => glideTo(0, 0), 120)), 500);
+    // Se chi usa l'app tocca o trascina prima (S.current.user), il respiro non parte o si ferma: non deve rubargli il gesto.
+    const t = setTimeout(() => { if (!S.current.user) glideTo(-40, -26, () => setTimeout(() => { if (!S.current.user) glideTo(0, 0); }, 120)); }, 500);
     return () => clearTimeout(t);
   }, []);
   // Rotella del mouse (sul sito): sposta la lente, poi la molla la riporta dentro i limiti.
   useEffect(() => {
     const el = lensRef.current; if (!el) return undefined;
     let t = 0;
-    const wheel = e => { e.preventDefault(); const s = S.current; s.tw++; s.ox = rubber(s.ox - e.deltaX, s.lim); s.oy = rubber(s.oy - e.deltaY, s.lim); s.vx = s.vy = 0; draw(); clearTimeout(t); t = setTimeout(kick, 120); };
+    const wheel = e => { e.preventDefault(); const s = S.current; s.tw++; s.user = true; s.ox = rubber(s.ox - e.deltaX, s.lim); s.oy = rubber(s.oy - e.deltaY, s.lim); s.vx = s.vy = 0; draw(); clearTimeout(t); t = setTimeout(kick, 120); };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => { el.removeEventListener("wheel", wheel); clearTimeout(t); };
   }, []);
 
   const down = e => {
     if (e.button > 0 || (e.target.closest && e.target.closest(".recenter"))) return;
-    const s = S.current; cancelAnimationFrame(s.anim); s.anim = 0; s.tw++;
+    const s = S.current; cancelAnimationFrame(s.anim); s.anim = 0; s.tw++; s.user = true;
     s.drag = { x: e.clientX, y: e.clientY, ox: s.ox, oy: s.oy, id: e.pointerId, moved: false, last: [[e.clientX, e.clientY, performance.now()]] };
   };
   const move = e => {
@@ -212,7 +213,7 @@ export default function GarageLente({ items, onPick }) {
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const s = S.current;
     if (dirs[e.key]) {
-      e.preventDefault();
+      e.preventDefault(); s.user = true;
       const [dx, dy] = dirs[e.key], cur = s.cells[s.focus];
       let best = -1, bd = 1e9;
       s.cells.forEach((t, i) => {

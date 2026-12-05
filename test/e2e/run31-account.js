@@ -142,7 +142,8 @@ run({
     await tapSel(p, '[aria-label="Invia"]'); await w(p, 500);
     const t = await text(p); await ctx.close();
     assert(home.includes("Vi presentiamo l'app B&T!!"), 'l\'ospite non vede le notizie');
-    assert(/Per scrivere in chat serve un account/.test(t) && /ACCEDI/.test(t), 'all\'ospite non si chiede l\'account per scrivere');
+    // 5/12 (Login nuovo): la prima vista dell'accesso ha "Continua con email" (ACCEDI sta nel modulo con l'email).
+    assert(/Per scrivere in chat serve un account/.test(t) && /Continua con email/.test(t), 'all\'ospite non si chiede l\'account per scrivere');
     assert(!errs.length, errs.join(' | '));
   },
 
@@ -184,9 +185,12 @@ run({
   async 'offline: "Errore di connessione, riprova tra poco"'(b) {
     const { ctx, p, errs } = await open(b, { query: '?nofake', routes: { 'https://www.gstatic.com/**': r => r.abort() } });
     await login(p);
-    const t = await text(p); await ctx.close();
+    const t = await text(p);
+    // 5/12 (Login nuovo): dopo l'errore resta aperto il modulo con l'email (ENTRA COME OSPITE sta nella prima vista).
+    const still = await p.evaluate(() => !!document.querySelector('[data-login-view="mail"] [data-login-submit]'));
+    await ctx.close();
     assert(/Errore di connessione, riprova tra poco/.test(t), 'senza rete manca "Errore di connessione, riprova tra poco"');
-    assert(/ENTRA COME OSPITE/.test(t), 'senza rete non deve entrare');
+    assert(still && /ACCEDI/.test(t), 'senza rete non deve entrare');
     assert(!errs.length, errs.join(' | '));
   },
 });

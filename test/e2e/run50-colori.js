@@ -60,8 +60,9 @@ run({
     await ctx.close();
     assert(shell === 'rgb(0, 0, 0)', 'fondo dell\'app: ' + shell);
     assert(acc && acc.own === css(K.LED_RED), 'segno B&T dell\'accesso: ' + JSON.stringify(acc));
-    assert(go && hexOf(go.bg) === '#F4F4F5' && hexOf(go.fg) === '#0B0B0C', 'tasto ACCEDI bianco del design: ' + JSON.stringify(go));
-    assert(link && hexOf(link.fg) === K.LED_RED && hexOf(link.bg) === '#0B0B0C', '"Password dimenticata?": ' + JSON.stringify(link));
+    // 5/12 (design "B&T: Login nuovo"): il tasto ACCEDI ha il colore dei tasti; "Password dimenticata?" è grigio chiaro.
+    assert(go && go.own === css(K.LED_RED) && K.contrast(hexOf(go.fg), hexOf(go.bg)) >= 3, 'tasto ACCEDI col colore dei tasti: ' + JSON.stringify(go));
+    assert(link && hexOf(link.fg) === '#A1A1AA' && K.contrast(hexOf(link.fg), hexOf(link.bg)) >= 4.5, '"Password dimenticata?": ' + JSON.stringify(link));
     assert(pill === css(K.LED_RED), 'scheda attiva nella barra in basso: ' + pill);
     assert(nav && hexOf(nav.bg) === '#000000', 'fondo della barra in basso: ' + JSON.stringify(nav));
     assert(!old1.length && !old2.length, 'resta il rosso di prima: ' + [...old1, ...old2].slice(0, 6).join(' | '));
@@ -106,7 +107,8 @@ run({
     const acc = await look(p, { sel: '[data-login-badge]' });   // 8/11: il colore scelto sul segno B&T (ACCEDI è bianco)
     const go = await look(p, { sel: '[data-login-submit]' });
     const texts = [];
-    for (const text of ['Password dimenticata?', 'Registrati']) texts.push([text, await look(p, { sel: 'button', text })]);
+    // 5/12 (Login nuovo): il colore scelto sta sul tasto ACCEDI; i testi dei link sono grigi (si controlla che si leggano).
+    for (const text of ['Password dimenticata?', 'REGISTRATI']) texts.push([text, await look(p, { sel: 'button', text })]);
     const stored = await p.evaluate(() => localStorage.getItem('bt_bt-theme'));
     await ctx.close();
     const t = K.accentTones('#FFFF00');
@@ -115,8 +117,9 @@ run({
     assert(acc && hexOf(acc.bg) === t.accent, `segno B&T dell'accesso: ${JSON.stringify(acc)} invece di ${t.accent}`);
     const cAcc = K.contrast(hexOf(go.fg), hexOf(go.bg));
     assert(cAcc >= 3, `testo del tasto ACCEDI poco leggibile: ${cAcc.toFixed(2)}:1`);
+    assert(go && hexOf(go.bg) === t.accent, `tasto ACCEDI: ${JSON.stringify(go)} invece di ${t.accent}`);
     for (const [text, x] of texts) {
-      assert(x && hexOf(x.fg) === '#FFFF00', `"${text}": ${JSON.stringify(x)}`);
+      assert(x, `"${text}" non trovato`);
       const c = K.contrast(hexOf(x.fg), hexOf(x.bg));
       assert(c >= 4.5, `"${text}" poco leggibile: ${c.toFixed(2)}:1`);
     }

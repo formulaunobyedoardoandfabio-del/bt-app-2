@@ -6,6 +6,8 @@ const { open, w, assert, run } = require('./helpers');
 run({
   async 'vetro, uno sotto l\'altro, testo "Continua con", anello al tocco'(b) {
     const { p } = await open(b);
+    // 5/12 (Login nuovo): il pannello entra dal basso; si misura quando l'entrata è finita.
+    await p.waitForFunction(() => !document.querySelector('.btl.pre, .btl.run'), null, { timeout: 6000 }).catch(() => {});
     const info = await p.evaluate(() => [...document.querySelectorAll('[data-social]')].map(e => {
       const r = e.getBoundingClientRect(), s = getComputedStyle(e);
       return { cls: e.className, text: e.textContent.trim(), top: Math.round(r.top), w: Math.round(r.width), bg: s.backgroundColor, sh: s.boxShadow !== 'none' };

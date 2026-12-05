@@ -1,5 +1,6 @@
 // Giro completo della 2.0: tutte le schermate senza errori + screenshot delle parti nuove (fallisce con un errore JS).
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
+require('./helpers');   // 5/12 (Login nuovo): apre "Continua con email" prima di riempire i campi dell'accesso
 // Le notizie, le previsioni, i video e il calendario d'esempio della 2.0 ora stanno su Firebase (Task 6): il Firebase
 // finto parte con quei documenti, così le prove li ritrovano.
 const SEED_20 = require('../fixtures/seed-2.0.json');

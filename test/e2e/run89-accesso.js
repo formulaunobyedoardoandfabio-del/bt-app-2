@@ -57,7 +57,8 @@ run({
     assert(s0 && s0.kind === 'door', 'con le schede già viste si parte dall\'Entrata: ' + JSON.stringify(s0));
     assert(reg === 'register' && /Crea il tuo account/.test(regText) && /Data di nascita/.test(regText), 'Crea il tuo account apre la registrazione: ' + reg);
     assert(back && back.kind === 'door', 'la freccia indietro non torna all\'Entrata: ' + JSON.stringify(back));
-    assert(lg === 'login' && /Manrope/.test(font), 'Ho già un account apre ACCEDI col carattere del design: ' + lg + ' ' + font);
+    // 5/12: design "B&T: Login nuovo", titolo in Titillium Web (prima Manrope)
+    assert(lg === 'login' && /Titillium/.test(font),'Ho già un account apre ACCEDI col carattere del design: ' + lg + ' ' + font);
     assert(inApp && e1 === 'form', 'dopo l\'accesso si entra e il telefono ricorda l\'accesso: ' + inApp + ' ' + e1);
     assert(!errs.length, errs.join(' | '));
   },

@@ -1,6 +1,7 @@
 // Test della 2.0: condividere gli articoli e scaricarli come immagine (dalla versione 16 senza filigrana, col logo B&T e il nostro Instagram).
 // Uso: bash rtest/build.sh && node rtest/run11.js [filtro]
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
+require('./helpers');   // 5/12 (Login nuovo): apre "Continua con email" prima di riempire i campi dell'accesso
 // Le notizie, le previsioni, i video e il calendario d'esempio della 2.0 ora stanno su Firebase (Task 6): il Firebase
 // finto parte con quei documenti, così le prove li ritrovano.
 const SEED_20 = require('../fixtures/seed-2.0.json');

@@ -50,6 +50,8 @@ async function open(b, { now = NOW, width = 390, height = 844, seed, query = '',
   await ctx.route('https://bt-app-2.vercel.app/**', r => r.abort());
   for (const [glob, handler] of Object.entries(routes)) await ctx.route(glob, handler);
   const p = await ctx.newPage();
+  patchLoginFill(p);
+  ctx.on('page', patchLoginFill);
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
   // 14/11: vedi sopra (localStorage perso al ricarico): prima di ricaricare lo si mette da parte in window.name.
@@ -64,6 +66,42 @@ async function open(b, { now = NOW, width = 390, height = 844, seed, query = '',
   await p.waitForTimeout(400);
   if (waitSplash) await p.waitForFunction(() => !document.querySelector('[data-splash]'), null, { timeout: 8000 }).catch(() => {});
   return { ctx, p, errs };
+}
+
+// 5/12 (Login nuovo): i campi email e password stanno nella seconda vista del pannello, dietro "Continua con email".
+// Le prove scritte prima riempiono i campi direttamente: se il campo è nascosto si apre prima quella vista.
+// Si cambia il "fill" di tutte le pagine (anche quelle aperte dalle prove con un loro open(), che richiedono questo file).
+const LOGIN_FIELDS = /^#(authEmail|authPw|regName|regPw2|regBirth|regFollow|regAdult)\b/;
+function patchLoginFill(p) {
+  if (p && typeof p.mainFrame === 'function') patchLoginFill(p.mainFrame());   // anche le cornici (iframe)
+  const P = Object.getPrototypeOf(p);
+  if (!P || P.__btFill) return;
+  P.__btFill = true;
+  const fill0 = P.fill;
+  P.fill = async function (sel, ...rest) {
+    if (typeof sel === 'string' && LOGIN_FIELDS.test(sel)) {
+      await this.evaluate(s => {
+        const e = document.querySelector(s), btn = document.querySelector('[data-login-mail-open]');
+        if ((!e || !e.offsetParent) && btn) btn.click();
+      }, sel).catch(() => {});
+      await this.waitForSelector(sel, { state: 'visible', timeout: 3000 }).catch(() => {});
+    }
+    return fill0.call(this, sel, ...rest);
+  };
+}
+{
+  const launch0 = chromium.launch;
+  chromium.launch = async function (...a) {
+    const b = await launch0.apply(this, a);
+    const nc = b.newContext, bnp = b.newPage;
+    b.newContext = async function (...o) {
+      const c = await nc.apply(this, o), np = c.newPage;
+      c.newPage = async function (...x) { const pg = await np.apply(this, x); patchLoginFill(pg); return pg; };
+      return c;
+    };
+    b.newPage = async function (...x) { const pg = await bnp.apply(this, x); patchLoginFill(pg); return pg; };
+    return b;
+  };
 }
 
 const w = (p, ms = 300) => p.waitForTimeout(ms);
