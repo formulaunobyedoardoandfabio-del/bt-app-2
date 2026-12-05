@@ -1732,8 +1732,10 @@ design nuovo (non solo i 7 del design); mappa nell'app solo al tocco.
   Telemetria e Pilota in primo piano (riquadro nuovo "pilota", in fondo a PANELS): car_data vero del giro
   (telemetryAsync, punto trovato con la distanza nel giro); in diretta il giro prima, detto. Duelli "lo prendi in ~N
   giri" da intervallo e ultimi giri veri. Niente energia ERS (OpenF1 non la dà). Radio: audio veri, senza testo.
-  FitBox: i riquadri presi dal telefono (quadrante, meteo, settori...) si rimpiccioliscono per entrare interi
-  (Edoardo: "grafiche tagliate a metà, tipo il quadrante dei box"); sotto il 55% scorrono.
+  FitBox: i riquadri presi dal telefono (meteo, settori, insights...) si rimpiccioliscono per entrare interi
+  (Edoardo: "grafiche tagliate a metà, tipo il quadrante dei box"); sotto il 55% scorrono. Poi Edoardo: "togli tutto
+  il quadrante box": "quadrante" tolto da PairLogic.PANELS (sul PC non c'è più; quello della gara sul telefono resta).
+  Pubblicato in 10fb274 (Vercel bt-app-2: success).
   Replay (solo sessioni finite di OpenF1): marcatori da messagesAll(), Bandiere da flagPeriods() (openf1.js nuovi),
   velocità 1/5/10/30/60x. Comanda anche il telefono: pair/<codice>.pcCmd {key,t,playing,speed,n}; il telefono lo
   applica nel suo look() (applyPcCmd; il primo che trova lo ricorda senza eseguirlo) e il PC ignora per 9 s il clock
