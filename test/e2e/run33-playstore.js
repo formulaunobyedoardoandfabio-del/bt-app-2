@@ -374,7 +374,7 @@ run({
     await back(p);
     const fb2 = await p.evaluate(() => !!document.querySelector('[data-feedback]')), inProfile = await p.evaluate(() => /PROFILO/.test(document.body.innerText));
     await back(p);   // dal Profilo alle schede
-    await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="pitstop"]'); await w(p, 300);
+    await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="pitstop"]'); await tapSel(p, '[data-garage-go]'); await w(p, 300);
     const game = await text(p);
     await back(p);
     const garage = await p.evaluate(() => !!document.querySelector('[data-game="pitstop"]'));

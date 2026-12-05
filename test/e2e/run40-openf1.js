@@ -250,7 +250,7 @@ run({
     const u = await open(b, { seed: { users: USERS, addDocs: { ...USER_DOC, ...BAKU_LIVE } }, routes: of1.routes }); await login(u.p, { email: 'u@b.it', pw: 'y' });
     await goTab(u.p, 'RACE'); await waitReplay(u.p); await w(u.p, 300);
     const tUser = norm(await text(u.p)), demoUser = await has(u.p, '[data-demo]');
-    await goTab(u.p, 'GARAGE'); await tapSel(u.p, '[data-game="deg"]'); await w(u.p, 500);   // 8/11: piastrelle senza testo
+    await goTab(u.p, 'GARAGE'); await tapSel(u.p, '[data-game="deg"]'); await tapSel(u.p, '[data-garage-go]'); await w(u.p, 500);   // 5/12: la piastrella apre il foglio, poi "Gioca"
     const deg = norm(await text(u.p)); await u.ctx.close();
     const a = await open(b, { seed: { addDocs: BAKU_LIVE }, routes: of1Route().routes }); await login(a.p);
     await goTab(a.p, 'RACE'); await waitReplay(a.p);

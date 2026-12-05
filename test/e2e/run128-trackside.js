@@ -20,7 +20,7 @@ run({
     await goTab(p, 'GARAGE'); await w(p, 400);
     await tapSel(p, '[data-garage-view="lista"]'); await w(p, 300);
     const row = await p.evaluate(() => (document.querySelector('[data-game="trackside"]') || {}).innerText || '');
-    await tapSel(p, '[data-game="trackside"]'); await w(p, 1200);
+    await tapSel(p, '[data-game="trackside"]'); await tapSel(p, '[data-garage-go]'); await w(p, 1200);
     const r = await page(p);
     const inFrame = await p.frames().find(f => f.url().startsWith('https://ibuiltthings.com/'))?.evaluate(() => document.getElementById('ts').innerText).catch(() => null);
     await opened(p);

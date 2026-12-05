@@ -227,7 +227,7 @@ run({
     await goTab(p, 'GARAGE'); await w(p, 500);
     await tapSel(p, '[data-garage-view="lista"]'); await w(p, 300);   // 16/11: dall'8/11 piastrelle solo icone; i nomi nella lista
     const garage = norm(await p.evaluate(() => (document.querySelector('[data-game="ghost"]') || {}).innerText || ''));
-    await tapSel(p, '[data-game="ghost"]'); await w(p, 700);
+    await tapSel(p, '[data-game="ghost"]'); await tapSel(p, '[data-garage-go]'); await w(p, 700);
     const lap = norm(await text(p));
     await ctx.close();
     assert(race.includes('QUALIFICHE DI ' + G0.place.toUpperCase()), 'Race: ' + race + ' | hits: ' + hits.join(','));

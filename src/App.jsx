@@ -1265,7 +1265,7 @@ async function renderArticleImage(a, opts) {
 // Segnalibro per salvare un articolo tra i preferiti (sopra la card, non dentro il suo bottone).
 function SaveBtn({ a, saved, onToggle, style }) {
   return (
-    <button className="press" aria-label={`${saved ? "Togli dai preferiti" : "Salva tra i preferiti"}: ${a.title}`} onClick={() => onToggle && onToggle(a.id)}
+    <button className="press" data-save-btn="" aria-pressed={saved ? "true" : "false"} aria-label={`${saved ? "Togli dai preferiti" : "Salva tra i preferiti"}: ${a.title}`} onClick={() => onToggle && onToggle(a.id)}
       style={{ position: "absolute", width: 40, height: 40, borderRadius: 12, background: "rgba(10,10,12,.62)", border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2, ...style }}>
       <Icon name={saved ? "bookmark-fill" : "bookmark"} size={16} color={saved ? C.gold : "#fff"} />
     </button>
@@ -2542,20 +2542,87 @@ function PullGauge({ rev, busy, pull, overlay = false }) {
   );
 }
 
-// Riga di una notizia dell'elenco che si trascina (G11): a destra si salva (la pistola pneumatica avvita il dado), a
-// sinistra si nasconde (il fumo del bloccaggio). La riga segue il dito (solo transform); lo swipe vale come dice
-// classifySwipe; se il dito va in verticale la pagina scorre come sempre (touch-action: pan-y). Dopo un trascinamento
-// il tocco non apre la notizia. data-swipe-own: da qui non parte lo swipe tra le schede (G29).
-function SwipeRow({ id, onSave, onHide, children }) {
-  const ref = useRef(null);
+// Riga di una notizia dell'elenco che si trascina (G11): a destra si salva, a sinistra si nasconde (il fumo del
+// bloccaggio). La riga segue il dito (solo transform); se il dito va in verticale la pagina scorre come sempre
+// (touch-action: pan-y). Dopo un trascinamento il tocco non apre la notizia. data-swipe-own: da qui non parte lo
+// swipe tra le schede (G29).
+// 5/12, design "Sector 4: Salva con la pistola dei box": dietro la notizia una corsia d'oro con la ruota che si
+// riempie e gira col dito ("Salva", poi "Rilascia!"); rilasciata, la notizia torna al suo posto con un rimbalzo e
+// arriva la pistola dei box che "avvita" il segnalibro (vibra, il segnalibro gira come un dado, aria e scintille),
+// poi il cartellino "Salvata 0,6 s" col tempo del gesto. Anche il tocco sul segnalibro fa il pit stop.
+const PIT_TH = 96, PIT_MAX = 150;
+function PitGunSvg() {
+  return (
+    <svg viewBox="0 0 150 92" width="150" height="92" aria-hidden="true" style={{ display: "block", overflow: "visible" }}><g transform="translate(150 0) scale(-1 1)">
+      <path d="M112 70c14 6 26 2 34-8" fill="none" stroke="#111" strokeWidth="7" strokeLinecap="round" /><path d="M112 70c14 6 26 2 34-8" fill="none" stroke="#4A4F5C" strokeWidth="1.5" strokeLinecap="round" opacity=".6" />
+      <rect x="0" y="26" width="14" height="20" rx="3" fill="#111" stroke="#F5B83D" strokeWidth="2" />
+      <rect x="12" y="24" width="40" height="24" rx="5" fill="#2A2D35" />{[18, 25, 32, 39].map(x => <rect key={x} x={x} y="24" width="3" height="24" fill="#4A4F5C" opacity=".7" />)}
+      <path d="M50 16h52a16 16 0 0 1 16 16v10a16 16 0 0 1-16 16H50z" fill="#2A2D35" /><path d="M50 16h52a16 16 0 0 1 16 16v2H50z" fill="#4A4F5C" opacity=".55" />
+      <rect x="56" y="38" width="56" height="5" rx="2.5" fill="#FF1801" />
+      <path d="M84 56h20l6 26a6 6 0 0 1-6 7H92a6 6 0 0 1-6-5z" fill="#1a1c22" /><path d="M76 56c0 8 4 12 10 12" fill="none" stroke="#8A90A0" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="7" cy="36" r="5" fill="none" stroke="#8A90A0" strokeWidth="1.5" opacity=".6" />
+    </g></svg>
+  );
+}
+function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, children }) {
+  const ref = useRef(null), cardRef = useRef(null), gunRef = useRef(null), ringRef = useRef(null), rimRef = useRef(null);
   const st = useRef(null);          // { x, y, t, pid, h } del dito giù (h: orizzontale sì/no, deciso dopo 8 px)
   const dragged = useRef(false);
   const timers = useRef([]);
+  const alive = useRef(true);
   const [dx, setDx] = useState(0);
   const [effect, setEffect] = useState(null);   // "gun" | "smoke"
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const [badge, setBadge] = useState(null);     // secondi del gesto, per il cartellino "Salvata"
+  useEffect(() => () => { alive.current = false; timers.current.forEach(clearTimeout); }, []);
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
-  const down = e => { if (effect || (e.button != null && e.button > 0)) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, h: null }; dragged.current = false; };
+  const eff = d => { const v = Math.max(0, d); return v <= PIT_MAX ? v : PIT_MAX + (v - PIT_MAX) * .25; };
+  const shown = dx > 0 ? eff(dx) : dx;
+  const ready = shown >= PIT_TH;
+  const readyWas = useRef(false);
+  useEffect(() => { if (ready && !readyWas.current) fx.buzz("select"); readyWas.current = ready; }, [ready]);
+  const saveBtn = () => ref.current && ref.current.querySelector("[data-save-btn]");
+  // Aria e scintille attorno al segnalibro (elementi a vita breve, solo transform e opacity).
+  const puff = (cls, x, y, kf, dur) => {
+    const root = ref.current; if (!root || !root.animate) return;
+    const e = document.createElement("i"); e.className = cls; e.style.left = x + "px"; e.style.top = y + "px"; root.appendChild(e);
+    e.animate(kf, { duration: dur, easing: "cubic-bezier(.2,.8,.3,1)" }).finished.then(() => e.remove(), () => e.remove());
+  };
+  const pitStop = secs => {
+    if (effect) return;
+    setEffect("gun");
+    const RM = prefersReduced(), bm = saveBtn(), root = ref.current;
+    const show = () => { if (!alive.current) return; setBadge(Math.max(.1, secs)); later(() => setBadge(null), 2200); };
+    if (RM || !bm || !root || !root.animate) { show(); later(() => setEffect(null), 300); return; }
+    // posizione di riposo del segnalibro (offset*, senza il transform della notizia che sta ancora rimbalzando)
+    const card = cardRef.current || root, cx = card.offsetLeft + bm.offsetLeft + bm.offsetWidth / 2, cy = card.offsetTop + bm.offsetTop + bm.offsetHeight / 2;
+    requestAnimationFrame(async () => {
+      const g = gunRef.current; if (!g || !alive.current) return;
+      g.style.left = (cx - 146) + "px"; g.style.top = (cy - 36) + "px";
+      try {
+        fx.play("gun");
+        await g.animate([{ transform: "translate(-70px,90px) rotate(28deg)", opacity: 0 }, { transform: "translate(4px,-3px) rotate(-3deg)", opacity: 1, offset: .75 }, { transform: "none", opacity: 1 }], { duration: 340, delay: 150, easing: "cubic-bezier(.2,.9,.3,1)", fill: "forwards" }).finished;
+        // brrrt: vibra, il segnalibro gira come un dado, aria e scintille
+        fx.buzz("gun");
+        const vib = g.animate([{ transform: "translate(0,0)" }, { transform: "translate(1.6px,-1px)" }, { transform: "translate(-1.4px,1px)" }, { transform: "translate(1px,.8px)" }, { transform: "translate(0,0)" }], { duration: 60, iterations: 9 });
+        const spin = bm.animate([{ transform: "rotate(0) scale(1)" }, { transform: "rotate(540deg) scale(.86)", offset: .7 }, { transform: "rotate(720deg) scale(1)" }], { duration: 540, easing: "cubic-bezier(.3,.1,.3,1)" });
+        for (let k = 0; k < 9; k++) later(() => { const a = Math.PI * (1.6 + Math.random() * .8), d = 18 + Math.random() * 26; puff("pit-puff", cx - 8, cy, [{ transform: "scale(.4)", opacity: .9 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(2.4)`, opacity: 0 }], 520); }, k * 45);
+        for (let k = 0; k < 12; k++) later(() => { const a = Math.random() * Math.PI * 2, d = 22 + Math.random() * 38; puff("pit-spark", cx, cy, [{ transform: "scale(.5) rotate(0)", opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(${.6 + Math.random()}) rotate(140deg)`, opacity: 0 }], 600 + Math.random() * 300); }, 120 + k * 25);
+        await spin.finished; vib.cancel();
+        if (!alive.current) return;
+        bm.animate([{ transform: "scale(1.35)" }, { transform: "scale(1)" }], { duration: 420, easing: "cubic-bezier(.2,.9,.3,1.3)" });
+        show();
+        // esce di scatto
+        await g.animate([{ transform: "none", opacity: 1 }, { transform: "translate(-8px,-2px) rotate(-4deg)", opacity: 1, offset: .25 }, { transform: "translate(-90px,110px) rotate(32deg)", opacity: 0 }], { duration: 320, easing: "cubic-bezier(.6,0,.9,.6)", fill: "forwards" }).finished;
+      } catch (e) { /* animazione interrotta */ }
+      if (alive.current) setEffect(null);
+    });
+  };
+  const springBack = from => {
+    const c = cardRef.current; if (!c || !c.animate || prefersReduced()) return;
+    c.animate([{ transform: `translateX(${from}px)` }, { transform: "translateX(-8px)", offset: .6 }, { transform: "translateX(2px)", offset: .82 }, { transform: "translateX(0)" }], { duration: 420, easing: "cubic-bezier(.3,.7,.3,1)" });
+  };
+  const wiggle = () => { const bm = saveBtn(); if (bm && bm.animate && !prefersReduced()) bm.animate([{ transform: "rotate(0)" }, { transform: "rotate(-14deg)" }, { transform: "rotate(10deg)" }, { transform: "rotate(0)" }], { duration: 380 }); };
+  const down = e => { if (effect || (e.button != null && e.button > 0) || (e.target.closest && e.target.closest("[data-save-btn]"))) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, h: null }; dragged.current = false; };
   const move = e => {
     const s = st.current; if (!s) return;
     const ddx = e.clientX - s.x, ddy = e.clientY - s.y;
@@ -2567,36 +2634,57 @@ function SwipeRow({ id, onSave, onHide, children }) {
     else if (s.h === false) { st.current = null; }
   };
   const up = e => {
-    const s = st.current; st.current = null; setDx(0);
+    const s = st.current; st.current = null;
+    const last = dx > 0 ? eff(dx) : dx; setDx(0);
     if (!s || !s.h) return;
     const width = (ref.current && ref.current.offsetWidth) || 360;
-    const dir = classifySwipe({ dx: e.clientX - s.x, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
-    if (dir === "right") { setEffect("gun"); fx.play("clack"); fx.buzz("medium"); if (onSave) onSave(id); later(() => setEffect(null), 950); }
-    else if (dir === "left") { setEffect("smoke"); fx.buzz("light"); later(() => { if (onHide) onHide(id); }, 700); }
+    const ddx = e.clientX - s.x, dir = eff(ddx) >= PIT_TH ? "right" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
+    if (dir === "right") {
+      springBack(last);
+      if (saved) { wiggle(); if (onSave) onSave(id); return; }   // "Già tra i preferiti"
+      fx.play("clack"); fx.buzz("medium");
+      if (onSave) onSave(id);
+      pitStop((e.timeStamp - s.t) / 1000);
+    } else if (dir === "left") { setEffect("smoke"); fx.buzz("light"); later(() => { if (onHide) onHide(id); }, 700); }
+    else if (last > 0) springBack(last);
   };
   const cancel = () => { st.current = null; setDx(0); };
+  const tapSave = () => {
+    if (effect) return;
+    if (saved) { if (onToggle) onToggle(id); return; }
+    if (onToggle) onToggle(id);
+    pitStop(.4);
+  };
+  const key = e => { if (e.key && e.key.toLowerCase() === "s" && !saved && !e.target.closest("input,textarea")) tapSave(); };
+  const lane = shown > 0;
   return (
-    <div ref={ref} data-news-row={id} data-swipe-own="" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
+    <div ref={ref} data-news-row={id} data-swipe-own="" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={key}
       onClickCapture={e => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false; } }}
       style={{ position: "relative", touchAction: "pan-y" }}>
-      {dx !== 0 && (
-        <div aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: dx > 0 ? "flex-start" : "flex-end", padding: "0 18px", background: dx > 0 ? "rgba(231,179,76,.12)" : "rgba(255,255,255,.05)", gap: 8 }}>
-          <Icon name={dx > 0 ? "bookmark" : "close"} size={16} color={dx > 0 ? C.gold : C.muted} />
-          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: dx > 0 ? C.gold : C.muted }}>{dx > 0 ? "SALVA" : "NASCONDI"}</span>
+      {lane && (
+        <div aria-hidden="true" className={"pit-lane" + (saved ? " done" : "") + (ready ? " ready" : "")}>
+          <div className="pit-ring">
+            <svg viewBox="0 0 46 46" width="46" height="46">
+              <circle cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
+              <circle ref={ringRef} cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset={132 * (1 - Math.min(1, shown / PIT_TH))} transform="rotate(-90 23 23)" />
+              <g ref={rimRef} transform={`rotate(${shown * 2.6} 23 23)`}><circle cx="23" cy="23" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />{[0, 72, 144, 216, 288].map(a => <path key={a} d="M23 23l0 -12" transform={`rotate(${a} 23 23)`} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />)}<polygon points="23,18.5 26.9,20.75 26.9,25.25 23,27.5 19.1,25.25 19.1,20.75" fill="currentColor" /></g>
+            </svg>
+          </div>
+          <span className="pit-lbl">{saved ? (ready ? "Già salvata" : "Già nei preferiti") : ready ? "Rilascia!" : "Salva"}</span>
         </div>
       )}
-      <div className={effect === "smoke" ? "row-out" : undefined} style={{ position: "relative", transform: dx ? `translateX(${dx}px)` : undefined }}>{children}</div>
-      {effect === "gun" && (
-        <div data-swipe-fx="gun" aria-hidden="true" className="fx-gun" style={{ position: "absolute", left: 22, top: "50%", marginTop: -22, display: "flex", alignItems: "center", gap: 6, pointerEvents: "none", zIndex: 3 }}>
-          <svg viewBox="0 0 60 44" width="60" height="44">
-            <path d="M2 14h26l6 4v8l-6 4H2z" fill="#2E2E36" stroke="#55555F" strokeWidth="1.2" />
-            <rect x="8" y="30" width="9" height="13" rx="2" fill="#2E2E36" stroke="#55555F" strokeWidth="1.2" />
-            <rect x="34" y="19" width="8" height="6" rx="1" fill="#77777F" />
-            <g className="nut-spin" style={{ transformOrigin: "50px 22px" }}><path d="M50 14l7 4v8l-7 4-7-4v-8z" fill={C.gold} stroke="#8A6A20" strokeWidth="1" /><circle cx="50" cy="22" r="2.6" fill="#2E2E36" /></g>
-          </svg>
-          <span style={{ padding: "3px 8px", borderRadius: 6, background: "rgba(231,179,76,.92)", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11, color: "#15120A", letterSpacing: .5 }}>SALVATA</span>
+      {dx < 0 && (
+        <div aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "flex-end", padding: "0 18px", background: "rgba(255,255,255,.05)", gap: 8 }}>
+          <Icon name="close" size={16} color={C.muted} />
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.muted }}>NASCONDI</span>
         </div>
       )}
+      <div ref={cardRef} className={effect === "smoke" ? "row-out" : undefined} style={{ position: "relative", transform: shown ? `translateX(${shown}px)` : undefined }}>
+        {onToggle && <SaveBtn a={{ id, title }} saved={saved} onToggle={tapSave} style={{ top: 8, right: 24 }} />}
+        {children}
+      </div>
+      {effect === "gun" && <div ref={gunRef} data-swipe-fx="gun" aria-hidden="true" className="pit-gun"><PitGunSvg /></div>}
+      {badge != null && <div className="pit-badge" data-save-badge="" aria-hidden="true">Salvata <span>{badge.toFixed(1).replace(".", ",")} s</span></div>}
       {effect === "smoke" && (
         <div data-swipe-fx="smoke" aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", pointerEvents: "none", zIndex: 3 }}>
           {[[14, 60, 0], [32, 40, 60], [52, 64, 120], [70, 38, 40], [86, 58, 160]].map(([x, y, d], i) => (
@@ -2860,8 +2948,7 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
       {savedOnly && !nq && savedView === "griglia" && rest.length > 0 ? <SavedTiles items={rest} onOpen={onOpenArticle} /> : (
       <div data-news-list="list" data-news-shown={restShown.length}>
       {restShown.map((a, i) => (
-        <SwipeRow key={a.id} id={a.id} onSave={onSwipeSave} onHide={onHide}>
-        <SaveBtn a={a} saved={saved.includes(a.id)} onToggle={onToggleSave} style={{ top: 8, right: 24 }} />
+        <SwipeRow key={a.id} id={a.id} title={a.title} saved={saved.includes(a.id)} onToggle={onToggleSave} onSave={onSwipeSave} onHide={onHide}>
         <button className={pg.from >= 0 && i >= pg.from ? "press news-in" : "press"} data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ ...(pg.from >= 0 && i >= pg.from ? { animationDelay: (i - pg.from) * 90 + "ms" } : null), scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
           <div style={{ width: 92, minHeight: 92, flexShrink: 0, position: "relative", background: a.image ? "#111" : "linear-gradient(155deg,#1a1a2e 0%,#0f0f12 70%)" }}>
             {a.image && <StoredImg data-news-img="" src={a.image} w={92} loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />}
@@ -12279,7 +12366,8 @@ function App() {
     if (userDataWait()) return;
     const was = saved.includes(id);
     setSaved(s => was ? s.filter(x => x !== id) : [id, ...s]);
-    showToast(was ? "Tolto dai preferiti" : "Salvato tra i preferiti");
+    // 5/12 (design "Salva con la pistola dei box"): l'avviso ha "Annulla"
+    showToast(was ? "Tolto dai preferiti" : "Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => was ? (s.includes(id) ? s : [id, ...s]) : s.filter(x => x !== id)) });
   };
   // Swipe sulle notizie (G11): a destra si salva (senza togliere chi è già salvata), a sinistra si nasconde.
   const saveFromSwipe = (id) => {
@@ -12287,7 +12375,7 @@ function App() {
     if (userDataWait()) return;
     if (saved.includes(id)) { showToast("Già tra i preferiti"); return; }
     setSaved(s => [id, ...s]);
-    showToast("Salvato tra i preferiti");
+    showToast("Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => s.filter(x => x !== id)) });
   };
   const hideArticle = (id) => {
     if (userDataWait()) return;
@@ -12323,11 +12411,13 @@ function App() {
   const ABOUT_TEXT = APP_NAME + " è l'app di B&T, nata dalla passione di un gruppo di amici per la Formula 1: un posto solo nostro per seguire le gare, parlarne insieme e tenere traccia di come va la nostra lega FantaF1.\n\nQui trovi le news, la diretta gara, la nostra chat e il nostro Instagram, tutto in un'unica app.\n\nTracciati dei circuiti: f1-circuits di Tomislav Bacinger, licenza MIT.\nCaratteri: Titillium Web (Accademia di Belle Arti di Urbino), Work Sans e Manrope, licenza SIL Open Font License 1.1.\n\nIcone: Tabler Icons, licenza MIT.\nSuoni delle notifiche da Freesound.org, licenza CC BY: avvitatore del pit “air impact wrench” di sevenbsb, fruscio F1 “formula 1 whoosh zip flyby 6” di Geoff-Bremner-Audio.\nDati delle sessioni e della diretta: OpenF1 (openf1.org). Classifiche: Jolpica F1. Dati dei weekend e Ghost Lap: TracingInsights. Meteo: MET Norway.\n\nVersione 2.0, 2026.";
   const HELP_TEXT = "Hai domande o hai trovato un problema nell'app? Scrivici, ti rispondiamo il prima possibile.\n\nEmail: bt.formula1@gmail.com\n\nOppure passa dalla Chat Generale: la community è sempre pronta a dare una mano.";
 
-  const showToast = (msg) => {
-    setToast(msg);
+  // action (5/12): { label, run } per un tasto nell'avviso (es. "Annulla"); l'avviso resta un po' di più.
+  const showToast = (msg, action = null) => {
+    setToast(action ? { msg, action } : msg);
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 2200);
+    toastTimer.current = setTimeout(() => setToast(null), action ? 3200 : 2200);
   };
+  const toastBody = t => typeof t === "string" ? t : <>{t.msg}<button type="button" className="toast-act" data-toast-act="" onClick={() => { t.action.run(); setToast(null); fx.play("tick"); }}>{t.action.label}</button></>;
 
   const goTab = (t) => { setTab(t); setView("tab"); };
   // Swipe tra le schede (G29): solo con la barra in basso (view "tab"). Col dito gli eventi touch, col mouse i pointer
@@ -13660,7 +13750,7 @@ function App() {
       <>
         <LoginScreen key={loginMode} initialMode={loginMode} auth={Account} onHold={setLoginHold} reason={loginReason} onBack={closeLogin}
           onDone={r => { entryDone(); setGuest(false); setLoginOpen(false); setLoginReason(null); setLoginMode("login"); showToast(r && r.created ? "Account creato" : "Accesso effettuato"); tourAfterSignup(r); }} />
-        {toast && <div className="toast">{toast}</div>}
+        {toast && <div className="toast">{toastBody(toast)}</div>}
       </>
     );
   }
@@ -13929,7 +14019,7 @@ function App() {
         {tourOn && (guest || !!account) && <AppGuide steps={APP_TOUR} where={view + ":" + tab} useBack={useBack} onGo={tourGo} onDone={tourDone} onRegister={guest ? () => { tourDone(); setLoginReason(null); setLoginMode("register"); setLoginOpen(true); } : null} />}
         {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
-        {toast && <div className="toast" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toast}</div>}
+        {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}
         {notice && !ssOpen && <LiveNotice n={notice} onClose={nextNotice} />}
         {trophyNotice && <TrophyNotice n={trophyNotice} />}
         {dropN && view !== "notifiche" && <DropNotice key={dropN.id} n={dropN} onClose={() => setDropN(null)} onOpen={() => { setDropN(null); setView("notifiche"); }} />}

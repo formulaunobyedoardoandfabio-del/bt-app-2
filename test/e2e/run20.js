@@ -63,7 +63,7 @@ async function premiumTrial(p) {
   await tapSel(p, '[aria-label="Indietro"]'); await w(p, 300);
 }
 async function openSS(p) { await tapText(p, 'Modalità Second Screen'); await w(p, 600); }
-const openGame = async (p, id) => { await goTab(p, 'GARAGE'); await tapSel(p, `[data-game="${id}"]`); await w(p, 300); };
+const openGame = async (p, id) => { await goTab(p, 'GARAGE'); await tapSel(p, `[data-game="${id}"]`); await tapSel(p, '[data-garage-go]'); await w(p, 300); };
 const phase = p => p.evaluate(() => { const e = document.querySelector('[data-pit-phase]'); return e && e.getAttribute('data-pit-phase'); });
 async function waitGo(p) { for (let i = 0; i < 40 && (await phase(p)) !== 'go'; i++) await w(p, 100); }
 async function pitRound(p) { for (let k = 0; k < 4; k++) for (const wh of ['fl', 'fr', 'rl', 'rr']) { await tapSel(p, `[data-pit-wheel="${wh}"]`); await w(p, 120); } await w(p, 300); }

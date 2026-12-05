@@ -38,26 +38,33 @@ run({
     await tapSel(p, '[data-nav-tab="home"]'); await w(p, 900);
     const after = await scroller(p);
     await ctx.close();
-    assert(garage === 0, 'il Garage (mai aperto) parte dall\'alto: ' + garage);
+    // 5/12: col Garage a lente non c'è una colonna che scorre (null): la lente parte dal centro.
+    assert(garage === 0 || garage === null, 'il Garage (mai aperto) parte dall\'alto: ' + garage);
     assert(Math.abs(after - before) <= 4, `tornando alla Home: era a ${before}, ora a ${after}`);
     assert(!errs.length, errs.join(' | '));
   },
   // 7/11: il Garage è a piastrelle da trascinare in tutte le direzioni: torna dove l'avevo lasciato, in giù e di lato.
+  // 5/12 (Garage a lente): la lente si trascina col dito; aperto un gioco e tornati, è nello stesso punto.
   async 'Garage: trascino giù e di lato, apro un gioco, torno indietro: le piastrelle sono dove le avevo lasciate'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await w(p, 400);
-    await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 800);
-    const pos = () => p.evaluate(() => { const el = document.querySelector('[data-garage-canvas]'); return el ? { x: Math.round(el.scrollLeft), y: Math.round(el.scrollTop), maxX: el.scrollWidth - el.clientWidth, maxY: el.scrollHeight - el.clientHeight } : null; });
-    await p.evaluate(() => { const el = document.querySelector('[data-garage-canvas]'); el.scrollLeft = 9999; el.scrollTop = 9999; el.dispatchEvent(new Event('scroll')); }); await w(p, 300);
+    await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 1600);
+    const pos = () => p.evaluate(() => { const el = document.querySelector('[data-garage-lens]'); return el ? { x: +el.dataset.lensX, y: +el.dataset.lensY } : null; });
+    const bb = await (await p.$('[data-garage-lens]')).boundingBox();
+    await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down();
+    for (let k = 1; k <= 10; k++) { await p.mouse.move(bb.x + bb.width / 2 - k * 12, bb.y + bb.height / 2 - k * 12); await w(p, 16); }
+    await p.mouse.up(); await w(p, 1500);
     const before = await pos();
-    await p.evaluate(() => { const box = document.querySelector('[data-garage-canvas]').getBoundingClientRect(); const e = [...document.querySelectorAll('[data-game]')].find(x => { const r = x.getBoundingClientRect(); return r.top > box.top && r.left > box.left && r.right < box.right && r.bottom < box.bottom; }); e.click(); });
+    await p.evaluate(() => { const box = document.querySelector('[data-garage-lens]').getBoundingClientRect(); const e = [...document.querySelectorAll('[data-game]')].find(x => { const r = x.getBoundingClientRect(); return r.width > 90 && r.top > box.top && r.left > box.left && r.right < box.right && r.bottom < box.bottom; }); e.click(); });
     await w(p, 700);
+    const mid = await pos();   // la piastrella toccata scivola al centro: la lente è qui quando si apre il gioco
+    await tapSel(p, '[data-garage-go]'); await w(p, 700);
     const inGame = await scroller(p);
     await tapSel(p, '[aria-label="Indietro"]'); await w(p, 900);
     const after = await pos();
     await ctx.close();
-    assert(before && before.x > 60 && before.y > 40 && before.x === before.maxX && before.y === before.maxY, 'il Garage doveva scorrere in giù e di lato: ' + JSON.stringify(before));
+    assert(before && before.x < -60 && before.y < -40, 'il Garage doveva spostarsi in giù e di lato: ' + JSON.stringify(before));
     assert(inGame === 0, 'il gioco si apre dall\'alto: ' + inGame);
-    assert(after && Math.abs(after.x - before.x) <= 4 && Math.abs(after.y - before.y) <= 4, `tornando dal gioco: era a ${JSON.stringify(before)}, ora a ${JSON.stringify(after)}`);
+    assert(after && mid && Math.abs(after.x - mid.x) <= 4 && Math.abs(after.y - mid.y) <= 4 && (mid.x || mid.y), `tornando dal gioco: era a ${JSON.stringify(mid)}, ora a ${JSON.stringify(after)}`);
     assert(!errs.length, errs.join(' | '));
   },
 });

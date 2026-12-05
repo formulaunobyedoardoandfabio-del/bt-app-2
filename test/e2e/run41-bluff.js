@@ -20,7 +20,7 @@ const routesFor = (session = FX.session) => ({ 'https://api.openf1.org/v1/**': a
 const routes = routesFor();
 const waitReplay = p => p.waitForFunction(() => window.__btLive && window.__btLive.state().cars.length > 0, null, { timeout: 15000 }).then(() => true, () => false);
 const back2 = async p => { await tapSel(p, '[aria-label="Indietro"]'); await w(p); await tapSel(p, '[aria-label="Indietro"]'); await w(p); };
-const openBluff = async p => { await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="bluff"]'); await w(p, 600); };
+const openBluff = async p => { await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="bluff"]'); await tapSel(p, '[data-garage-go]'); await w(p, 600); };
 
 run({
   async 'admin segna una radio di Russell: nel Garage compare con audio e verdetto'(b) {

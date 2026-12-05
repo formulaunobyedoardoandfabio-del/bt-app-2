@@ -8,7 +8,8 @@ import BtLogic from "../logic/bt-logic";
 import BtWk from "../logic/bt-weekend";
 import LiveSim from "../logic/live-sim";
 import CIRCUIT_INFO from "../data/circuit-info.json";
-import { AeroCalc, BtWeekend, C, CIRCUIT_IDS, ClashTool, DRIVERS, F_BODY, F_HEAD, GARAGE_COLS, GARAGE_GAP, GameHeader, GarageIcon, GhostLap, GuideTool, Headshot, Icon, LED_RED, OF1_SRC, PitStopGame, SILLY_SEATS, TEAMS, TIMING, TracksideScreen, alpha, driverById, driverCode, fmtDMY, fmtLapMs, fmtRome, fmtSec, ghostForNow, ghostInfo, ghostSessions, isDemoLive, isOf1Live, isRaceType, nowMs, raceStartMs, shortCircuit, sillyName, teamById, useBack, withBtData } from "../App";
+import GarageLente, { LENS_CSS, Swatch } from "./GarageLente";
+import { AeroCalc, BtWeekend, C, CIRCUIT_IDS, ClashTool, DRIVERS, F_BODY, F_HEAD, GameHeader, GhostLap, GuideTool, Headshot, Icon, LED_RED, OF1_SRC, PitStopGame, SILLY_SEATS, TEAMS, TIMING, TracksideScreen, alpha, driverById, driverCode, fmtDMY, fmtLapMs, fmtRome, fmtSec, ghostForNow, ghostInfo, ghostSessions, isDemoLive, isOf1Live, isRaceType, nowMs, raceStartMs, shortCircuit, sillyName, teamById, useBack, withBtData } from "../App";
 
 const SetupScanner = withBtData(SetupScannerNow);
 const StrategyPredictor = withBtData(StrategyPredictorNow);
@@ -579,27 +580,31 @@ const GARAGE_SOON = [
   ["stint", "Stint Analyzer & Fuel Calculator", "Durata della gara e consumi: calo delle gomme e benzina da imbarcare."],
 ];
 
-// 7/11 sera (Edoardo, video): il Garage a piastrelle quadrate sfalsate a mattoncino, colorate per sezione, da
-// trascinare in tutte le direzioni; i bottoni in alto portano alla sezione. Colori scuri abbastanza per il testo
-// bianco (contrasto AA): giochi arancio, weekend rosso, tracciati verde, analisi viola (il viola dei tempi migliori).
+// Sezioni del Garage (5/12, design "Garage a lente"): giochi arancio, weekend rosso, tracciati verde, analisi viola.
 const GARAGE_SECTIONS = [
-  { id: "giochi", label: "GIOCHI", color: "#B04A16" },
-  { id: "weekend", label: "WEEKEND DI GARA", color: "#B3221B" },
-  { id: "tracciati", label: "TRACCIATI", color: "#16703C" },
-  { id: "analisi", label: "ANALISI", color: "#6E2FB3" },
-  { id: "soon", label: "IN ARRIVO", color: "#3A3A42" },
+  { id: "giochi", label: "Giochi" },
+  { id: "weekend", label: "Weekend di gara" },
+  { id: "tracciati", label: "Tracciati" },
+  { id: "analisi", label: "Analisi" },
+  { id: "soon", label: "In arrivo" },
 ];
+// Nome corto sulla piastrella (il nome intero è nel foglio, nell'elenco e per il lettore dello schermo).
+const LENS_SHORT = { ghost: "Ghost Lap", pitstop: "Pit Stop Challenge", strategy: "Tire Strategy Predictor", guide: "Guida 2D", silly: "Silly Season Predictor", setup: "Scanner dell'assetto", mates: "Compagni a confronto", clash: "Circuit Spec Clash", aero: "Drag vs Downforce", deg: "Degrado gomme", bluff: "Rilevatore di bluff", trackside: "Trackside", reaction: "Reaction Test 1v1", cutoff: "Quiz Cut-Off", crew: "Pit Stop Crew Challenge", telemetry: "Guess the Telemetry", delta: "Delta Time Trial", engineer: "Pilota & Ingegnere", stewards: "Tribunale dei Commissari", radar: "Setup Radar", attack: "B&T Time Attack", stint: "Stint Analyzer", telecronaca: "Telecronaca AI" };
+// Ordine nella lente, dal centro verso fuori: prima i giochi pronti, poi quelli in arrivo.
+const LENS_ORDER = ["ghost", "pitstop", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
 
 function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, bluffTags = [], onBluffRefresh }) {
   const [game, setGame] = useState(null);
-  // 8/11 (Edoardo): piastrelle con solo le icone, via i bottoni delle sezioni in alto, e la lista di prima a scelta
-  // (interruttore in alto a destra, scelta salvata su questo telefono).
+  // 8/11 (Edoardo): la lista di prima a scelta (interruttore in alto a destra, scelta salvata su questo telefono).
   const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
-  const canvasRef = useRef(null);
-  const vw = typeof window !== "undefined" ? window.innerWidth || 390 : 390;
+  const [pick, setPick] = useState(null);   // 5/12: piastrella toccata, il foglio con la descrizione
+  const goRef = useRef(null), lastPick = useRef(null);
   useEffect(() => { if (openGame) { setGame(openGame); if (onGameOpened) onGameOpened(); } }, [openGame]);   // 1/11: sfida al Pit Stop dalla Home
+  useEffect(() => { if (pick && goRef.current) { const t = setTimeout(() => goRef.current && goRef.current.focus({ preventScroll: true }), 260); return () => clearTimeout(t); } return undefined; }, [pick]);
   const back = () => setGame(null);
+  const closeSheet = () => setPick(null);
   useBack(!!game, back);   // tasto indietro: dallo strumento si torna al Garage
+  useBack(!game && !!pick, closeSheet);
   if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
   if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOfficial} onBack={back} />;
   if (game === "aero") return <AeroCalc races={races} onBack={back} />;
@@ -630,86 +635,59 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
     { id: "ghost", sec: "analisi", title: `Ghost Lap · qualifiche di ${(ghostForNow(races, nowMs()) || ghostSessions()[0] || [null, "Baku"])[1]}`, sub: "Due giri veri a confronto: velocità, frenate e replay 2D di ogni curva.", tag: "Dati veri" },
     // Idee di Edoardo del 3-6/10 (documento "Idee nuove"): per ora solo annunciate (18/10: "creale ma mettile come in arrivo").
     ...GARAGE_SOON.map(([id, title, sub]) => ({ id, sec: "soon", title, sub, soon: true })),
-  ];
-  // Griglia a mattoncino: GARAGE_COLS colonne, le righe dispari spostate di mezza piastrella; si trascina in tutte le
-  // direzioni (lo scroll vero del telefono, che ha già la sua inerzia). Piastrella di circa un terzo dello schermo.
-  const T = Math.round(Math.min(124, Math.max(88, (vw - 32 - 2 * GARAGE_GAP) / 3.3))), STEP = T + GARAGE_GAP, PAD = 16;
-  const at = i => { const row = Math.floor(i / GARAGE_COLS), col = i % GARAGE_COLS; return { left: PAD + col * STEP + (row % 2 ? STEP / 2 : 0), top: 10 + row * STEP }; };
-  const rowsN = Math.ceil(tiles.length / GARAGE_COLS), W = PAD * 2 + GARAGE_COLS * STEP - GARAGE_GAP + STEP / 2, H = 10 + rowsN * STEP - GARAGE_GAP + 28;
-  const R = Math.round(T * 0.24);
+  ].map(t => ({ ...t, short: LENS_SHORT[t.id] || t.title }));
+  const lens = LENS_ORDER.map(id => tiles.find(t => t.id === id)).filter(Boolean).concat(tiles.filter(t => !LENS_ORDER.includes(t.id)));
   const pickView = v => { setView(v); local.set("bt-garage-view", v); fx.play("tick"); };
-  const viewBtn = (id, label, glyph) => (
-    <button type="button" className="press" data-garage-view={id} aria-label={label} aria-pressed={view === id} onClick={() => pickView(id)}
-      style={{ width: 44, height: 44, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: view === id ? C.accent : C.card, border: `1px solid ${view === id ? C.accent : C.border}` }}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{glyph}</svg>
-    </button>
-  );
-  const LIST_LABEL = { giochi: "GIOCHI", weekend: "WEEKEND DI GARA", tracciati: "TRACCIATI", analisi: "ANALISI CON DATI VERI", soon: "IN ARRIVO" };
-  const listCard = t => t.soon ? (
-    <div key={t.id} data-soon={t.id} style={{ display: "flex", alignItems: "center", gap: 12, margin: "0 16px 10px", padding: "12px 14px", borderRadius: 16, background: "transparent", border: `1px dashed ${C.border}` }}>
-      <GarageIcon id={t.id} soon size={48} />
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14.5, color: C.muted }}>{t.title}</span>
-        <span style={{ display: "block", marginTop: 3, fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.35 }}>{t.sub}</span>
-      </span>
-      <span style={{ flexShrink: 0, padding: "3px 8px", borderRadius: 6, background: "rgba(231,179,76,.14)", fontFamily: F_BODY, fontWeight: 700, fontSize: 10, letterSpacing: .4, color: C.gold }}>IN ARRIVO</span>
-    </div>
-  ) : (
-    <button key={t.id} className="press" data-game={t.id} data-garage-row={t.sec} onClick={() => setGame(t.id)} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 32px)", margin: "0 16px 12px", padding: 14, borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, textAlign: "left" }}>
-      <GarageIcon id={t.id} />
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text }}>{t.title}</span>
-        <span style={{ display: "block", marginTop: 3, fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.35 }}>{t.sub}</span>
-        {t.tag && <span style={{ display: "inline-block", marginTop: 5, padding: "2px 7px", borderRadius: 6, background: "rgba(231,179,76,.16)", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: C.gold }}>{t.tag}</span>}
-      </span>
-      <Icon name="chevron" size={16} color={C.dim} />
-    </button>
-  );
-  const ICON = Math.round(T * 0.58);
+  const choose = t => { lastPick.current = t; fx.play("tick"); fx.buzz("select"); setPick(t); };
+  const play = () => { const t = pick; setPick(null); if (t && !t.soon) { fx.play("go"); setGame(t.id); } };
+  const shown = pick || lastPick.current;   // il foglio scende col contenuto di prima
+  const secOf = id => GARAGE_SECTIONS.find(x => x.id === id) || GARAGE_SECTIONS[0];
   return (
-    <div data-garage-screen="" data-garage-mode={view} style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "4px 16px 12px", flexShrink: 0 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h1 style={{ margin: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 24, color: C.text }}>GARAGE</h1>
-          <p style={{ margin: "4px 0 0", fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.4 }}>Giochi e strumenti B&T per sfidare i tuoi riflessi e capire la F1 da vicino.</p>
+    <div className="glens" data-garage-screen="" data-garage-mode={view} style={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <style>{LENS_CSS}</style>
+      <div className="head">
+        <div style={{ minWidth: 0 }}>
+          <h1>GARAGE</h1>
+          <p>Giochi e strumenti B&T per sfidare i tuoi riflessi e capire la F1 da vicino.</p>
         </div>
-        <div role="group" aria-label="Come vedere il Garage" style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-          {viewBtn("griglia", "Vista a piastrelle", <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>)}
-          {viewBtn("lista", "Vista a lista", <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />)}
+        <div className="views" role="group" aria-label="Come vedere il Garage">
+          <button type="button" data-garage-view="griglia" aria-pressed={view === "griglia"} aria-label="Vista a griglia" onClick={() => pickView("griglia")}><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="2" /><rect x="10" y="2" width="6" height="6" rx="2" /><rect x="2" y="10" width="6" height="6" rx="2" /><rect x="10" y="10" width="6" height="6" rx="2" /></svg></button>
+          <button type="button" data-garage-view="lista" aria-pressed={view === "lista"} aria-label="Vista a elenco" onClick={() => pickView("lista")}><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 4h10M6 9h10M6 14h10M2 4h.5M2 9h.5M2 14h.5" /></svg></button>
         </div>
       </div>
-      <div ref={canvasRef} className="scrollcol" data-garage-canvas="" data-scroll-key={view === "lista" ? "garage-lista" : "garage"}
-        style={{ flex: 1, minHeight: 0, overflow: "auto", overscrollBehavior: "contain", scrollbarWidth: "none" }}>
-        {view === "lista" ? (
-          <div data-garage-list="" style={{ paddingBottom: 16 }}>
-            {GARAGE_SECTIONS.map((sec, k) => {
-              const items = tiles.filter(t => t.sec === sec.id);
-              return items.length ? <React.Fragment key={sec.id}>
-                <div style={{ padding: (k ? "6px" : "0") + " 18px 8px", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, letterSpacing: 1.2, color: C.gold }}>{LIST_LABEL[sec.id]}</div>
-                {items.map(listCard)}
-              </React.Fragment> : null;
-            })}
-          </div>
-        ) : (
-        <div style={{ position: "relative", width: W, height: H }}>
-          {tiles.map((t, i) => {
-            const p = at(i), S = GARAGE_SECTIONS.find(x => x.id === t.sec);
-            const box = { position: "absolute", left: p.left, top: p.top, width: T, height: T, boxSizing: "border-box", borderRadius: R, display: "flex", alignItems: "center", justifyContent: "center" };
-            if (t.soon) return (
-              <div key={t.id} data-soon={t.id} data-garage-tile={t.sec} role="img" aria-label={t.title + ", in arrivo"} style={{ ...box, background: "#131316", border: "1px dashed rgba(255,255,255,.16)" }}>
-                <GarageIcon id={t.id} soon size={ICON} />
-              </div>
-            );
-            return (
-              <button key={t.id} type="button" className="press garage-tile" data-game={t.id} data-garage-tile={t.sec} aria-label={t.title + (t.tag ? ". " + t.tag : "")} onClick={() => setGame(t.id)}
-                style={{ ...box, background: `linear-gradient(150deg, rgba(255,255,255,.2), rgba(255,255,255,0) 58%), ${S.color}`, border: "1px solid rgba(255,255,255,.14)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.22), 0 8px 18px rgba(0,0,0,.4)" }}>
-                <GarageIcon id={t.id} size={ICON} />
-              </button>
-            );
+      {view === "lista" ? (
+        <div className="list scrollcol" data-garage-list="" data-scroll-key="garage-lista">
+          {GARAGE_SECTIONS.map(sec => {
+            const items = tiles.filter(t => t.sec === sec.id);
+            return items.length ? <React.Fragment key={sec.id}>
+              <h2>{sec.label}</h2>
+              {items.map(t => (
+                <button key={t.id} type="button" className="li" {...(t.soon ? { "data-soon": t.id } : { "data-game": t.id, "data-garage-row": t.sec })} onClick={() => choose(t)}>
+                  <Swatch t={t} />
+                  <div style={{ minWidth: 0 }}><b>{t.title}</b><span>{t.soon ? "In arrivo" : secOf(t.sec).label}</span>{t.tag && !t.soon && <span className="tg" style={{ display: "block" }}>{t.tag}</span>}</div>
+                </button>
+              ))}
+            </React.Fragment> : null;
           })}
         </div>
-        )}
-      </div>
+      ) : <>
+        <div className="legend" aria-hidden="true">
+          {GARAGE_SECTIONS.map(sec => <span key={sec.id}><i style={sec.id === "soon" ? { border: "1px dashed var(--g-faint)" } : { background: `var(--cat-${sec.id})` }} />{sec.label}</span>)}
+        </div>
+        <GarageLente items={lens} onPick={choose} />
+      </>}
+      <div className={"scrim" + (pick ? " on" : "")} onClick={closeSheet} />
+      <section className={"sheet" + (pick ? " on" : "")} data-garage-sheet={pick ? pick.id : undefined} role="dialog" aria-modal="true" aria-hidden={pick ? "false" : "true"} aria-labelledby="garageSheetT">
+        <div className="grab" />
+        {shown && <>
+          <div className="sh"><Swatch t={shown} /><div style={{ minWidth: 0 }}><small>{shown.soon ? "In arrivo" : secOf(shown.sec).label}</small><h3 id="garageSheetT">{shown.title}</h3></div></div>
+          <p>{shown.sub}</p>
+          {shown.soon ? <p className="tg">Lo trovi qui quando arriva con un aggiornamento dell'app.</p> : shown.tag && <p className="tg">{shown.tag}</p>}
+          {pick && (shown.soon
+            ? <button ref={goRef} type="button" className="go soon" onClick={closeSheet}>Chiudi</button>
+            : <button ref={goRef} type="button" className="go" data-garage-go={shown.id} onClick={play}>Gioca</button>)}
+        </>}
+      </section>
     </div>
   );
 }

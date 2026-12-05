@@ -2,6 +2,7 @@
 // Si carica con React.lazy (pezzo "fanta"), e App.jsx lo scarica da solo poco dopo l'avvio, così il tab si apre subito.
 // Quello che usa da App.jsx arriva dagli export in fondo ad App.jsx.
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import ClassificaLega from "./ClassificaLega";
 import { qZones, zoneOf } from "../logic/qzones";
 import BtLogic from "../logic/bt-logic";
@@ -274,7 +275,7 @@ function ChessDriverPicker({ slot, squad, stats, budget, listing = null, onPick,
 }
 
 // La tua squadra come in F1 Fantasy: chiusura con conto alla rovescia, nome, cambi gratis, budget, 5 piloti e 2 scuderie.
-function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, onToast, needAccount, standings }) {
+function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, onToast, needAccount, standings, banner = true }) {
   const [picking, setPicking] = useState(null);   // { kind, slot }
   const [naming, setNaming] = useState(false);
   useBack(!!picking, () => setPicking(null));
@@ -305,7 +306,7 @@ function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, l
           </div>
           {race && <MiniTrack circuitId={race.circuitId} width={92} />}
         </div>
-        {locked ? (
+        {!banner ? null : locked ? (
           <div role="status" data-team-lock="locked" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, padding: "11px 14px", borderRadius: 14, background: alpha(C.accentInk, .14), border: `1px solid ${alpha(C.accentInk, .4)}` }}>
             <Icon name="lock" size={15} color={C.accentInk} />
             <span style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.text, lineHeight: 1.4 }}><b>Squadra bloccata</b> · si riapre a fine gara{lock.demo ? " (diretta demo)" : lock.unlockAt ? ` (${fmtRome(lock.unlockAt)})` : ""}.</span>
@@ -377,6 +378,9 @@ function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, l
   );
 }
 
+// 5/12: il foglio per scegliere pilota o scuderia va sopra tutta la pagina del Fanta (data-fanta-root), non dentro la
+// carta: nel carosello dei pronostici la carta lo taglierebbe.
+const pickerHost = el => { const host = typeof document !== "undefined" && document.querySelector("[data-fanta-root]"); return host ? createPortal(el, host) : el; };
 // Previsioni avanzate, tutte a risposta chiusa: sondaggi, piloti (tra tutti), scuderie (tra tutte), numeri
 // (col tastierino numerico) e domande di storia. +1 punto per ogni risposta giusta.
 const PRED_BADGE = { poll: ["SONDAGGIO", "#4C8DFF"], driver: ["PILOTA", "#27D8C8"], team: ["SCUDERIA", "#FF8A1F"], number: ["NUMERO", "#B35CFF"], open: ["DOMANDA", "#27D8C8"], history: ["STORIA", C.gold] };
@@ -451,7 +455,7 @@ function PredictionCard({ q, answer, lock, onAnswer }) {
         </button>
       )}
       </div>
-      {picking && <EntityPicker id={q.id} kind={q.kind === "team" ? "team" : "driver"} title={q.q} selected={answer} onPick={v => { if (history) tapAt.current = Date.now(); onAnswer(v); setPicking(false); }} onClose={() => setPicking(false)} />}
+      {picking && pickerHost(<EntityPicker id={q.id} kind={q.kind === "team" ? "team" : "driver"} title={q.q} selected={answer} onPick={v => { if (history) tapAt.current = Date.now(); onAnswer(v); setPicking(false); }} onClose={() => setPicking(false)} />)}
       {burst && (
         <div className="quiz-fx" aria-hidden="true">
           {burst === "right" ? (
@@ -567,11 +571,19 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
   const total = seasonPts + weekendPts + bonusPts;
   const [activeLeague, setActiveLeague] = useState(focusLeague ? focusLeague.code : null);
   // 22/11 sera: dall'invito (NFC, QR, link) "Vai alla classifica della lega" apre quella lega, non la prima dell'elenco
-  useEffect(() => { if (focusLeague && focusLeague.code) setActiveLeague(focusLeague.code); }, [focusLeague && focusLeague.at]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focusLeague && focusLeague.code) { setActiveLeague(focusLeague.code); setTab("leghe"); } }, [focusLeague && focusLeague.at]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState(null);   // "create" | "join" | "rename"
   const [draft, setDraft] = useState("");
   const [leaveArmed, setLeaveArmed] = useState(false);
   const [fullTable, setFullTable] = useState(false);   // 7/11: classifica completa della lega (pagina a parte)
+  // 5/12 (design "Fanta più corta"): scheda aperta, gruppo dei pronostici, pallino del carosello, foglio, consiglio.
+  const [tab, setTab] = useState(focusLeague ? "leghe" : "squadra");
+  const [predGroup, setPredGroup] = useState("gp");
+  const [predDot, setPredDot] = useState(0);
+  const [sheet, setSheet] = useState(null);
+  const [tipI, setTipI] = useState(0);
+  const scRef = useRef(null), tabsRef = useRef(null);
+  useBack(!!sheet, () => setSheet(null));
   useBack(!!mode, () => setMode(null));
   useBack(fullTable, () => setFullTable(false));
   const league = leagues.find(l => l.code === activeLeague) || leagues[0] || null;
@@ -597,166 +609,283 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
   };
   const input = { flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 10, background: "rgba(255,255,255,.05)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 13, color: C.text, outline: "none" };
   const smallBtn = (label, onClick, opts = {}) => <button className="press" onClick={onClick} disabled={opts.disabled} aria-label={opts.aria} style={{ flexShrink: 0, padding: "9px 12px", borderRadius: 10, background: opts.primary ? C.accent : "rgba(255,255,255,.07)", border: `1px solid ${opts.primary ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: "#fff", opacity: opts.disabled ? .45 : 1 }}>{label}</button>;
-  const heading = (icon, text, right) => (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 16px 10px" }}>
-      <Icon name={icon} size={15} color={C.accentInk} />
-      <h2 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text, margin: 0 }}>{text}</h2>
-      {right && <span style={{ marginLeft: "auto", fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{right}</span>}
-    </div>
-  );
   const wkLive = race ? weekends.filter(w => w.raceId === race.id) : [];
   const wk = realWeek ? realWeek.lines.map(l => ({ id: realWeek.round + ":" + l.type, type: l.type, total: l.pts })) : wkLive;
   if (fullTable && league) {
     const gpRound = league.members.length ? league.members[0].gpRound : null;
     return <ClassificaLega name={league.name} rows={rows} gpName={gpRound != null && raceNameOf ? raceNameOf(gpRound) : ""} onBack={() => setFullTable(false)} zoneOf={zoneOf} />;
   }
+  // 5/12, design "Sector 4: Fanta più corta" (solo la divisione della pagina, i contenuti restano quelli veri):
+  // riepilogo sempre in vista, tre schede (Squadra, Pronostici, Leghe), liste lunghe riassunte (il resto nel foglio o
+  // nella classifica completa).
+  const meElo = elo && meAid ? elo.ratings[meAid] : null, eloOn = !!(meElo && meElo.games > 0);
+  const cd = lock && lock.lockAt ? BtLogic.countdown(lock.lockAt - nowMs()) : null;
+  const pad2 = n => String(n).padStart(2, "0");
+  const isHist = q => q.kind === "history" || !!((predLockOf(q) || {}).hist);
+  const answered = q => predAnswers[q.id] != null;
+  const openQ = predictions.filter(q => !answered(q) && (isHist(q) || !(predLockOf(q) || {}).locked));
+  const groups = { gp: predictions.filter(q => !isHist(q)), quiz: predictions.filter(isHist) };
+  const grp = groups[predGroup].length || !groups.gp.length && !groups.quiz.length ? predGroup : predGroup === "gp" ? "quiz" : "gp";
+  const zq = qZones(rows.length);
+  const top = rows.slice(0, 5), meRow = myPos > 5 ? rows[myPos - 1] : null;
+  const TABS = [["squadra", "Squadra"], ["pron", "Pronostici"], ["leghe", "Leghe"]];
+  const tabI = Math.max(0, TABS.findIndex(t => t[0] === tab));
+  const pickTab = k => {
+    if (k === tab) return;
+    fx.play("tick"); setTab(k);
+    const sc = scRef.current, tb = tabsRef.current;
+    if (sc && tb && sc.scrollTop > tb.offsetTop) sc.scrollTo({ top: tb.offsetTop, behavior: "smooth" });
+  };
+  const tabKey = e => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const n = (tabI + (e.key === "ArrowRight" ? 1 : 2)) % 3; pickTab(TABS[n][0]);
+    const b = tabsRef.current && tabsRef.current.querySelector(`[data-fanta-tab="${TABS[n][0]}"]`); if (b) b.focus();
+  };
+  const leagueRow = (u, i) => {
+    const zone = zoneOf(i + 1, rows.length);
+    return (
+      <div key={u.aid} className={"lr" + (u.me ? " me" : "") + (zone === "q1" ? " zq1" : zone === "q2" ? " zq2" : "")} data-zone={zone} data-league-row={u.aid} data-league-me={u.me ? u.pts : undefined}>
+        <span className={"p" + (i < 3 ? " g" + (i + 1) : "")}>{i + 1}</span>
+        <div style={{ minWidth: 0 }}>
+          <b>{u.name}</b>{u.me && <span className="me-tag">TU</span>}
+          <small>{u.team || "Squadra senza nome"}{elo && elo.ratings[u.aid] && elo.ratings[u.aid].games > 0 && <span data-elo={elo.ratings[u.aid].rating}> · ELO {elo.ratings[u.aid].rating}</span>}</small>
+        </div>
+        <span className="pt">{fmtPts(u.pts)}</span>
+      </div>
+    );
+  };
   return (
-    <div className="scrollcol" style={{ height: "100%" }}>
-      <FantaSquadCard squad={squad} setSquad={setSquad} base={base} freeTransfers={freeTransfers} budget={budget} stats={stats} listing={listing} race={race} lock={lock} onToast={onToast} needAccount={needAccount} standings={standings} />
-
-      <div style={{ margin: "0 16px 16px", padding: "16px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-          <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>PUNTI DELLA STAGIONE</span>
-          {myPos > 0 && <span style={{ padding: "4px 10px", borderRadius: 8, background: "rgba(231,179,76,.14)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.gold }}>#{myPos} in lega</span>}
-        </div>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-          <span data-fanta-total="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 30, color: C.accentInk }}><RollNumber value={total} /></span>
-          <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>punti totali{bonusPts ? ` · di cui ${bonusPts} bonus` : ""}</span>
-        </div>
-        <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.divider}` }}>
-          <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
-            <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: C.text }}>Questo weekend{race ? " · " + race.name : ""}</span>
-            <b data-weekend-pts="" style={{ fontFamily: F_HEAD, fontSize: 14, color: wk.length ? C.text : C.dim }}>{wk.reduce((a, w) => a + w.total, 0)} pt</b>
+    <div className="fanta-short" data-fanta-root="" data-fanta-tabset={tab} style={{ position: "relative", height: "100%", overflow: "hidden", "--f-accent": C.accent }}>
+      <style>{FANTA_CSS}</style>
+      <div ref={scRef} className="scrollcol" style={{ height: "100%" }}>
+        <section className="hero" data-fanta-hero="" aria-label="Riepilogo del Fanta">
+          <div className="row">
+            <div className="kpi"><small>Punti stagione</small><b data-fanta-total=""><RollNumber value={total} /></b>{bonusPts ? <em>+{bonusPts} bonus</em> : null}</div>
+            <div className="kpi"><small>In lega</small>{myPos > 0 ? <b data-fanta-pos={myPos}>{myPos}°<span className="u"> /{rows.length}</span></b> : <b className="off">–</b>}</div>
+            <div className="kpi"><small>ELO</small>{eloOn ? <><b data-fanta-elo-kpi={meElo.rating}>{meElo.rating}</b>{meElo.last ? <em className={meElo.last < 0 ? "down" : ""}>{meElo.last > 0 ? "▲" + meElo.last : "▼" + Math.abs(meElo.last)}</em> : null}</> : <b className="off">–</b>}</div>
           </div>
-          {wk.length ? wk.map(w => (
-            <div key={w.id} data-weekend-row={w.type} style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>
-              <span style={{ flex: 1 }}>{w.type === "PEN" ? "Cambi oltre i gratis" : sessionLabelIt(w.type)}</span><b style={{ color: w.total < 0 ? "#FF5A5F" : TIMING.green }}>{w.total > 0 ? "+" : ""}{w.total}</b>
-            </div>
-          )) : <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.45 }}>I punti arrivano con qualifiche e gara: si calcolano dai risultati veri con la squadra che avevi al via del weekend.</p>}
-        </div>
-      </div>
+          {lock && lock.locked ? (
+            <div className="dead locked" role="status" data-team-lock="locked"><Icon name="lock" size={14} color={C.accentInk} /><span>Squadra bloccata · si riapre a fine gara</span>{lock.unlockAt && !lock.demo ? <b>{fmtRome(lock.unlockAt)}</b> : null}</div>
+          ) : race ? (
+            <div className="dead" data-team-lock="open"><i aria-hidden="true" /><span>Chiusura squadra · {race.name}</span>{cd ? <b data-countdown="" aria-label={`Mancano ${cd.d} giorni, ${cd.h} ore e ${cd.m} minuti`}>{cd.d ? cd.d + "g " : ""}{pad2(cd.h)}:{pad2(cd.m)}</b> : <b style={{ fontSize: 12 }}>all'inizio delle qualifiche</b>}</div>
+          ) : (
+            <div className="dead"><span>Stagione conclusa</span></div>
+          )}
+        </section>
 
-      {heading("sparkle", "PREVISIONI AVANZATE", "+1 punto a risposta")}
-      <div style={{ padding: "0 16px 6px" }}>
-        {predictions.map(q => <PredictionCard key={q.id} q={q} answer={predAnswers[q.id] != null ? predAnswers[q.id] : null} lock={predLockOf(q)} onAnswer={v => onAnswerPrediction(q, v)} />)}
-      </div>
-
-      <div style={{ margin: "0 16px 16px", padding: "12px 14px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: bonus.length ? 8 : 4 }}>
-          <Icon name="sparkle" size={14} color={C.gold} />
-          <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text }}>Punti bonus dei pronostici</span>
-          <span data-bonus-total="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: bonusPts ? C.gold : C.dim }}>+{bonusPts}</span>
-        </div>
-        {bonus.length ? bonus.map(x => (
-          <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>
-            <span style={{ flex: 1 }}>{x.label}</span><b style={{ color: TIMING.green }}>+{x.pts}</b>
-          </div>
-        )) : <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.45 }}>Meteo delle sessioni (pagina Race → Meteo) e sondaggi indovinati valgono +2 punti; ogni previsione avanzata giusta +1.</p>}
-      </div>
-
-      <FantaEloCard elo={elo} meAid={meAid} people={everyone} />
-
-      {everyone.length >= 2 && <>
-        {heading("trophy", "I MIGLIORI DI TUTTE LE LEGHE")}
-        <div data-fanta-podium="" style={{ margin: "0 16px 16px", padding: "14px 12px 0", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-          <Podium label="Podio di tutte le mie leghe" items={everyone.slice(0, 3).map((u, i) => ({ title: u.me ? "Tu" : u.name, value: fmtPts(u.pts), figure: <UserFigure user={u} place={i + 1} /> }))} />
-        </div>
-      </>}
-
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 16px 10px" }}>
-        <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1 }}>LE MIE LEGHE</span>
-      </div>
-      <div className="scrollrow" style={{ display: "flex", gap: 8, padding: "0 16px 12px", overflowX: "auto", scrollbarWidth: "none" }}>
-        {leagues.map(l => (
-          <button key={l.code} className="press" data-league={l.code} onClick={() => { setActiveLeague(l.code); setMode(null); setLeaveArmed(false); }} style={{ flexShrink: 0, padding: "9px 14px", borderRadius: 20, background: league && league.code === l.code ? C.accent : C.card, border: `1px solid ${league && league.code === l.code ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 700, fontSize: 12, color: league && league.code === l.code ? "#fff" : C.muted }}>{l.name}</button>
-        ))}
-        <button className="press" data-league-new="" onClick={() => openMode("create")} style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 5, padding: "9px 14px", borderRadius: 20, background: "rgba(231,179,76,.1)", border: "1px solid rgba(231,179,76,.3)" }}>
-          {!isPremium && <Icon name="lock" size={11} color={C.gold} />}
-          <span style={{ fontFamily: F_HEAD, fontWeight: 700, fontSize: 12, color: C.gold }}>+ Nuova lega</span>
-        </button>
-        <button className="press" data-league-join="" onClick={() => openMode("join")} style={{ flexShrink: 0, padding: "9px 14px", borderRadius: 20, background: C.card, border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 700, fontSize: 12, color: C.text }}>Entra con un codice</button>
-      </div>
-      {mode && (
-        <div style={{ display: "flex", gap: 8, margin: "0 16px 12px" }}>
-          <label htmlFor="leagueDraft" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>{mode === "join" ? "Codice della lega" : "Nome della lega"}</label>
-          <input id="leagueDraft" value={draft} onChange={e => setDraft(mode === "join" ? e.target.value.toUpperCase() : e.target.value)} placeholder={mode === "join" ? "Codice, per esempio BT-7Q2K" : "Nome della lega"} maxLength={40} style={input} />
-          {smallBtn(mode === "create" ? "Crea lega" : mode === "join" ? "Entra" : "Salva nome", submit, { primary: true, disabled: !draft.trim() })}
-        </div>
-      )}
-      {mode === "join" && onJoinTap && (nfcPlug() || camAvail()) && (
-        <div data-league-join-alt="" style={{ display: "flex", gap: 8, margin: "-4px 16px 12px", flexWrap: "wrap" }}>
-          <span style={{ width: "100%", fontFamily: F_BODY, fontSize: 11, color: C.dim }}>Oppure, senza scrivere il codice:</span>
-          {nfcPlug() && smallBtn("Avvicina i telefoni (NFC)", () => onJoinTap("leggi"))}
-          {camAvail() && smallBtn("Inquadra il QR", () => onJoinTap("scan"))}
-        </div>
-      )}
-      {!leagues.length && !mode && <p data-league-empty="" style={{ margin: "0 20px 16px", fontFamily: F_BODY, fontSize: 12, color: C.dim, lineHeight: 1.5 }}>Crea una lega o entra col codice di un amico. I punti si calcolano dai risultati veri di ogni GP, con le regole del FantaF1 e la squadra che ognuno aveva al via del weekend.</p>}
-      {league && (
-        <div data-league-card={league.code} style={{ margin: "0 16px 14px", padding: "12px 14px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-          <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{league.name}</div>
-          <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim, marginTop: 2 }}>{league.owner === meAid ? "Creata da te" : "Sei un membro"} · {league.members.length} {league.members.length === 1 ? "partecipante" : "partecipanti"} · codice {league.code}</div>
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-            {smallBtn("Invita amici", invite, { primary: true })}
-            {league.owner === meAid && smallBtn("Rinomina", () => openMode("rename"))}
-            {smallBtn(leaveArmed ? "Esci davvero?" : "Esci dalla lega", () => { if (leaveArmed) { setLeaveArmed(false); onLeaveLeague(league.code); } else setLeaveArmed(true); })}
-          </div>
-        </div>
-      )}
-
-      {league && <>
-      <button type="button" className="press" data-league-open="" aria-label={`Classifica completa di ${league.name}`} onClick={() => setFullTable(true)} style={{ display: "block", width: "100%", padding: 0, background: "transparent", border: 0, textAlign: "left" }}>
-        {heading("trophy", "CLASSIFICA LEGA", <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: C.text, fontWeight: 700 }}>Classifica completa <Icon name="chevron" size={13} color={C.muted} /></span>)}
-      </button>
-      <div data-league-table="" style={{ margin: "0 16px 16px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-        {rows.map((u, i) => { const zone = zoneOf(i + 1, rows.length), Z = LEAGUE_ZONES[zone], first = Z && (i === 0 || zoneOf(i, rows.length) !== zone); return (
-          <React.Fragment key={u.aid}>
-          {first && <div data-zone-label={zone} style={{ padding: "6px 14px 4px", background: Z.bg, borderTop: `1px solid ${Z.line}`, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, letterSpacing: 1.2, color: Z.ink }}>{Z.label}</div>}
-          <div data-zone={zone} data-league-row={u.aid} data-league-me={u.me ? u.pts : undefined}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", background: Z ? Z.bg : u.me ? alpha(C.accentInk, .07) : "transparent", boxShadow: Z && u.me ? `inset 3px 0 0 ${C.accentInk}` : "none" }}>
-              <span style={{ width: 20, fontFamily: F_HEAD, fontWeight: 800, fontSize: 15, color: Z ? Z.ink : C.text }}>{i + 1}</span>
-              <span style={{ width: 10, height: 10, borderRadius: "50%", background: u.color, flexShrink: 0 }} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontFamily: F_BODY, fontWeight: u.me ? 700 : 600, fontSize: 13, color: C.text }}>{u.name}</span>
-                  {u.me && <span style={{ padding: "1px 6px", borderRadius: 5, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 9, color: "#fff" }}>TU</span>}
-                </div>
-                <div style={{ fontFamily: F_BODY, fontSize: 10, color: C.dim }}>{u.team || "Squadra senza nome"}{elo && elo.ratings[u.aid] && elo.ratings[u.aid].games > 0 && <span data-elo={elo.ratings[u.aid].rating}> · ELO {elo.ratings[u.aid].rating}</span>}</div>
-              </div>
-              <span style={{ fontFamily: F_BODY, fontWeight: u.me ? 700 : 600, fontSize: 12, color: u.me ? C.text : C.dim, flexShrink: 0 }}>{fmtPts(u.pts)}</span>
-            </div>
-            {i < rows.length - 1 && <div style={{ height: 1, background: C.divider, margin: "0 14px" }} />}
-          </div>
-          </React.Fragment>
-        ); })}
-        <button type="button" className="press" data-league-full-btn="" onClick={() => setFullTable(true)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "100%", padding: "12px 14px", background: "rgba(255,255,255,.04)", border: 0, borderTop: `1px solid ${C.divider}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: C.text }}>
-          Vedi la classifica completa <Icon name="chevron" size={14} color={C.muted} />
-        </button>
-      </div>
-      <p data-league-note="" style={{ margin: "-8px 20px 16px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>Punti dei GP veri (gara, qualifiche, Sprint) con le regole del FantaF1 e la squadra di ognuno al via del weekend; i cambi oltre i gratis tolgono punti. Contano i weekend da quando si ha la squadra in app.{qZones(rows.length).q1 > 0 ? ` Come nelle qualifiche 2026: con ${rows.length} squadre le ultime ${qZones(rows.length).q1} sono in Zona Q1 e le ${qZones(rows.length).q2} prima in Zona Q2.` : ""}</p>
-      </>}
-
-      <div style={{ padding: "0 16px 12px" }}>
-        {isPremium ? (
-          <div style={{ padding: 16, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <Icon name="bulb" size={15} color={C.gold} />
-              <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.text }}>Consigli formazione pre-gara</span>
-            </div>
-            {TIPS.map((t, i) => (
-              <div key={t.driver} style={{ display: "flex", gap: 8, marginTop: i > 0 ? 10 : 0 }}>
-                <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: C.gold, flexShrink: 0 }}>{t.driver}</span>
-                <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.4 }}>{t.note}</span>
-              </div>
+        <div className="tabs" ref={tabsRef}>
+          <div className="seg" role="tablist" aria-label="Sezioni del Fanta" onKeyDown={tabKey}>
+            <div className="pill" aria-hidden="true" style={{ transform: `translateX(calc(${tabI * 100}% + ${tabI * 3}px))` }} />
+            {TABS.map(([k, label]) => (
+              <button key={k} type="button" role="tab" id={"fanta-t-" + k} data-fanta-tab={k} aria-controls={"fanta-p-" + k} aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} onClick={() => pickTab(k)}>
+                {label}{k === "pron" && openQ.length > 0 && <span className="dot" aria-label={`${openQ.length} da fare`}>{openQ.length}</span>}
+              </button>
             ))}
           </div>
-        ) : (
-          <PremiumLockCard icon="bulb" title="Consigli formazione pre-gara" desc="Suggerimenti della redazione su chi schierare prima di ogni weekend." onPremium={onPremium} />
-        )}
+        </div>
+
+        {/* SQUADRA */}
+        <section className="panel" id="fanta-p-squadra" role="tabpanel" aria-labelledby="fanta-t-squadra" data-fanta-panel="squadra" hidden={tab !== "squadra"}>
+          <FantaSquadCard squad={squad} setSquad={setSquad} base={base} freeTransfers={freeTransfers} budget={budget} stats={stats} listing={listing} race={race} lock={lock} onToast={onToast} needAccount={needAccount} standings={standings} banner={false} />
+          <div className="card">
+            <div className="ch"><h3>Questo weekend</h3>{race && <span className="r">{race.name}</span>}</div>
+            <div className="wk"><b data-weekend-pts="" style={{ color: wk.length ? C.text : C.dim }}>{wk.reduce((a, w) => a + w.total, 0)} pt</b>
+              {wk.length ? <div style={{ flex: 1, minWidth: 0 }}>{wk.map(w => (
+                <div key={w.id} data-weekend-row={w.type} className="wkrow"><span>{w.type === "PEN" ? "Cambi oltre i gratis" : sessionLabelIt(w.type)}</span><b style={{ color: w.total < 0 ? "#FF5A5F" : TIMING.green }}>{w.total > 0 ? "+" : ""}{w.total}</b></div>
+              ))}</div> : <p>I punti arrivano con qualifiche e gara: si calcolano dai risultati veri con la squadra che avevi al via del weekend.</p>}
+            </div>
+          </div>
+          {isPremium ? (
+            <div className="card" data-fanta-tips="">
+              <div className="ch"><h3>Consiglio pre-gara</h3><span className="r">{tipI + 1} di {TIPS.length}</span></div>
+              <div className="tip"><b>{TIPS[tipI].driver}</b><span>{TIPS[tipI].note}</span></div>
+              {TIPS.length > 1 && <button type="button" className="link" onClick={() => setTipI(i => (i + 1) % TIPS.length)}>Vedi l'altro consiglio ›</button>}
+            </div>
+          ) : (
+            <PremiumLockCard icon="bulb" title="Consigli formazione pre-gara" desc="Suggerimenti della redazione su chi schierare prima di ogni weekend." onPremium={onPremium} />
+          )}
+          <div className="rules"><FantaRules /></div>
+        </section>
+
+        {/* PRONOSTICI */}
+        <section className="panel" id="fanta-p-pron" role="tabpanel" aria-labelledby="fanta-t-pron" data-fanta-panel="pron" hidden={tab !== "pron"}>
+          {predictions.length ? <>
+            <div className="prog"><span>{predictions.filter(answered).length} di {predictions.length} risposti</span><div className="bar"><i style={{ width: (predictions.filter(answered).length / predictions.length * 100) + "%" }} /></div><span>+1 pt ciascuno</span></div>
+            {groups.gp.length > 0 && groups.quiz.length > 0 && (
+              <div className="sub" role="group" aria-label="Quali pronostici">
+                <button type="button" data-pred-group="gp" aria-pressed={grp === "gp"} onClick={() => { setPredGroup("gp"); setPredDot(0); }}>{race ? race.name : "Gara"} · {groups.gp.length}</button>
+                <button type="button" data-pred-group="quiz" aria-pressed={grp === "quiz"} onClick={() => { setPredGroup("quiz"); setPredDot(0); }}>Quiz · {groups.quiz.length}</button>
+              </div>
+            )}
+            {["gp", "quiz"].map(g => groups[g].length ? (
+              <div key={g} className="flush" hidden={g !== grp}>
+                <div className="car" aria-label="Pronostici, scorri di lato" onScroll={e => { const c = e.currentTarget, w = (c.firstElementChild ? c.firstElementChild.offsetWidth : 1) + 10; setPredDot(Math.round(c.scrollLeft / w)); }}>
+                  {groups[g].map(q => <div key={q.id} className="qwrap"><PredictionCard q={q} answer={predAnswers[q.id] != null ? predAnswers[q.id] : null} lock={predLockOf(q)} onAnswer={v => onAnswerPrediction(q, v)} /></div>)}
+                </div>
+                {groups[g].length > 1 && <div className="dots" aria-hidden="true">{groups[g].map((q, i) => <i key={q.id} className={i === Math.min(predDot, groups[g].length - 1) ? "on" : ""} />)}</div>}
+              </div>
+            ) : null)}
+          </> : <p className="empty" data-pred-empty="">Adesso non ci sono pronostici aperti: i nuovi arrivano prima di ogni weekend.</p>}
+          <div className="card bonus">
+            <b data-bonus-total="" style={{ color: bonusPts ? TIMING.green : C.dim }}>+{bonusPts}</b>
+            <p>punti bonus dai pronostici<br />delle gare passate</p>
+            <button type="button" className="link" data-bonus-open="" onClick={() => setSheet("bonus")}>Dettaglio ›</button>
+          </div>
+        </section>
+
+        {/* LEGHE */}
+        <section className="panel" id="fanta-p-leghe" role="tabpanel" aria-labelledby="fanta-t-leghe" data-fanta-panel="leghe" hidden={tab !== "leghe"}>
+          <div className="chips scrollrow">
+            {leagues.map(l => (
+              <button key={l.code} type="button" data-league={l.code} className={league && league.code === l.code ? "on" : ""} onClick={() => { setActiveLeague(l.code); setMode(null); setLeaveArmed(false); }}>{l.name}</button>
+            ))}
+            <button type="button" data-league-new="" className="gold" onClick={() => openMode("create")}>{!isPremium && <Icon name="lock" size={11} color={C.gold} />} + Nuova lega</button>
+            <button type="button" data-league-join="" onClick={() => openMode("join")}>Entra con un codice</button>
+          </div>
+          {mode && (
+            <div style={{ display: "flex", gap: 8 }}>
+              <label htmlFor="leagueDraft" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>{mode === "join" ? "Codice della lega" : "Nome della lega"}</label>
+              <input id="leagueDraft" value={draft} onChange={e => setDraft(mode === "join" ? e.target.value.toUpperCase() : e.target.value)} placeholder={mode === "join" ? "Codice, per esempio BT-7Q2K" : "Nome della lega"} maxLength={40} style={input} />
+              {smallBtn(mode === "create" ? "Crea lega" : mode === "join" ? "Entra" : "Salva nome", submit, { primary: true, disabled: !draft.trim() })}
+            </div>
+          )}
+          {mode === "join" && onJoinTap && (nfcPlug() || camAvail()) && (
+            <div data-league-join-alt="" style={{ display: "flex", gap: 8, marginTop: -4, flexWrap: "wrap" }}>
+              <span style={{ width: "100%", fontFamily: F_BODY, fontSize: 11, color: C.dim }}>Oppure, senza scrivere il codice:</span>
+              {nfcPlug() && smallBtn("Avvicina i telefoni (NFC)", () => onJoinTap("leggi"))}
+              {camAvail() && smallBtn("Inquadra il QR", () => onJoinTap("scan"))}
+            </div>
+          )}
+          {!leagues.length && !mode && <p className="empty" data-league-empty="">Crea una lega o entra col codice di un amico. I punti si calcolano dai risultati veri di ogni GP, con le regole del FantaF1 e la squadra che ognuno aveva al via del weekend.</p>}
+          {league && (
+            <div className="card lg" data-league-card={league.code}>
+              <div className="ch"><h3>{league.name}</h3><span className="r">{league.members.length} {league.members.length === 1 ? "partecipante" : "partecipanti"}</span></div>
+              <p>{league.owner === meAid ? "Creata da te" : "Sei un membro"} · {league.members.length} {league.members.length === 1 ? "partecipante" : "partecipanti"} · codice <span style={{ color: C.muted }}>{league.code}</span></p>
+              <div className="acts">
+                {smallBtn("Invita amici", invite, { primary: true })}
+                {league.owner === meAid && smallBtn("Rinomina", () => openMode("rename"))}
+                {smallBtn(leaveArmed ? "Esci davvero?" : "Esci dalla lega", () => { if (leaveArmed) { setLeaveArmed(false); onLeaveLeague(league.code); } else setLeaveArmed(true); })}
+              </div>
+            </div>
+          )}
+          {league && (
+            <div className="card">
+              <button type="button" className="ch chbtn" data-league-open="" aria-label={`Classifica completa di ${league.name}`} onClick={() => setFullTable(true)}><h3>Classifica lega</h3><span className="r">{rows.length} {rows.length === 1 ? "squadra" : "squadre"}</span></button>
+              <div data-league-table="">
+                {top.map((u, i) => leagueRow(u, i))}
+                {meRow && <><div className="gap" aria-hidden="true">…</div>{leagueRow(meRow, myPos - 1)}</>}
+              </div>
+              {zq.q1 > 0 && <div className="zones"><span><i style={{ background: LEAGUE_ZONES.q2.ink }} />Zona Q2 dal {rows.length - zq.q1 - zq.q2 + 1}°</span><span><i style={{ background: LEAGUE_ZONES.q1.ink }} />Zona Q1 dal {rows.length - zq.q1 + 1}°</span></div>}
+              <button type="button" className="link" data-league-full-btn="" onClick={() => setFullTable(true)}>Classifica completa · {rows.length} ›</button>
+            </div>
+          )}
+          {league && <p className="note" data-league-note="">Punti dei GP veri (gara, qualifiche, Sprint) con le regole del FantaF1 e la squadra di ognuno al via del weekend; i cambi oltre i gratis tolgono punti. Contano i weekend da quando si ha la squadra in app.{zq.q1 > 0 ? ` Come nelle qualifiche 2026: con ${rows.length} squadre le ultime ${zq.q1} sono in Zona Q1 e le ${zq.q2} prima in Zona Q2.` : ""}</p>}
+          <div className="flush"><FantaEloCard elo={elo} meAid={meAid} people={everyone} /></div>
+          {everyone.length >= 2 && (
+            <div className="card" data-fanta-podium="" style={{ paddingBottom: 0, overflow: "hidden" }}>
+              <div className="ch"><h3>I migliori di tutte le leghe</h3></div>
+              <Podium label="Podio di tutte le mie leghe" items={everyone.slice(0, 3).map((u, i) => ({ title: u.me ? "Tu" : u.name, value: fmtPts(u.pts), figure: <UserFigure user={u} place={i + 1} /> }))} />
+            </div>
+          )}
+        </section>
       </div>
 
-      <FantaRules />
+      <div className={"scrim" + (sheet ? " on" : "")} onClick={() => setSheet(null)} />
+      <section className={"sheet" + (sheet ? " on" : "")} role="dialog" aria-modal="true" aria-hidden={sheet ? "false" : "true"} aria-labelledby="fantaSheetT" data-fanta-sheet={sheet || undefined}>
+        <div className="sh"><div className="grab" /><div><h3 id="fantaSheetT">Punti bonus · +{bonusPts}</h3><button type="button" className="x" aria-label="Chiudi" onClick={() => setSheet(null)}><Icon name="close" size={13} sw={2.2} /></button></div></div>
+        <div className="sb">
+          {bonus.length ? <>
+            <p className="hint">I pronostici azzeccati</p>
+            {bonus.map(x => <div key={x.id} className="br"><span>{x.label}</span><b>+{x.pts}</b></div>)}
+          </> : <p className="hint">Meteo delle sessioni (pagina Race → Meteo) e sondaggi indovinati valgono +2 punti; ogni previsione avanzata giusta +1.</p>}
+        </div>
+      </section>
     </div>
   );
 }
+
+// Stile del design "Fanta più corta" (solo la divisione della pagina): riepilogo, schede, carte, foglio.
+const FANTA_CSS = `
+.fanta-short{--f-card:#0F0F12;--f-raised:#15161B;--f-chip:#1C1D24;--f-border:#232329;--f-strong:#fff;--f-muted:#A1A1AA;--f-faint:#6B6B75;--f-gold:#F5B83D;--f-ok:#34D399;--f-q2:#FFD23F;--f-q1:#FF5A5F;--f-font:"Titillium Web",system-ui,sans-serif}
+.fanta-short button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fanta-short :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.fanta-short .hero{margin:4px 16px 0;padding:14px;border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--f-accent,#FF1801) 22%,var(--f-card)),var(--f-card) 60%);border:1px solid var(--f-border)}
+.fanta-short .hero .row{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px}
+.fanta-short .kpi small{display:block;font-family:var(--f-font);font-size:11px;color:var(--f-faint);margin-bottom:3px}
+.fanta-short .kpi b{font:italic 900 28px/1 var(--f-font);color:var(--f-strong)}.fanta-short .kpi b .u{font-size:13px;color:var(--f-muted);font-style:normal;font-weight:600}
+.fanta-short .kpi b.off{color:var(--f-faint)}
+.fanta-short .kpi em{display:block;margin-top:3px;font-style:normal;font-family:var(--f-font);font-size:11px;font-weight:700;color:var(--f-ok)}.fanta-short .kpi em.down{color:var(--f-q1)}
+.fanta-short .dead{margin-top:12px;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:#000;border:1px solid var(--f-border);font-family:var(--f-font);font-size:13px;color:#ECECEF}
+.fanta-short .dead span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fanta-short .dead i{width:8px;height:8px;border-radius:50%;flex:none;background:var(--f-accent,#FF1801);box-shadow:0 0 8px var(--f-accent,#FF1801);animation:fs-pulse 1.4s ease-in-out infinite}
+@keyframes fs-pulse{50%{opacity:.35}}
+.fanta-short .dead b{font-size:15px;color:var(--f-strong);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fanta-short .dead.locked{border-color:color-mix(in srgb,var(--f-accent,#FF1801) 45%,transparent)}
+.fanta-short .tabs{position:sticky;top:0;z-index:5;background:linear-gradient(180deg,#000 82%,transparent);padding:12px 16px 10px}
+.fanta-short .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;border-radius:14px;background:var(--f-card);border:1px solid var(--f-border);position:relative}
+.fanta-short .seg button{position:relative;z-index:1;border:0;background:transparent;height:38px;border-radius:11px;font-family:var(--f-font);font-size:14px;font-weight:700;color:var(--f-muted);display:flex;align-items:center;justify-content:center;gap:6px}
+.fanta-short .seg button[aria-selected=true]{color:var(--f-strong)}
+.fanta-short .seg .pill{position:absolute;z-index:0;top:3px;bottom:3px;left:3px;width:calc((100% - 12px)/3);border-radius:11px;background:var(--f-accent,#FF1801);transition:transform .3s cubic-bezier(.3,.8,.3,1)}
+.fanta-short .dot{min-width:18px;height:18px;border-radius:9px;background:var(--f-gold);color:#1C1405;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 5px}
+.fanta-short .panel{padding:4px 0 24px;display:flex;flex-direction:column;gap:12px}
+.fanta-short .panel[hidden]{display:none}
+.fanta-short .panel > *:not(.flush):not(.rules):not(.car){margin-left:16px;margin-right:16px}
+.fanta-short .panel > .card{margin-bottom:0}
+.fanta-short .flush > *, .fanta-short .rules > *{margin-bottom:0 !important}
+.fanta-short .card{background:var(--f-card);border:1px solid var(--f-border);border-radius:16px;padding:14px}
+.fanta-short .ch{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.fanta-short .chbtn{width:100%;border:0;background:none;padding:0;text-align:left}
+.fanta-short .ch h3{margin:0;font:italic 900 15px/1 var(--f-font);color:var(--f-strong);text-transform:uppercase}
+.fanta-short .ch .r{margin-left:auto;font-family:var(--f-font);font-size:12px;color:var(--f-faint)}
+.fanta-short .link{border:0;background:transparent;color:var(--f-gold);font-family:var(--f-font);font-weight:700;font-size:13px;padding:6px 0;display:flex;align-items:center;gap:4px;min-height:36px}
+.fanta-short .wk{display:flex;align-items:flex-start;gap:12px}
+.fanta-short .wk > b{font:italic 900 26px/1 var(--f-font);white-space:nowrap}
+.fanta-short .wk p{margin:0;font-family:var(--f-font);font-size:12px;color:var(--f-muted);line-height:1.35}
+.fanta-short .wkrow{display:flex;align-items:center;gap:8px;padding:2px 0;font-family:var(--f-font);font-size:12.5px;color:var(--f-muted)}.fanta-short .wkrow span{flex:1}
+.fanta-short .tip{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-family:var(--f-font);font-size:13px;line-height:1.4;color:var(--f-muted)}
+.fanta-short .tip b{color:var(--f-gold)}
+.fanta-short .prog{display:flex;align-items:center;gap:10px;font-family:var(--f-font);font-size:13px;color:var(--f-muted)}
+.fanta-short .bar{flex:1;height:6px;border-radius:3px;background:var(--f-chip);overflow:hidden}.fanta-short .bar i{display:block;height:100%;background:var(--f-gold);border-radius:3px}
+.fanta-short .sub{display:flex;gap:6px;flex-wrap:wrap}
+.fanta-short .sub button{border:1px solid var(--f-border);background:transparent;border-radius:99px;padding:6px 12px;font-family:var(--f-font);font-size:13px;font-weight:700;color:var(--f-muted);min-height:34px}
+.fanta-short .sub button[aria-pressed=true]{background:var(--f-chip);color:var(--f-strong);border-color:var(--f-faint)}
+.fanta-short .car{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 16px 4px;scrollbar-width:none;align-items:flex-start}.fanta-short .car::-webkit-scrollbar{display:none}
+.fanta-short .qwrap{flex:none;width:calc(100% - 26px);scroll-snap-align:center}
+.fanta-short .qwrap > [data-prediction]{margin-bottom:0 !important;min-height:184px}
+.fanta-short .dots{display:flex;justify-content:center;gap:6px;margin-top:10px}.fanta-short .dots i{width:6px;height:6px;border-radius:3px;background:var(--f-border);transition:transform .2s,background-color .2s}.fanta-short .dots i.on{background:var(--f-gold);transform:scaleX(2)}
+.fanta-short .bonus{display:flex;align-items:center;gap:12px}
+.fanta-short .bonus > b{font:italic 900 30px/1 var(--f-font)}.fanta-short .bonus p{margin:0;font-family:var(--f-font);font-size:13px;color:var(--f-muted);line-height:1.35}
+.fanta-short .bonus .link{margin-left:auto}
+.fanta-short .empty{margin:0;font-family:var(--f-font);font-size:13px;color:var(--f-faint);line-height:1.5}
+.fanta-short .chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 !important;padding:0 16px}.fanta-short .chips::-webkit-scrollbar{display:none}
+.fanta-short .chips button{flex:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--f-border);background:transparent;border-radius:99px;padding:7px 12px;font-family:var(--f-font);font-size:13px;font-weight:700;color:var(--f-muted);min-height:36px}
+.fanta-short .chips button.on{background:var(--f-accent,#FF1801);border-color:var(--f-accent,#FF1801);color:#fff}
+.fanta-short .chips button.gold{color:var(--f-gold);border-color:rgba(245,184,61,.35)}
+.fanta-short .lg p{margin:-4px 0 10px;font-family:var(--f-font);font-size:12px;color:var(--f-faint)}
+.fanta-short .lg .acts{display:flex;gap:6px;flex-wrap:wrap}
+.fanta-short .lr{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:9px 4px;border-top:1px solid var(--f-border);font-family:var(--f-font);font-size:14px}
+.fanta-short [data-league-table] .lr:first-child{border-top:0}
+.fanta-short .lr .p{font:italic 900 16px/1 var(--f-font);text-align:center;color:var(--f-muted)}
+.fanta-short .lr .p.g1{color:var(--f-gold)}.fanta-short .lr .p.g2{color:#C0C4CC}.fanta-short .lr .p.g3{color:#C98A4B}
+.fanta-short .lr b{color:var(--f-strong);font-size:14px}.fanta-short .lr small{display:block;font-size:11px;color:var(--f-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fanta-short .lr .pt{font-size:13px;color:#ECECEF;font-variant-numeric:tabular-nums}
+.fanta-short .lr.me{background:color-mix(in srgb,var(--f-accent,#FF1801) 14%,transparent);border-radius:10px;border-top-color:transparent}
+.fanta-short .me-tag{font-size:10px;font-weight:700;background:var(--f-accent,#FF1801);color:#fff;border-radius:4px;padding:1px 5px;margin-left:6px}
+.fanta-short .lr.zq2{box-shadow:inset 3px 0 0 var(--f-q2)}.fanta-short .lr.zq1{box-shadow:inset 3px 0 0 var(--f-q1)}
+.fanta-short .gap{text-align:center;color:var(--f-faint);font-size:12px;padding:4px 0}
+.fanta-short .zones{display:flex;gap:12px;font-family:var(--f-font);font-size:11px;color:var(--f-faint);margin-top:8px;flex-wrap:wrap}.fanta-short .zones i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.fanta-short .note{margin:-4px 20px 0 !important;font-family:var(--f-font);font-size:11px;color:var(--f-faint);line-height:1.45}
+.fanta-short .scrim{position:absolute;inset:0;background:rgba(0,0,0,.66);z-index:640;opacity:0;pointer-events:none;transition:opacity .25s}.fanta-short .scrim.on{opacity:1;pointer-events:auto}
+.fanta-short .sheet{position:absolute;left:0;right:0;bottom:0;z-index:641;max-height:84%;display:flex;flex-direction:column;background:var(--f-raised);border-top:1px solid var(--f-border);border-radius:22px 22px 0 0;transform:translateY(105%);transition:transform .4s cubic-bezier(.2,.85,.25,1)}
+.fanta-short .sheet.on{transform:none}
+.fanta-short .sheet .sh{padding:10px 16px 8px;border-bottom:1px solid var(--f-border)}
+.fanta-short .grab{width:42px;height:5px;border-radius:3px;background:var(--f-border);margin:0 auto 10px}
+.fanta-short .sheet .sh > div:last-child{display:flex;align-items:center}.fanta-short .sheet h3{margin:0;font:italic 900 18px/1 var(--f-font);color:var(--f-strong)}
+.fanta-short .sheet .x{margin-left:auto;width:36px;height:36px;border-radius:50%;border:1px solid var(--f-border);background:transparent;display:grid;place-items:center}
+.fanta-short .sheet .sb{overflow-y:auto;padding:6px 16px 20px}
+.fanta-short .sheet .hint{font-family:var(--f-font);font-size:12px;color:var(--f-faint);margin:6px 0 4px;line-height:1.45}
+.fanta-short .br{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--f-border);font-family:var(--f-font);font-size:13px;color:var(--f-muted)}.fanta-short .br b{margin-left:auto;color:var(--f-ok)}
+@media (prefers-reduced-motion:reduce){.fanta-short *{transition:none!important;animation:none!important}}
+`;
 
 export default FantaScreen;

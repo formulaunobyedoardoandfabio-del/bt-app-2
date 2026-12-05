@@ -105,7 +105,7 @@ run({
     const row = await p.evaluate(() => { const e = document.querySelector('[data-race-tab]').parentElement; e.style.paddingRight = '420px'; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width * .7, y: r.top + r.height / 2 }; });
     await drag(p, row, -200);
     const t1 = await activeTab(p);
-    await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="deg"]'); await w(p, 400);
+    await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="deg"]'); await tapSel(p, '[data-garage-go]'); await w(p, 400);
     await tapSel(p, '[data-deg-row]'); await w(p, 300);
     const slider = await centerOf(p, '[data-wear-slider]');
     await drag(p, slider, -150);
