@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-05 by Claude (claude-opus-5-5)   Branch: tappa-3   (vedi "5/12" in fondo per l'ultimo lavoro)
+Updated: 2026-12-05 sera by Claude (claude-opus-5-5)   Branch: tappa-3   (vedi "5/12 sera" in fondo per l'ultimo lavoro)
 
 ## Goal
 Tappa 3 della 2.0: "fai prima tutti gli easter egg e le nuove grafiche, poi vedo l'apk di prova e poi ci sono altre
@@ -1752,3 +1752,27 @@ design nuovo (non solo i 7 del design); mappa nell'app solo al tocco.
 - Prove: run146-diretta-pc.js, run147-mappa-app.js, unit mapbox.test.js, nuove in pair e openf1; run134 aggiornata
   (ordine dei riquadri da data-pc-order, niente zoom). weekend.test (Messico FP2) rossa da prima: public/data/f1/
   weekend.json aggiornato dal bot non ha più il Messico.
+
+## 5/12 sera: design nuovi (Garage a lente, Avvento, pistola dei box, Fanta a schede, Lettera, Login, Pole position)
+Richieste di Edoardo: "usa questi design per l'app" (Garage a lente, Fanta più corta: solo la divisione delle pagine coi
+dati veri, Salva con la pistola dei box, Griglia dell'Avvento, Login nuovo, Lettera a Babbo Natale: pagina nuova coi
+testi nuovi e lettere su Firebase); poi "aggiungi Pole position, con l'animazione iniziale appena si apre l'app o
+quando si tocca la notifica, e la griglia dopo le penalità con la stessa divisione dell'ordine di qualifica".
+- Commit: a3aed5a (Garage a lente, Avvento, pistola, Fanta), 4536952 (Fanta a schede), 7e351ce (Lettera),
+  2f883b6 (Login nuovo), 3526e8e (Pole position).
+- Garage: src/garage/GarageLente.jsx (lente trascinabile, vista elenco, foglio con "Gioca"); il "respiro" iniziale si
+  ferma se si tocca prima (s.user). Le prove dei giochi toccano [data-garage-go] dopo la piastrella.
+- Login: src/ui/loginArt.jsx (canvas con le linee della pista) + public/login/*.webp (livelli dell'icona B&T). Due
+  viste nel pannello: scelte rapide e modulo email (data-login-view start|mail|social). test/e2e/helpers.js cambia il
+  fill di Playwright: per #authEmail, #authPw, #regName... apre prima "Continua con email" (le prove con un loro
+  open() hanno require('./helpers') in cima per questo).
+- Pole position: src/logic/pole.js (session_result di OpenF1: Q1/Q2/Q3, settori del giro della pole, viola solo se
+  migliori di tutti; gridWithPenalties, gridParts), src/pole/Pole.jsx (React.lazy), App: poleData da live (qualifica
+  finita), view "pole", apertura automatica una volta per qualifica (bt-pole-seen) fino alla gara, notifica
+  Reminders.ID.pole (140) 70 minuti dopo l'inizio della qualifica, tocco gestito con localNotificationActionPerformed,
+  tasto [data-pole-open] nella pagina RACE. Fixture vera: test/fixtures/openf1-qatar-quali.json (tempi del Qatar).
+- Prove nuove: unit pole, lettera; e2e run148-lettera, run149-pole. Aggiornate: run8-23 (fill), run20/22/23 (garage),
+  run31, run50, run51, run63, run77, run88, run89, run94, run99, run110, run143, run145.
+- Rosse da prima (non di oggi): run50 "tondo del profilo" (il casco ha preso il posto del tondo), run103 canale
+  bt-novita all'avvio, run76 "degrado gomme Messico" (dati del bot), run76 "Pro con una pubblicità" (ballerina).
+- Non fatto: "Avvisami quando arriva" dei giochi in arrivo (c'è una nota al suo posto); APK non rifatto.
