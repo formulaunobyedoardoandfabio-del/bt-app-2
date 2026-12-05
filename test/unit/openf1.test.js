@@ -427,6 +427,23 @@ t('bandiera rossa: la toglie solo il verde (o la ripresa), non TRACK CLEAR; la S
   const r = buildReplay({ ...QRF, race_control: rc }, trackBR, { ...ctx, live: true });
   const fl = s => { r.jumpTo(s); return r.state().flag; };
   assert.deepStrictEqual([fl(50), fl(150), fl(300), fl(402)], ['green', 'red', 'red', 'green']);
+  // 5/12 (replay della diretta PC): i periodi di bandiera per la linea del tempo, uguali a quello che dice state()
+  assert.deepStrictEqual(r.flagPeriods().map(p => p.flag), ['red']);
+  const p0 = r.flagPeriods()[0];
+  assert.ok(p0.from <= 150 && p0.to > 300 && p0.to <= 402, 'rossa da quando esce a quando riparte: ' + JSON.stringify(p0));
+});
+
+// 5/12 (replay della diretta PC, design "Sector 4: Diretta su PC"): marcatori sulla linea del tempo da TUTTI i messaggi
+// della direzione gara, anche quelli dopo il punto in cui si è; state() resta fino a "adesso".
+t('replay: tutti i messaggi della direzione gara per i marcatori, anche quelli dopo adesso', () => {
+  const r = buildReplay(FX, track, ctx);
+  const all = r.messagesAll();
+  assert.strictEqual(all.length, FX.race_control.length, 'tutti i messaggi');
+  assert.ok(all.every((m, i) => i === 0 || m.t >= all[i - 1].t), 'in ordine di tempo');
+  assert.ok(all.some(m => m.flag === 'CHEQUERED') && all.some(m => /SAFETY CAR/.test(m.text)), 'bandiera a scacchi e Safety Car di Baku');
+  r.jumpTo(600);
+  assert.ok(r.state().messages.length < all.length, 'state() solo fino a adesso');
+  r.flagPeriods().forEach(p => assert.ok(p.to > p.from && ['yellow', 'sc', 'vsc', 'red'].includes(p.flag), 'periodo: ' + JSON.stringify(p)));
 });
 
 (async () => {

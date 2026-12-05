@@ -86,7 +86,9 @@ t('disposizione arrivata dal documento: solo riquadri noti, altezze 1-4, colonne
 // 21/11 (Edoardo: "fai che si possa anche dall'app del Cell decidere cosa mettere sul PC"): i pannelli del PC, in
 // ordine, li sceglie il telefono (grafica "B&T: Second Screen PC").
 t('pannelli del PC: di serie i 10 della grafica, solo nomi noti e una volta sola', () => {
-  assert.deepStrictEqual(P.PANELS_INIT, ['mappa', 'classifica', 'quadrante', 'telemetria', 'meteo', 'radio', 'gomme', 'chat', 'trophies', 'direzione']);
+  // 5/12: il Quadrante dei box non c'è più sul PC (Edoardo: "togli tutto il quadrante box")
+  assert.deepStrictEqual(P.PANELS_INIT, ['mappa', 'classifica', 'telemetria', 'meteo', 'radio', 'gomme', 'chat', 'trophies', 'direzione']);
+  assert.deepStrictEqual(P.cleanPanels(['mappa', 'quadrante', 'radio']), ['mappa', 'radio'], 'liste salvate col quadrante: lo perdono');
   assert.ok(P.PANELS.length > P.PANELS_INIT.length && P.PANELS_INIT.every(id => P.PANELS.includes(id)));
   assert.deepStrictEqual(P.cleanPanels(['radio', 'boh', 'mappa', 'radio', 7]), ['radio', 'mappa']);
   assert.deepStrictEqual(P.cleanPanels([]), [], 'anche nessun pannello');
@@ -104,6 +106,29 @@ t('pannelli del PC: accendi in fondo, spegni, sposta su e giù', () => {
   assert.strictEqual(P.movePanel(l, 'mappa', -1), l, 'il primo non sale');
   assert.strictEqual(P.movePanel(l, 'meteo', 1), l, "l'ultimo non scende");
   assert.strictEqual(P.movePanel(l, 'radio', 1), l, 'spento: niente');
+});
+
+// 5/12 (design "Sector 4: Diretta su PC"): riquadri trascinati col mouse e Pilota in primo piano tra quelli in più
+t('trascinato sul PC: va subito prima di quello su cui lo lasci, o in fondo', () => {
+  const l = ['mappa', 'classifica', 'meteo', 'radio'];
+  assert.deepStrictEqual(P.placePanel(l, 'radio', 'classifica'), ['mappa', 'radio', 'classifica', 'meteo']);
+  assert.deepStrictEqual(P.placePanel(l, 'mappa', 'radio'), ['classifica', 'meteo', 'mappa', 'radio']);
+  assert.deepStrictEqual(P.placePanel(l, 'mappa', null), ['classifica', 'meteo', 'radio', 'mappa']);
+  assert.strictEqual(P.placePanel(l, 'gomme', 'mappa'), l, 'spento: niente');
+  assert.strictEqual(P.placePanel(l, 'meteo', 'meteo'), l, 'su sé stesso: niente');
+  assert.ok(P.PANELS.includes('pilota') && !P.PANELS_INIT.includes('pilota'), 'Pilota in primo piano si aggiunge, non è di serie');
+});
+
+t('comandi del replay dal PC: solo quelli validi, velocità tra quelle del replay', () => {
+  assert.deepStrictEqual(P.cleanCmd({ key: 9839, t: 1234.56, playing: true, speed: 30, n: 4 }), { key: 9839, t: 1234.6, playing: true, speed: 30, n: 4 });
+  assert.deepStrictEqual(P.cleanCmd({ key: '9839', t: 0, playing: 'si', speed: 7, n: 1 }), { key: '9839', t: 0, playing: false, speed: 10, n: 1 });
+  assert.strictEqual(P.cleanCmd({ key: 1, t: -3, n: 1 }), null, 'secondo negativo');
+  assert.strictEqual(P.cleanCmd({ t: 5, n: 1 }), null, 'senza sessione');
+  assert.strictEqual(P.cleanCmd({ key: 1, t: 5, n: 0 }), null, 'senza numero');
+  assert.strictEqual(P.cleanCmd([1, 2]), null);
+  assert.deepStrictEqual(P.REPLAY_SPEEDS, [1, 5, 10, 30, 60]);
+  assert.strictEqual(P.speedOk(60), 60);
+  assert.strictEqual(P.speedOk(2), 10);
 });
 
 console.log(`\n${pass} passate, ${fail} fallite`);

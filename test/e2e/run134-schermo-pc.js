@@ -29,11 +29,12 @@ const pcLook = pc => pc.evaluate(() => {
     shown: ((document.querySelector('[data-pc-code]') || {}).textContent || '').trim(),
     qr: qr ? qr.getAttribute('d') : null,
     ss: !!document.querySelector('[data-pc-dash]'),
-    zoom: Number((document.querySelector('[data-pc-zoom]') || { getAttribute: () => 0 }).getAttribute('data-pc-zoom')),
-    // larghezza vera della griglia dei pannelli sullo schermo (con lo zoom) e se la pagina scorre di lato
-    fill: (() => { const s = document.querySelector('[data-pc-panel]'); if (!s) return null; const g = s.parentElement.getBoundingClientRect(); return [Math.round(g.left), Math.round(g.right)]; })(),
+    // 5/12 (design "Sector 4: Diretta su PC"): niente zoom, tre colonne a tutta finestra; larghezza vera della diretta
+    // e se la pagina scorre di lato
+    fill: (() => { const g = document.querySelector('[data-pc-live]'); if (!g) return null; const r = g.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })(),
     head: ((document.querySelector('[data-pc-head]') || {}).innerText || '').replace(/\s+/g, ' '),
-    slots: [...document.querySelectorAll('[data-pc-panel]')].map(e => e.getAttribute('data-pc-panel')),
+    // i riquadri nell'ordine del telefono (sullo schermo la classifica sta nella colonna di sinistra)
+    slots: [...document.querySelectorAll('[data-pc-panel]')].sort((a, b) => a.getAttribute('data-pc-order') - b.getAttribute('data-pc-order')).map(e => e.getAttribute('data-pc-panel')),
     empty: !!document.querySelector('[data-pc-empty]'),
     // ogni scheda riempie il suo posto nella griglia (niente schede strette in un posto largo)
     narrow: [...document.querySelectorAll('[data-pc-panel]')].filter(e => e.firstElementChild && e.firstElementChild.getBoundingClientRect().width < e.getBoundingClientRect().width - 2).map(e => e.getAttribute('data-pc-panel')),
@@ -100,7 +101,7 @@ run({
     await tapSel(p, '[data-pc-tile="settori"]'); await w(p, 250);
     for (let i = 0; i < 4; i++) { await tapSel(p, '[data-pc-move="radio:su"]'); await w(p, 150); }
     const upFirst = await p.evaluate(() => document.querySelector('[data-pc-move="radio:su"]').disabled);
-    const want = 'radio,mappa,classifica,quadrante,telemetria,gomme,chat,trophies,direzione,settori';
+    const want = 'radio,mappa,classifica,telemetria,gomme,chat,trophies,direzione,settori';
     const mirrored = await until(async () => { const l = await pcLook(pc); return l.slots.join() === want ? l : null; });
     await pc.screenshot({ path: path.join(SHOTS, 'pc-pannelli-scelti-1280.png') });
     // tutti spenti: il PC lo dice
@@ -117,7 +118,7 @@ run({
     assert(remote, 'il telefono diventa il telecomando col PC collegato');
     assert(linked && /Telefono collegato/.test(linked.head) && /Sector 4/.test(linked.head), 'PC: Second Screen con la testata: ' + JSON.stringify(linked && linked.head));
     assert(linked && linked.slots.join() === PairLogic.PANELS_INIT.join(), 'PC coi 10 pannelli della grafica: ' + (linked && linked.slots));
-    assert(linked && linked.zoom > 1.3 && linked.fill && linked.fill[0] <= 24 && linked.fill[1] >= 1256 && linked.wide <= 1280, 'pannelli ingranditi a tutta larghezza: ' + JSON.stringify(linked && [linked.zoom, linked.fill, linked.wide]));
+    assert(linked && linked.fill && linked.fill[0] <= 24 && linked.fill[1] >= 1256 && linked.wide <= 1280, 'riquadri a tutta larghezza: ' + JSON.stringify(linked && [linked.fill, linked.wide]));
     assert(doc && doc.owner === 'uid-a' && doc.pro === true && doc.pc && doc.pc.seen === doc.at && doc.pc.n >= 1 && doc.panels.join() === PairLogic.PANELS_INIT.join(), 'pair/<codice>: ' + JSON.stringify(doc));
     assert(linked && !linked.narrow.length && !linked.chevrons, 'schede piene e senza freccette: ' + JSON.stringify(linked && [linked.narrow, linked.chevrons]));
     assert(upFirst, 'Radio in cima: la freccia su è spenta');
@@ -150,18 +151,19 @@ run({
     }
     // ingrandisci la classifica e richiudi
     await pc.click('[data-pc-panel="classifica"] [data-pc-open]', { timeout: 5000 }); await w(pc, 400);
-    const big = await pc.evaluate(() => { const e = document.querySelector('[data-pc-big]'); const card = e && e.querySelector('[data-ss-widget]'); return e ? { id: e.getAttribute('data-pc-big'), w: card ? Math.round(card.getBoundingClientRect().width) : 0, rows: e.querySelectorAll('[data-ss-body] > div > div').length } : null; });
+    const big = await pc.evaluate(() => { const e = document.querySelector('[data-pc-big]'); const card = e && e.querySelector('[data-pc-tower]'); return e ? { id: e.getAttribute('data-pc-big'), w: card ? Math.round(card.getBoundingClientRect().width) : 0, rows: e.querySelectorAll('[data-pc-trow]').length } : null; });
     await pc.screenshot({ path: path.join(SHOTS, 'pc-pannello-grande-1280.png') });
     await pc.click('[data-pc-big-close]'); await w(pc, 300);
     const closed = await pc.evaluate(() => !document.querySelector('[data-pc-big]'));
     // Modifica dal PC: spegne Meteo e porta Radio al primo posto
     await pc.click('[data-pc-edit]'); await w(pc, 300);
     await pc.click('[data-pc-chip="meteo"]'); await w(pc, 200);
-    for (let i = 0; i < 4; i++) { await pc.click('[data-pc-panel="radio"] [data-pc-shift="prima"]', { timeout: 5000 }); await w(pc, 120); }
+    // 5/12: senza il Quadrante dei box la Radio parte un posto più su: 3 passi per arrivare in cima
+    for (let i = 0; i < 3; i++) { await pc.click('[data-pc-panel="radio"] [data-pc-shift="prima"]', { timeout: 5000 }); await w(pc, 120); }
     const topOff = await pc.evaluate(() => document.querySelector('[data-pc-panel="radio"] [data-pc-shift="prima"]').disabled);
     const pcNow = (await pcLook(pc)).slots;
     await pc.screenshot({ path: path.join(SHOTS, 'pc-modifica-1280.png') });
-    const want = 'radio,mappa,classifica,quadrante,telemetria,gomme,chat,trophies,direzione';
+    const want = 'radio,mappa,classifica,telemetria,gomme,chat,trophies,direzione';
     await p.bringToFront();   // ora è il telefono che deve leggere le scelte del PC
     const phone = await until(async () => { const s = await p.evaluate(() => [...document.querySelectorAll('[data-pc-row]')].filter(r => r.querySelector('[role="switch"][aria-checked="true"]')).map(r => r.getAttribute('data-pc-row')).join()); return s === want ? s : null; }, 14000);
     const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('bt_bt-pc-panels') || 'null'));
@@ -169,6 +171,11 @@ run({
     // 22/11 (Edoardo: "il pc non resta collegato se viene chiusa"): riaprendo la pagina del PC si ricollega da solo
     await pc.reload({ waitUntil: 'load' });
     const again = await until(async () => { const l = await pcLook(pc); return l.ss ? l : null; }, 12000);
+    if (!again) {
+      const why = { vis: await pc.evaluate(() => document.visibilityState), kept: await pc.evaluate(() => localStorage.getItem('bt_bt-pc-screen')), text: (await pc.evaluate(() => document.body.innerText)).slice(0, 160), pcErrs };
+      await ctx.close();
+      throw new Error('il PC riaperto non torna collegato: ' + JSON.stringify(why));
+    }
     await ctx.close();
     assert(again && again.slots.join() === want, 'il PC riaperto torna collegato con gli stessi pannelli: ' + JSON.stringify(again && again.slots));
     assert(remote, 'collegati');

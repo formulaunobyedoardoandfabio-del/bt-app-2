@@ -81,6 +81,8 @@ const cleanTakes = v => (Array.isArray(v) ? v : []).filter(t => isObj(t) && type
   .map(t => ({ id: t.id, text: t.text.trim().slice(0, 140), on: t.on !== false, at: Number(t.at) || 0 }))
   .sort((a, b) => b.at - a.at).slice(0, 60);
 
+const mapboxTokenOk = v => (typeof v === "string" && /^pk\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v.trim()) && v.trim().length <= 400 ? v.trim() : null);
+
 // 7/11: funzioni accese dall'admin; ogni valore che non è true è spento.
 // 13/11: hiddenQs = domande di storia automatiche tolte dall'admin (id "auto:<gara>:h-<tipo>"), le ultime 200.
 const cleanFlags = v => ({ pitSwipe: !!(isObj(v) && v.pitSwipe === true), hiddenQs: isObj(v) && Array.isArray(v.hiddenQs) ? [...new Set(v.hiddenQs.filter(x => typeof x === "string" && /^auto:[A-Za-z0-9_-]{1,12}:h-[a-z]{1,12}$/.test(x)))].slice(-200) : [],
@@ -122,6 +124,9 @@ const KINDS = {
   promo: { docs: ["bt-promo"], lazy: true, from: d => PR.cleanPromo(d["bt-promo"]), to: v => ({ "bt-promo": PR.cleanPromo(v) }) },
   // 25/11: sconto del Premium (offerta di Google Play da mostrare, src/logic/sale.js).
   sale: { docs: ["bt-sconto"], from: d => SL.cleanSale(d["bt-sconto"]), to: v => ({ "bt-sconto": SL.cleanSale(v) }) },
+  // 5/12: chiave pubblica di Mapbox (shared/bt-mappe { token: "pk..." }, la scrive Edoardo dalla console di Firebase).
+  // lazy: si legge solo quando qualcuno apre una mappa. Solo chiavi pubbliche (pk.): una segreta (sk.) non passa mai.
+  mappe: { docs: ["bt-mappe"], lazy: true, from: d => ({ token: mapboxTokenOk(isObj(d["bt-mappe"]) ? d["bt-mappe"].token : null) }) },
   flags: { docs: ["bt-flags"], from: d => cleanFlags(d["bt-flags"]), to: v => ({ "bt-flags": { ...cleanFlags(v), maintenance: !!(isObj(v) && v.maintenance === true) } }) },
   // 15/11: codici del terminale aggiunti dall'admin (src/logic/secret-codes.js, cleanCustom): solo messaggi e azioni di serie.
   termCodes: { docs: ["bt-terminal-codes"], from: d => SC.cleanCustom(list(d["bt-terminal-codes"])), to: v => ({ "bt-terminal-codes": SC.cleanCustom(v) }) },

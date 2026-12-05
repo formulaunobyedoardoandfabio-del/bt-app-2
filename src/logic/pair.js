@@ -99,8 +99,11 @@ function cleanLayout(layout, ids, init, units = 4) {
 
 // Pannelli dello schermo grande (grafica "B&T: Second Screen PC"): li sceglie e li mette in ordine il telefono (campo
 // panels del documento). Di serie i 10 della grafica; settori, insights e voto si possono aggiungere.
-const PANELS = ["mappa", "classifica", "quadrante", "telemetria", "meteo", "radio", "gomme", "chat", "trophies", "direzione", "settori", "insights", "voto"];
-const PANELS_INIT = PANELS.slice(0, 10);
+// 5/12 (design "Sector 4: Diretta su PC"): "pilota" = Pilota in primo piano (in fondo, così i 10 di serie restano quelli).
+// 5/12 (Edoardo: "togli tutto il quadrante box" dalla diretta PC): niente più "quadrante" sul PC; le liste salvate che lo
+// avevano lo perdono in cleanPanels. Il Quadrante dei box del telefono (gara) resta.
+const PANELS = ["mappa", "classifica", "telemetria", "meteo", "radio", "gomme", "chat", "trophies", "direzione", "settori", "insights", "voto", "pilota"];
+const PANELS_INIT = PANELS.slice(0, 9);
 function cleanPanels(list) {
   if (!Array.isArray(list)) return PANELS_INIT.slice();
   const out = [];
@@ -115,5 +118,24 @@ function movePanel(list, id, dir) {
   out[i] = list[j]; out[j] = id;
   return out;
 }
+// Sposta un pannello subito prima di un altro (trascinato col mouse sul PC); before = null: in fondo.
+function placePanel(list, id, before) {
+  if (!list.includes(id) || id === before) return list;
+  const out = list.filter(x => x !== id), j = before == null ? -1 : out.indexOf(before);
+  out.splice(j < 0 ? out.length : j, 0, id);
+  return out;
+}
 
-module.exports = { PANELS, PANELS_INIT, cleanPanels, togglePanel, movePanel, SITE, CODE_RE, CODE_MS, LINK_MS, ACK_MS, newCode, qrText, parseCode, pageMode, claim, status, codeStale, acked, ackOf, browserName, cleanLayout };
+// 5/12: comandi del replay dati dal PC (campo pcCmd del documento, separato da clock che scrive il telefono, così uno
+// non cancella l'altro): sessione, secondo, se va avanti, velocità e un numero che cresce a ogni comando.
+const REPLAY_SPEEDS = [1, 5, 10, 30, 60];
+function cleanCmd(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const key = typeof v.key === "number" || typeof v.key === "string" ? v.key : null;
+  const t = Number(v.t), n = Number(v.n);
+  if (key == null || !isFinite(t) || t < 0 || !Number.isInteger(n) || n < 1) return null;
+  return { key, t: Math.round(t * 10) / 10, playing: v.playing === true, speed: REPLAY_SPEEDS.includes(v.speed) ? v.speed : 10, n };
+}
+const speedOk = s => (REPLAY_SPEEDS.includes(s) ? s : 10);
+
+module.exports = { PANELS, PANELS_INIT, cleanPanels, togglePanel, movePanel, placePanel, REPLAY_SPEEDS, cleanCmd, speedOk, SITE, CODE_RE, CODE_MS, LINK_MS, ACK_MS, newCode, qrText, parseCode, pageMode, claim, status, codeStale, acked, ackOf, browserName, cleanLayout };

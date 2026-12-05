@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-11-01 by Claude (claude-opus-5-5)   Branch: tappa-3   (vedi "1/11 pomeriggio" in fondo per l'ultimo lavoro)
+Updated: 2026-12-05 by Claude (claude-opus-5-5)   Branch: tappa-3   (vedi "5/12" in fondo per l'ultimo lavoro)
 
 ## Goal
 Tappa 3 della 2.0: "fai prima tutti gli easter egg e le nuove grafiche, poi vedo l'apk di prova e poi ci sono altre
@@ -1718,3 +1718,35 @@ Misure prima del lavoro (pagina di prova, CPU rallentata 4x come un telefono med
   GhostLap 25, LookScreen 17, PcLinkSheet 17, LegaNfcSheet 17, HackTerminal 16. Ognuno vale 1-2%.
 - Prossimo passo (grosso): spezzare App.jsx (1,5 MB in un file) spostando in file a parte con React.lazy le schermate
   pesanti (Archivio e replay, Second Screen, Trofei, admin, terminale). Obiettivo: main sotto 300 KB compressi.
+
+## 5/12: diretta su PC col design nuovo e mappe Mapbox
+Richiesta di Edoardo: "metti questo design (Sector 4: Diretta su PC, artifact DN8V2d5LxFNqTTy7pkJUYc) nella diretta pc e
+usa Mapbox per tutto quello legato al calendario e dove serve avere una mappa". Scelte sue: tutti i 14 riquadri nel
+design nuovo (non solo i 7 del design); mappa nell'app solo al tocco.
+- src/pc/DirettaPc.jsx (React.lazy, solo sul PC collegato) + src/pc/pcStyle.js (CSS del design dentro .s4); la vecchia
+  PcDashboard/PcCard/PcSsHead è tolta da App.jsx.
+  Diretta: 3 colonne, disposizioni Classica/Mappa/Telemetria (classifica sempre a sinistra, riquadro della
+  disposizione in cima al centro, gli altri nell'ordine del telefono: splitCols). Riquadri trascinati dalla maniglia:
+  cambiano l'ordine del telefono (PairLogic.placePanel). Classifica col trascinamento delle intestazioni (ordine in
+  localStorage bt-pc-cols; se stretta nasconde settori, intervallo, box); senza sessione il mondiale piloti.
+  Telemetria e Pilota in primo piano (riquadro nuovo "pilota", in fondo a PANELS): car_data vero del giro
+  (telemetryAsync, punto trovato con la distanza nel giro); in diretta il giro prima, detto. Duelli "lo prendi in ~N
+  giri" da intervallo e ultimi giri veri. Niente energia ERS (OpenF1 non la dà). Radio: audio veri, senza testo.
+  FitBox: i riquadri presi dal telefono (quadrante, meteo, settori...) si rimpiccioliscono per entrare interi
+  (Edoardo: "grafiche tagliate a metà, tipo il quadrante dei box"); sotto il 55% scorrono.
+  Replay (solo sessioni finite di OpenF1): marcatori da messagesAll(), Bandiere da flagPeriods() (openf1.js nuovi),
+  velocità 1/5/10/30/60x. Comanda anche il telefono: pair/<codice>.pcCmd {key,t,playing,speed,n}; il telefono lo
+  applica nel suo look() (applyPcCmd; il primo che trova lo ricorda senza eseguirlo) e il PC ignora per 9 s il clock
+  del telefono dopo un suo comando. PairLogic.cleanCmd/speedOk. Sul PC liveShown è sempre vero (il replay si muove).
+  Analisi: risultati veri Jolpica (FantaL.results), punti coi punteggi del regolamento e la squadra di oggi del pilota.
+  Calendario: MappaGP + scheda del GP + striscia dei round.
+- Mapbox: src/services/mapbox.js carica Mapbox GL JS 3.36.1 dal sito di Mapbox solo quando si apre una mappa (niente
+  libreria nel pacchetto). Chiave pubblica: Firebase shared/bt-mappe { token: "pk..." } (appdata, contenuto lazy
+  "mappe"; le chiavi segrete sk. non passano) o REACT_APP_MAPBOX_TOKEN nel build. Senza chiave: "manca la chiave".
+  src/mappe/MappaGP.jsx (globo scuro, satellite da zoom 4-7,5 sotto le scritte, linee tra i GP) e MappaSheet.jsx (a
+  tutto schermo nell'app: "Mappa della stagione" nella Race, "Vedi sulla mappa" nella scheda del circuito).
+  Coordinate vere: src/data/circuit-geo.json da Jolpica (tools/make-circuit-geo.js <circuits.json scaricato>).
+- DA FARE (Edoardo): account Mapbox, chiave pubblica di serie, poi Firebase → shared/bt-mappe campo token.
+- Prove: run146-diretta-pc.js, run147-mappa-app.js, unit mapbox.test.js, nuove in pair e openf1; run134 aggiornata
+  (ordine dei riquadri da data-pc-order, niente zoom). weekend.test (Messico FP2) rossa da prima: public/data/f1/
+  weekend.json aggiornato dal bot non ha più il Messico.

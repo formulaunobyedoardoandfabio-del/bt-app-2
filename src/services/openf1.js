@@ -563,6 +563,22 @@ function buildReplay(raw = {}, track = null, { drivers = [], of1 = null, live = 
           .map(([num, D]) => ({ id: info.get(num).id, code: info.get(num).code, cause: D.cause, lap: D.lap, t: D.t })),
       };
     },
+    // 5/12 (replay della diretta PC): tutti i messaggi della direzione gara della sessione (anche quelli dopo adesso),
+    // per i marcatori sulla linea del tempo, e i periodi di gialla, VSC, Safety Car e rossa (per "Bandiere").
+    messagesAll() {
+      return rc.map(({ m, t }) => ({ t, lap: m.lap_number != null ? m.lap_number : null, cat: m.category || "Other", text: m.message || "", flag: m.flag || null }));
+    },
+    flagPeriods() {
+      const out = [];
+      flagTL.forEach(f => {
+        const last = out[out.length - 1];
+        if (last && last.to == null) { if (last.flag === f.flag) return; last.to = f.t; }
+        if (f.flag !== "green") out.push({ flag: f.flag, from: f.t, to: null });
+      });
+      const last = out[out.length - 1];
+      if (last && last.to == null) last.to = duration;
+      return out.filter(p => p.to > p.from);
+    },
     telemetry(id, lapNo) { return telCache.get(id + ":" + lapNo) || null; },
     telemetryAsync,
     liveTelemetry() { return null; },

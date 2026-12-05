@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, lazy, Sus
 import "./App.css";
 import CIRCUITS from "./data/circuits.json";
 import CIRCUIT_INFO from "./data/circuit-info.json";
+import CIRCUIT_GEO from "./data/circuit-geo.json";   // 5/12: coordinate vere dei circuiti (Jolpica), per le mappe Mapbox
 import BT_WATERMARK from "./data/watermark";
 import BT_LOGO from "./data/logo";
 import IGL from "./logic/instagram";
@@ -148,6 +149,9 @@ const loadGarage = () => import(/* webpackChunkName: "garage" */ "./garage/Garag
 const loadAvvento = () => import(/* webpackChunkName: "avvento" */ "./feste/Avvento");
 const AvventoScreen = lazy(() => loadAvvento().then(m => ({ default: withBtData(m.default) })));
 const GarageScreen = lazy(loadGarage);
+// 5/12: la diretta su PC (design "Sector 4: Diretta su PC") e la mappa Mapbox: solo quando servono (PC collegato, tasto Mappa).
+const DirettaPc = lazy(() => import(/* webpackChunkName: "diretta-pc" */ "./pc/DirettaPc"));
+const MappaSheet = lazy(() => import(/* webpackChunkName: "mappa" */ "./mappe/MappaSheet"));
 // Poco dopo l'avvio, quando il telefono è libero, i pezzi si scaricano da soli: così aprire Profilo, Archivio o
 // Second Screen è subito pronto, ma non rallenta la prima schermata. Una volta sola.
 let lazyPrefetched = false;
@@ -3305,7 +3309,22 @@ function TracksideScreen({ onBack }) {
   );
 }
 
-function CircuitScreen({ circuitId, races, articles, onBack, onTag, onOpenArticle }) {
+// 5/12: tasto che apre la mappa Mapbox (si scarica solo al tocco: src/mappe/MappaSheet.jsx).
+function MapButton({ label, sub, onClick, attr }) {
+  return (
+    <button className="press" {...attr} onClick={onClick} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 32px)", minHeight: 52, margin: "0 16px 14px", padding: "10px 14px", borderRadius: 14, textAlign: "left", background: C.card, border: `1px solid ${C.border}` }}>
+      <span aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, borderRadius: 10, background: "rgba(96,165,250,.14)", flex: "none" }}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60A5FA" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7l6 -3l6 3l6 -3v13l-6 3l-6 -3l-6 3z M9 4v13 M15 7v13" /></svg>
+      </span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14.5, color: C.text }}>{label}</span>
+        <span style={{ display: "block", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>{sub}</span>
+      </span>
+      <Icon name="chevron" size={14} color={C.dim} />
+    </button>
+  );
+}
+function CircuitScreen({ circuitId, races, articles, onBack, onTag, onOpenArticle, onMap = null }) {
   const info = CIRCUIT_INFO[circuitId], circ = CIRCUITS[circuitId];
   const race = races.find(r => r.circuitId === circuitId) || raceOfCircuit(circuitId);
   const track = trackOf(circuitId);
@@ -3350,6 +3369,7 @@ function CircuitScreen({ circuitId, races, articles, onBack, onTag, onOpenArticl
         </div>
       </div>
       )}
+      {onMap && CIRCUIT_GEO[circuitId] && <MapButton attr={{ "data-circuit-map-open": "" }} label="Vedi sulla mappa" sub={`Il circuito dal satellite · ${CIRCUIT_GEO[circuitId].place}`} onClick={() => onMap(circuitId, circ.name)} />}
 
       {circuitId === TRACKSIDE_CIRCUIT && (
         <button className="press" data-trackside-open="" onClick={() => setTsOpen(true)} style={{ display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 32px)", margin: "0 16px 16px", padding: 14, borderRadius: 16, textAlign: "left", background: "#0b0f14", border: `1px solid ${C.border}` }}>
@@ -5120,12 +5140,14 @@ const PC_ICO = {
   dial: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M12 12l4 -3 M12 3v2",
   trophy: "M8 21h8 M12 17v4 M7 4h10v5a5 5 0 0 1 -10 0z M17 5h3v2a3 3 0 0 1 -3 3 M7 5h-3v2a3 3 0 0 0 3 3",
   up: "M6 15l6 -6l6 6", down: "M6 9l6 6l6 -6",
+  user: "M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2",
 };
 // Pannelli dello schermo grande (src/logic/pair.js PANELS): icona e nome sul telecomando, titolo sul PC.
 const PC_PANEL_UI = {
   mappa: ["map", "Mappa", "MAPPA"], classifica: ["list", "Classifica"], quadrante: ["dial", "Quadrante dei box", "QUADRANTE DEI BOX"],
   telemetria: ["bolt", "Telemetria"], meteo: ["drop", "Meteo"], radio: ["radio", "Radio"], gomme: ["tyre", "Gomme"], chat: ["chat", "Chat"],
   trophies: ["trophy", "B&T Trophies", "B&T TROPHIES"], direzione: ["flag", "Direzione gara"], settori: ["grid", "Settori"], insights: ["spark", "Insights"], voto: ["star", "Voto del giorno"],
+  pilota: ["user", "Pilota in primo piano"],   // 5/12: riquadro della diretta PC nuova
 };
 const PC_CSS = `
 @keyframes pcxin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -5223,33 +5245,6 @@ function PcProScreen({ name }) {
     </div>
   );
 }
-// Testata del Second Screen sul PC (schermata "7 PC: Second Screen"): logo, sessione vera, telefono collegato.
-function PcSsHead({ race, live, st, name, edit = false, onEdit = null }) {
-  const mode = !live || !st ? null : live.ongoing ? "IN DIRETTA" : isOf1Live(live) ? "REPLAY" : null;
-  return (
-    <div data-pc-head="" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, height: 52, padding: "0 6px 6px", borderBottom: `1px solid ${PCX.line}`, flexShrink: 0, color: PCX.text }}>
-      <PcLogo />
-      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-        {mode && <span style={{ display: "flex", alignItems: "center", gap: 8, height: 30, padding: "0 12px", borderRadius: 15, background: PCX.brand, fontFamily: F_HEAD, fontSize: 12, fontWeight: 800, color: "#fff", whiteSpace: "nowrap" }}><span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: "#fff", animation: "pcxblink 1.2s ease-in-out infinite" }} />{mode} · {liveCounter(st)}</span>}
-        <span style={{ fontFamily: F_BODY, fontSize: 13, fontWeight: 600, color: PCX.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{race ? race.name : ""}{st ? " · " + sessionName(st.type) : race ? "" : "Nessuna sessione in corso"}{!st && race ? " · nessuna sessione in corso" : ""}</span>
-        {st && FLAG_UI[st.flag] && <span style={{ padding: "3px 8px", borderRadius: 7, background: FLAG_UI[st.flag].color, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, color: FLAG_UI[st.flag].ink, whiteSpace: "nowrap" }}>{st.flag === "yellow" ? "GIALLA" : st.flag === "red" ? "ROSSA" : st.flag.toUpperCase()}</span>}
-      </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: F_BODY, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" }}>
-        {onEdit && (
-          <button className="pcx-press" data-pc-edit="" aria-pressed={edit ? "true" : "false"} onClick={onEdit}
-            style={{ display: "flex", alignItems: "center", gap: 7, height: 34, padding: "0 12px", marginRight: 6, borderRadius: 10, background: edit ? PCX.yellow : PCX.key, border: "none", color: edit ? "#000" : PCX.text, fontFamily: F_HEAD, fontSize: 13, fontWeight: 800 }}>
-            <PcIco d={edit ? "check" : "grid"} size={16} color={edit ? "#000" : PCX.text} />{edit ? "Fatto" : "Modifica"}
-          </button>
-        )}
-        <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, borderRadius: 10, background: PCX.key }}>
-          <PcIco d="phone" size={18} color={PCX.text} />
-          <span aria-hidden="true" style={{ position: "absolute", right: -3, top: -3, width: 10, height: 10, borderRadius: "50%", background: PCX.green, border: "2px solid #000" }} />
-        </span>Telefono collegato{name ? ` (${name})` : ""}
-      </div>
-    </div>
-  );
-}
-
 /* ── NFC E INVITI IN LEGA (22/11, Edoardo: "collegamento anche tramite NFC, lo stesso per far unire le persone alla
 // propria lega", grafiche N1-N6 di "B&T: Collega PC") ─────────────────────────────────────────────────────────────
 // L'invito è un link (src/logic/invite.js). Chi invita lo mostra come QR, lo condivide o lo "presta" all'NFC: il suo
@@ -5467,138 +5462,6 @@ function LegaNfcSheet({ view, nfc, leagues = [], inviteLeague = null, invite = n
   );
 }
 
-// Schermo grande del PC (grafica "B&T: Second Screen PC"): testata e i pannelli scelti dal telefono, nel suo ordine, in
-// tre colonne (la prima più larga) a tutta finestra; la pagina scorre se sono tanti. Dati veri: gli stessi del Second
-// Screen (SsWidget), la mappa della diretta, il quadrante dei box e i B&T Trophies della sessione. Le grafiche sono
-// pensate a ~960 px e si ingrandiscono con la finestra (zoom).
-const PC_W = 960;
-function PcCard({ id, title, children }) {
-  return (
-    <div data-ss-widget={id} style={{ height: "100%", width: "100%", display: "flex", flexDirection: "column", padding: "7px 9px 8px", boxSizing: "border-box", borderRadius: 12, background: "rgba(24,24,28,.92)", border: `1px solid ${C.border}`, overflow: "hidden", minHeight: 0, minWidth: 0 }}>
-      <span data-ss-title="" style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 9, letterSpacing: .6, color: C.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 4, flexShrink: 0 }}>{title}</span>
-      <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", overflow: "hidden" }}>{children}</div>
-    </div>
-  );
-}
-const pcNote = text => <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>{text}</p>;
-// 21/11 (Edoardo: "entrambe le funzionalità: Cell che controlla lo schermo PC ma anche che si possano usare entrambi"):
-// sul PC Modifica accende, spegne e sposta i pannelli e sceglie il pilota (onPanels, onTel: arrivano anche al telefono);
-// un clic su un pannello lo ingrandisce (solo sul PC).
-function PcDashboard({ race, live, st, standings, panels, prefs, chat, name, onPanels = () => {}, onTel = () => {} }) {
-  useKeepAwake(true);
-  const [edit, setEdit] = useState(false);
-  const [big, setBig] = useState(null);
-  const bigClose = useRef(null);
-  useEffect(() => { if (big && bigClose.current) bigClose.current.focus(); }, [big]);
-  useEffect(() => { if (big && !panels.includes(big)) setBig(null); }, [big, panels]);
-  const [zoom, setZoom] = useState(1);
-  useEffect(() => {
-    const fit = () => setZoom(Math.max(0.8, Math.min(2.4, window.innerWidth / PC_W)));
-    fit(); window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
-  const track = live ? live.track : race ? trackOf(race.circuitId) : null;
-  // B&T Trophies: in diretta provvisori sui dati arrivati finora; nel Replay solo a sessione finita (prima
-  // svelerebbero il risultato). Ricalcolati al massimo una volta al minuto di sessione.
-  const sessionDone = !!st && !!live && !live.ongoing && !!live.sim && live.sim.t >= live.sim.duration - 1;
-  const trophyKey = panels.includes("trophies") && live && live.raw && (live.ongoing || sessionDone) ? `${live.sessionKey}:${live.type}:${sessionDone ? "fine" : Math.floor(((st && st.t) || 0) / 60)}` : null;
-  const trophies = React.useMemo(() => { try { return trophyKey ? computeGpTrophies(live.raw, { type: live.type }) : null; } catch (e) { return null; } }, [trophyKey]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const nop = () => {};
-  const panel = (id, large) => {
-    const head = (PC_PANEL_UI[id] || [])[2];
-    if (id === "mappa") return (
-      <PcCard id={id} title={head}>
-        <div data-ss-map="" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          {track ? <LiveMap track={track} st={st} big svgStyle={{ width: "100%", height: "100%" }} /> : pcNote("Mappa non disponibile")}
-        </div>
-      </PcCard>
-    );
-    if (id === "quadrante") {
-      const can = !!st && isRaceType(st.type) && !!track && track.lenM > 0;
-      return <PcCard id={id} title={head}>{can ? <LivePitDial race={race} st={st} track={track} live={live} /> : pcNote("Il quadrante dei box si vede durante le gare e le Sprint.")}</PcCard>;
-    }
-    if (id === "trophies") {
-      const all = trophies && Array.isArray(trophies.all) ? trophies.all.slice(0, large ? 16 : 8) : [];
-      return (
-        <PcCard id={id} title={head + (all.length && !sessionDone ? " · PROVVISORI" : "")}>
-          {all.length ? all.map(t => (
-            <div key={t.id} data-pc-trophy={t.id} style={{ display: "flex", alignItems: "baseline", gap: 6, padding: "3px 0", borderTop: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 10.5, color: C.text }}>
-              <span style={{ flex: "none", fontFamily: F_HEAD, fontWeight: 800 }}>{t.name}</span>
-              <span style={{ flex: 1, minWidth: 0, color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.stat}</span>
-              <span style={{ flex: "none", fontFamily: F_HEAD, fontWeight: 800, color: C.gold }}>{t.who}</span>
-            </div>
-          )) : pcNote(live && live.ongoing ? "I trofei della sessione arrivano coi primi giri." : "I B&T Trophies compaiono durante la sessione in diretta o a fine Replay.")}
-        </PcCard>
-      );
-    }
-    return <SsWidget id={id} h={large || id === "classifica" || id === "gomme" || id === "settori" ? 4 : 3} st={st} live={live} race={race} standings={standings} prefs={prefs} setPrefs={nop} onPicker={nop} vote={{}} onVote={nop} chat={chat} blocked={[]} />;
-  };
-  const label = id => (PC_PANEL_UI[id] || [])[1] || id;
-  const cars = st ? [...st.cars].sort((a, b) => (a.dnf ? 99 : a.pos) - (b.dnf ? 99 : b.pos)) : [];
-  const smallBtn = (txt, attrs, onClick, on, dis) => (
-    <button className="pcx-press" {...attrs} disabled={dis} onClick={onClick}
-      style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 26, padding: "0 10px", borderRadius: 13, border: `1px solid ${on ? PCX.yellow : PCX.btnLine}`, background: on ? "rgba(250,204,21,.14)" : "rgba(17,17,19,.92)", color: dis ? PCX.ring : PCX.text, fontFamily: F_HEAD, fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>{txt}</button>
-  );
-  return (
-    <div data-pc-ui="" data-pc-dash="" style={{ position: "fixed", inset: 0, overflowY: "auto", overflowX: "hidden", background: "#000", color: PCX.text }}>
-      {/* sul PC le schede si guardano: niente freccette e tasti nelle loro testate; ogni scheda riempie il suo posto */}
-      <style>{PC_CSS + "[data-pc-panel] > [data-ss-widget],[data-pc-bigbox] > [data-ss-widget]{flex:1 1 auto;min-width:0}[data-pc-dash] [data-ss-widget] > div:first-child > span[aria-hidden=\"true\"], [data-pc-dash] [data-ss-widget] > div:first-child > button{display:none!important}"}</style>
-      <div data-pc-zoom={zoom.toFixed(2)} style={{ zoom, padding: "10px 14px 14px", minHeight: `calc(100vh / ${zoom})`, boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
-        <PcSsHead race={race} live={live} st={st} name={name} edit={edit} onEdit={() => setEdit(e => !e)} />
-        {edit && (
-          <div data-pc-editbar="" style={{ marginTop: 10, padding: "10px 12px", borderRadius: 12, background: "rgba(24,24,28,.96)", border: `1px solid ${C.border}`, display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-              <span style={{ fontFamily: F_BODY, fontSize: 11, fontWeight: 700, color: C.muted, marginRight: 4 }}>Pannelli ({panels.length}):</span>
-              {PairLogic.PANELS.map(id => { const on = panels.includes(id); return <React.Fragment key={id}>{smallBtn(label(id), { "data-pc-chip": id, "aria-pressed": on ? "true" : "false" }, () => onPanels(PairLogic.togglePanel(panels, id)), on)}</React.Fragment>; })}
-            </div>
-            {cars.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                <span style={{ fontFamily: F_BODY, fontSize: 11, fontWeight: 700, color: C.muted, marginRight: 4 }}>Pilota della telemetria:</span>
-                {cars.map(c => <React.Fragment key={c.id}>{smallBtn(<><span aria-hidden="true" style={{ width: 3, height: 12, borderRadius: 2, background: c.color }} />{c.code}</>, { "data-pc-tel": c.id, "aria-pressed": prefs.tel === c.id ? "true" : "false" }, () => onTel(c.id), prefs.tel === c.id)}</React.Fragment>)}
-              </div>
-            )}
-            <span style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>Le frecce sui pannelli li spostano. Quello che cambi qui lo vede anche il telefono, e viceversa.</span>
-          </div>
-        )}
-        {panels.length ? (
-          // "dense": se Gomme (a tutta larghezza) lascia un buco a fine riga, lo riempie il pannello dopo
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr)", gridAutoRows: "226px", gridAutoFlow: "row dense", gap: 10, marginTop: 10 }}>
-            {panels.map((id, k) => (
-              <div key={id} data-pc-panel={id} style={{ position: "relative", gridColumn: id === "gomme" ? "1 / -1" : "auto", minWidth: 0, minHeight: 0, display: "flex", animation: "pcxin .4s ease-out both" }}>
-                {panel(id)}
-                {!edit && <button data-pc-open="" aria-label={`Ingrandisci ${label(id)}`} onClick={() => setBig(id)} style={{ position: "absolute", inset: 0, background: "transparent", border: "none", borderRadius: 12, cursor: "zoom-in" }} />}
-                {edit && (
-                  <div style={{ position: "absolute", inset: 0, borderRadius: 12, border: `1.5px dashed ${PCX.yellow}`, background: "rgba(0,0,0,.35)", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 6, padding: 8 }}>
-                    {smallBtn("← Prima", { "data-pc-shift": "prima", "aria-label": `${label(id)}: prima` }, () => onPanels(PairLogic.movePanel(panels, id, -1)), false, k === 0)}
-                    {smallBtn("Dopo →", { "data-pc-shift": "dopo", "aria-label": `${label(id)}: dopo` }, () => onPanels(PairLogic.movePanel(panels, id, 1)), false, k === panels.length - 1)}
-                    {smallBtn("Togli", { "data-pc-remove": "", "aria-label": `Togli ${label(id)}` }, () => onPanels(PairLogic.togglePanel(panels, id)))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div data-pc-empty="" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontFamily: F_BODY, fontSize: 14, color: PCX.muted, padding: 24 }}>Nessun pannello acceso: sceglili dal telefono o con Modifica qui sopra.</div>
-        )}
-      </div>
-      {big && (
-        <div data-pc-big={big} role="dialog" aria-modal="true" aria-label={label(big)} onKeyDown={e => { if (e.key === "Escape") setBig(null); }} onClick={e => { if (e.target === e.currentTarget) setBig(null); }}
-          style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: "3vh 4vw", boxSizing: "border-box" }}>
-          <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
-            <button ref={bigClose} className="pcx-press" data-pc-big-close="" aria-label="Chiudi" onClick={() => setBig(null)}
-              style={{ alignSelf: "flex-end", flex: "none", display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 14px", borderRadius: 20, background: "rgba(17,17,19,.95)", border: `1px solid ${PCX.btnLine}`, color: PCX.text, fontFamily: F_HEAD, fontSize: 14, fontWeight: 800 }}>
-              <PcIco d="close" size={18} />Chiudi
-            </button>
-            {/* le percentuali non risentono dello zoom: 100% è tutto il riquadro, ingrandite sono le scritte */}
-            <div style={{ zoom, width: "100%", flex: 1, minHeight: 0, display: "flex" }}>
-              <div data-pc-bigbox="" style={{ flex: 1, display: "flex", minWidth: 0, minHeight: 0 }}>{panel(big, true)}</div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 const pcId = v => typeof v === "string" || (typeof v === "number" && isFinite(v));
 function pcPrefsOf(p) {
   const o = p && typeof p === "object" && !Array.isArray(p) ? p : {};
@@ -7375,7 +7238,7 @@ function EndSpy({ onEnd }) {
   }, []);
   return <div ref={ref} data-end-spy="" aria-hidden="true" style={{ height: 1 }} />;
 }
-function RaceScreen({ onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null }) {
+function RaceScreen({ onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null }) {
   const [pitOpen, setPitOpen] = useState(null);   // 1/11 notte: pilota con le gomme dei pit aperte (scheda Gomme)
   const [trophyPage, setTrophyPage] = useState(false);   // 8/11: pagina dei B&T Trophies
   useBack(trophyPage, () => setTrophyPage(false));
@@ -7457,6 +7320,7 @@ function RaceScreen({ onOpenArchive = null, champion = null, proUnlocked = [], p
         </div>
       </div>
       )}
+      {onSeasonMap && <MapButton attr={{ "data-season-map-open": "" }} label="Mappa della stagione" sub={`I ${races.length} Gran Premi sul globo · ${done} corsi`} onClick={onSeasonMap} />}
       {!st && realLive && of1 && of1.raceId === realLive.id && of1.status !== "idle" && of1.status !== "ok" && <Of1Status of1={of1} standings={standings} onRefresh={onOf1Refresh} />}
       {st && liveRace && st.type === "RACE" && <DotdCard st={st} race={liveRace} vote={dotdVote || {}} onVote={onDotdVote} />}
       {st && liveRace && st.finished && isRaceType(st.type) && (() => { const key = liveRace.id + ":" + st.type; return (
@@ -13012,6 +12876,9 @@ function App() {
   // 21/11: Profilo → Codice promo. Il documento dei codici si legge solo adesso (KINDS.promo è lazy).
   const [promoOpen, setPromoOpen] = useState(false);
   useBack(promoOpen, () => setPromoOpen(false));
+  // 5/12: mappa Mapbox a tutto schermo (Mappa della stagione nella Race, Vedi sulla mappa nel circuito)
+  const [mapSheet, setMapSheet] = useState(null);   // null | { mode: "stagione" } | { mode: "circuito", circuitId, title }
+  useBack(!!mapSheet, () => setMapSheet(null));
   const redeemPromo = code => {
     if (guest || !account || !account.email) return Promise.resolve({ ok: false, why: "ospite" });
     if (userDataWait()) return Promise.resolve({ ok: false, why: "attesa" });
@@ -13552,9 +13419,21 @@ function App() {
   const pcPanelsRef = useRef(pcPanels); pcPanelsRef.current = pcPanels;
   const ssPrefsRef = useRef(ssPrefs); ssPrefsRef.current = ssPrefs;
   const pcRemoteOpen = pcView === "remote";
+  // 5/12: replay comandato dal PC (pcCmd): il telefono va allo stesso punto, con la stessa velocità, se rivede la
+  // stessa sessione. Il primo comando che trova quando si collega è vecchio: lo ricorda senza eseguirlo.
+  const liveNowRef = useRef(live); liveNowRef.current = live;
+  const pcCmdSeen = useRef({ code: null, n: null });
+  const applyPcCmd = cmd => {
+    const lv = liveNowRef.current;
+    if (!isOf1Live(lv) || lv.ongoing || !lv.sim || String(lv.sessionKey) !== String(cmd.key)) return;
+    lv.sim.jumpTo(Math.max(0, Math.min(lv.sim.duration, cmd.t))); syncNotices(lv);
+    const next = { ...replayRef.current, playing: cmd.playing, speed: cmd.speed };
+    replayRef.current = next; setReplay(next); setLiveTick(n => n + 1);
+  };
   useEffect(() => {
     if (!pcLink) return undefined;
     let off = false;
+    if (pcCmdSeen.current.code !== pcLink.code) pcCmdSeen.current = { code: pcLink.code, n: null };
     const look = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       dbGet("pair", pcLink.code).then(d => {
@@ -13562,6 +13441,10 @@ function App() {
         if (!d || (account && d.owner !== account.uid)) { pcSetLink(null); setPcRemote(null); setPcView(v => (v ? "intro" : null)); showToast("Il collegamento col PC è finito"); return; }
         const pc = d.pc && d.pc.seen === pcLink.at ? d.pc : null;
         setPcRemote(r => (pc && (!r || r.n !== pc.n) ? { n: pc.n, seenAt: nowMs(), ua: pc.ua } : r));
+        const cmd = PairLogic.cleanCmd(d.pcCmd), seen = pcCmdSeen.current;
+        if (cmd && seen.n == null) seen.n = cmd.n;
+        else if (cmd && cmd.n > seen.n) { seen.n = cmd.n; applyPcCmd(cmd); }
+        else if (!cmd && seen.n == null) seen.n = 0;
         if (Date.now() - pcMineAt.current <= 6000) return;
         if (Array.isArray(d.panels)) {
           const dp = PairLogic.cleanPanels(d.panels);
@@ -13619,9 +13502,23 @@ function App() {
   // Sul PC: stessa sessione rivista del telefono → stesso punto e stessa velocità (salta se è lontano più di 4 s × velocità).
   const pcClock = PAGE.pc && pcScr.doc && pcScr.doc.clock && typeof pcScr.doc.clock === "object" ? pcScr.doc.clock : null;
   const pcClockSig = pcClock ? [pcClock.key, pcClock.t, pcClock.playing, pcClock.speed, pcClock.at].join(":") : null;
+  // 5/12 (diretta PC col replay): i comandi dati sul PC valgono subito qui e vanno al telefono (pcCmd); per 9 secondi
+  // il punto che scrive il telefono non li riporta indietro (il telefono li legge entro ~6 secondi).
+  const pcCmdAt = useRef(0);
+  const pcReplay = cmd => {
+    if (!isOf1Live(live) || live.ongoing || !live.sim) return;
+    if (cmd.t != null && isFinite(cmd.t)) { live.sim.jumpTo(Math.max(0, Math.min(live.sim.duration, cmd.t))); syncNotices(live); }
+    const next = { ...replayRef.current, ...(cmd.playing != null ? { playing: !!cmd.playing } : {}), ...(cmd.speed != null ? { speed: PairLogic.speedOk(cmd.speed) } : {}) };
+    if (cmd.playing != null || cmd.speed != null) { replayRef.current = next; setReplay(next); }
+    setLiveTick(n => n + 1);
+    if (cmd.local || !pcScr.code) return;
+    pcCmdAt.current = Date.now();
+    dbSet("pair", pcScr.code, { pcCmd: { key: live.sessionKey, t: Math.round(live.sim.t * 10) / 10, playing: !!next.playing, speed: next.speed, n: Date.now() } }, { fields: ["pcCmd"] }).catch(() => {});
+  };
   useEffect(() => {
     if (!pcClock || !isOf1Live(live) || live.ongoing || !live.sim || live.sessionKey !== pcClock.key) return;
-    const speed = pcClock.speed === 60 ? 60 : 10, playing = pcClock.playing === true;
+    if (Date.now() - pcCmdAt.current < 9000) return;
+    const speed = PairLogic.speedOk(pcClock.speed), playing = pcClock.playing === true;
     const t = Math.max(0, Math.min(live.sim.duration, (Number(pcClock.t) || 0) + (playing ? 1.25 * speed : 0)));
     if (Math.abs(live.sim.t - t) > (playing ? 4 * speed : 1)) { live.sim.jumpTo(t); syncNotices(live); }
     setReplay(r => (r.playing === playing && r.speed === speed ? r : { ...r, playing, speed }));
@@ -13721,6 +13618,7 @@ function App() {
     return () => { off = true; if (h && h.remove) h.remove(); };
   }, []);
   if (PAGE.pc) {
+    liveShown.current = !!live;   // 5/12: sul PC la diretta è sempre a schermo (il replay deve muoversi)
     const d = pcScr.doc;
     if (pcScr.state !== "collegato" || !d) return <PcWaitScreen code={pcScr.code} since={pcScr.since} resuming={pcScr.state === "riprendo"} />;
     if (!d.pro) return <PcProScreen name={d.name} />;
@@ -13728,7 +13626,13 @@ function App() {
     const own = pcOwn && Date.now() - pcOwn.at < 8000 ? pcOwn : null;
     const panels = own && own.panels ? own.panels : PairLogic.cleanPanels(d.panels);
     const prefs = own && "tel" in own ? { ...pcPrefsOf(d.prefs), tel: own.tel } : pcPrefsOf(d.prefs);
-    return <PcDashboard name={typeof d.name === "string" ? d.name.slice(0, 30) : ""} chat={chats.find(c => c.id === "generale")} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={pcSt} standings={shownStandings} panels={panels} prefs={prefs} onPanels={l => pcOwnPut({ panels: PairLogic.cleanPanels(l) })} onTel={id => pcOwnPut({ tel: id })} />;
+    return (
+      <Suspense fallback={<LazyWait full />}>
+        <DirettaPc name={typeof d.name === "string" ? d.name.slice(0, 30) : ""} chat={chats.find(c => c.id === "generale")} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} races={races}
+          live={live} st={pcSt} standings={shownStandings} panels={panels} prefs={prefs} replay={replay} onReplay={pcReplay}
+          onPanels={l => pcOwnPut({ panels: PairLogic.cleanPanels(l) })} onTel={id => pcOwnPut({ tel: id })} />
+      </Suspense>
+    );
   }
   if (account === undefined && !guest) {   // si aspetta Authentication: forse c'è già una sessione
     return shell(
@@ -13861,7 +13765,7 @@ function App() {
 
   let body;
   if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} />;
-  else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} />;
+  else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} onMap={(id, title) => setMapSheet({ mode: "circuito", circuitId: id, title })} />;
   else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
   else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
@@ -13909,7 +13813,7 @@ function App() {
       </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => { setIgFrom("tab"); setView("instagram"); }} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
-    else if (tab === "race") body = <RaceScreen onOpenArchive={openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => proGate("ss", () => setSsOpen(true))} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
+    else if (tab === "race") body = <RaceScreen onSeasonMap={() => setMapSheet({ mode: "stagione" })} onOpenArchive={openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => proGate("ss", () => setSsOpen(true))} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
@@ -14006,6 +13910,7 @@ function App() {
         {telemetry && live && liveSt && <TelemetryModal live={live} st={liveSt} carId={telemetry.carId} lapNo={telemetry.lapNo} sector={telemetry.sector} onClose={() => setTelemetry(null)} />}
         {infoModal && <InfoModal title={infoModal.title} body={infoModal.body} extra={infoModal.credits ? <CommonsCredits /> : null} onClose={() => setInfoModal(null)} />}
         {helmetOpen && <HelmetEditor helmet={helmet} onSave={v => { if (!userDataWait()) setHelmet(v); }} onClose={() => setHelmetOpen(false)} />}
+        {mapSheet && <Suspense fallback={<LazyWait full />}><MappaSheet races={races} mode={mapSheet.mode} circuitId={mapSheet.circuitId || null} title={mapSheet.title || ""} onClose={() => setMapSheet(null)} /></Suspense>}
         {promoOpen && <PromoSheet guest={guest || !account} onRedeem={redeemPromo} onLogin={() => { setPromoOpen(false); needLogin("Per usare un codice promo serve un account."); }} onClose={() => setPromoOpen(false)} />}
         {themeOpen && <LookScreen theme={theme} favTeam={favTeam} look={look} iconInfo={iconInfo} onPickTheme={v => { if (!userDataWait()) setTheme(v); }} onLook={v => { if (!userDataWait()) setLook(cleanLook(v)); }} onApplyIcon={applyIcon} onClose={() => setThemeOpen(false)} />}
         {picker === "team" && <PickerModal title="SCUDERIA DEL CUORE" selected={favTeam} onPick={v => { if (!userDataWait()) setFavTeam(v); }} onClose={() => setPicker(null)}
@@ -14037,4 +13942,5 @@ export default App;
 // Usati dalle prove della 2.0 dentro la pagina (nell'anteprima erano variabili globali).
 export { weekendWeather, RACES_INIT, premiumOffer, of1NeedsReload };
 // Usati dai file caricati a parte (React.lazy):
+export { FantaL, RadioBus, of1RadiosAt };
 export { ABOUT_INIT, AeroCalc, BIRTH_YEARS, BtWeekend, C, CHANGELOG, CIRCUIT_IDS, CarSilhouette, ClashTool, DRIVERS, DnfRow, DnfTile, DotdVote, DriverFace, EntityPicker, F1_DISCLAIMER, FLAG_UI, FOLLOW_STEPS, F_BODY, F_HEAD, FanTypePicker, GARAGE_COLS, GARAGE_GAP, GameHeader, GarageIcon, GhostLap, GuideTool, Headshot, HelmetArt, Icon, InsightBanner, InsightPopup, LED_RED, LiveMap, LiveNotice, MEDAL, MEDAL_INFO, Medal, NumPad, OF1_SRC, OdometerYears, PRIVACY_URL, PW_SHOWN, PitDialView, PitStopGame, Podium, PremiumLockCard, PwEye, RADIO_EMPTY, RaceControlList, RadioList, RollNumber, SESSION_DEL, SILLY_SEATS, SOCIAL_NAME, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, SubHeader, TEAMS, TIMING, TREND_DOWN, TREND_UP, TYRES_EMPTY, TeamBadge, Toggle, TracksideScreen, WX_EMPTY, Watermark, alpha, camAvail, copyText, dialPlace, driverById, driverCode, fanLabel, fmtBirth, fmtDMY, fmtGap, fmtK, fmtLapMs, fmtRome, fmtSec, followOf, ghostForNow, ghostInfo, ghostSessions, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, madeTag, memoFmt, nativeShareKind, nfcPlug, nowMs, openUrl, predLabel, prefersReduced, raceStartMs, radioFeed, sessionLabelIt, sessionName, sessionWeather, shareNative, shortCircuit, sillyName, ssChosen, teamById, trackOf, trendStyle, trialDaysLeft, tyreUi, useBack, useCommonsPhoto, useKeepAwake, withBtData, yearsLabel };
