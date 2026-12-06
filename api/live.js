@@ -5,12 +5,13 @@
 // restano 15 secondi nella cache di Vercel e in memoria, così tanti telefoni fanno poche richieste (limite: 60/min).
 // GET /api/live?p=laps&session_key=9876  → la risposta di OpenF1 (stesso formato)
 // GET /api/live?check=1                   → { ok, reason } (le credenziali funzionano? senza mostrarle)
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 const OF1 = "https://api.openf1.org";
 const ALLOWED = ["sessions", "meetings", "drivers", "laps", "stints", "pit", "position", "intervals", "race_control", "team_radio", "weather", "session_result", "car_data", "starting_grid"];
 const CACHE_S = 15;   // l'app chiede ~12 indirizzi ogni 15 s: con 15 s di cache OpenF1 ne riceve al massimo ~48 al minuto (limite 60)
 const PART_OK = /^[a-z_]+(%3[cCeE](=|%3[dD])?|<=?|>=?|=)[A-Za-z0-9_.:%+-]*$/;
 
-function createLive({ fetchImpl = (...a) => fetch(...a), env = process.env, now = () => Date.now() } = {}) {
+function createLive({ fetchImpl = fetchT, env = process.env, now = () => Date.now() } = {}) {
   let tok = null, tokExp = 0;
   const mem = new Map();   // url → { at, status, body }
   async function token(force) {

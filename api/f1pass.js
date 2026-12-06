@@ -8,10 +8,11 @@
 // In Firestore f1pass/<impronta segreta dell'ID> = { uid, at }: mai l'ID in chiaro, mai l'email. Lo scrive solo questa
 // funzione (account di servizio). Un account eliminato o disattivato non rientra: il legame si cancella.
 const { send, jsonBody, createGoogle } = require("./_lib/pay");
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 
 const DEVICE = /^[0-9a-fA-F]{8,64}$/;   // ANDROID_ID: 16 cifre esadecimali (qualche telefono vecchio ne ha meno)
 
-function createF1Pass({ fetchImpl = (...a) => fetch(...a), env = process.env, now = () => Date.now(), google = null } = {}) {
+function createF1Pass({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null } = {}) {
   return async function handler(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");

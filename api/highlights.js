@@ -4,10 +4,11 @@
 // pubblica @formula1. La cache di Vercel tiene la risposta 30 minuti.
 // GET /api/highlights → { source, updated, items: [{ id, title, link, thumb, date }] }
 const { CHANNEL_ID, FEED, parseFeed, channelFromPage } = require("../src/services/highlights");
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 
 const UA = { "User-Agent": "Sector4/2.0 https://bt-app-2.vercel.app", Accept: "application/atom+xml, text/xml, */*" };
 async function feedOf(id) {
-  const r = await fetch(FEED(id), { headers: UA });
+  const r = await fetchT(FEED(id), { headers: UA });
   return r && r.ok ? parseFeed(await r.text()) : null;
 }
 
@@ -16,7 +17,7 @@ module.exports = async (req, res) => {
   try {
     let items = await feedOf(process.env.F1_YT_CHANNEL || CHANNEL_ID).catch(() => null);
     if (!items || !items.length) {
-      const page = await fetch("https://www.youtube.com/@formula1", { headers: { ...UA, Accept: "text/html" } }).then(r => (r && r.ok ? r.text() : ""), () => "");
+      const page = await fetchT("https://www.youtube.com/@formula1", { headers: { ...UA, Accept: "text/html" } }).then(r => (r && r.ok ? r.text() : ""), () => "");
       const id = channelFromPage(page);
       if (id) items = await feedOf(id).catch(() => null);
     }

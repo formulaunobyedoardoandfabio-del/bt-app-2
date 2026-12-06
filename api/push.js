@@ -7,6 +7,7 @@
 // "prenota" pushlog/<id> (si crea solo se non c'è). Chiunque la chiami, al massimo fa partire ciò che l'admin ha scritto.
 // Segreto: FIREBASE_SERVICE_ACCOUNT nelle variabili di Vercel (lo stesso dei pagamenti), mai nell'app né su GitHub.
 const { send, createGoogle } = require("./_lib/pay");
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 
 const TOPIC = "novita";
 const WINDOW_MS = 15 * 60000, MAX = 3;
@@ -32,7 +33,7 @@ function message(n) {
 }
 const docId = id => String(id).replace(/[^0-9A-Za-z_-]/g, "_").slice(0, 100) || "x";
 
-function createPush({ fetchImpl = (...a) => fetch(...a), env = process.env, now = () => Date.now(), google = null } = {}) {
+function createPush({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null } = {}) {
   return async function handler(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");

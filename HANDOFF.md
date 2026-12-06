@@ -1868,3 +1868,7 @@ Richiesta 16:30 (design "Fine stagione" PdSh3h9VJMNVqoADPJxV4a, scelta: prima la
   schermo (+ lista da automatizzare), podio ultima gara, pilota/scuderia del giorno votati dai tifosi, pagelle vere,
   strategia gomme, "Box o fuori".
 Verified: `node test/build-test.js && JOBS=3 bash test/logs/run-some.sh run151-fine-stagione offseason run150-wrapped run145-avvento`
+
+## 6/12 sera: tempo massimo sulle chiamate del server
+- `api/_lib/net.js` `fetchT` (10 s, AbortSignal.timeout): usato da tutte le funzioni in `api/` (Google, Stripe, OpenF1,
+  MET Norway, YouTube) al posto di `fetch`. Prova: `node test/unit/net-timeout.test.js` (+ prove delle API invariate, passate).

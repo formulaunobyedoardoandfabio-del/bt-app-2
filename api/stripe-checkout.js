@@ -5,8 +5,9 @@
 // - coffee: pagamento singolo con il prezzo STRIPE_PRICE_COFFEE ("Offrici un caffè"); l'email è facoltativa.
 // Si torna sempre al sito (SITE_URL o https://bt-app-2.vercel.app): mai a indirizzi mandati da fuori.
 const { SITE, EMAIL, send, jsonBody, form } = require("./_lib/pay");
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 
-function createCheckout({ fetchImpl = (...a) => fetch(...a), env = process.env } = {}) {
+function createCheckout({ fetchImpl = fetchT, env = process.env } = {}) {
   return async function handler(req, res) {
     const site = String(env.SITE_URL || SITE).replace(/\/+$/, "");
     res.setHeader("Access-Control-Allow-Origin", site);

@@ -5,12 +5,13 @@
 // Scrive SOLO questi campi di users/<email>: isPremium, plan, premiumSource ("stripe"), premiumUntil, stripeSubscriptionId,
 // stripeCustomerId (account.js li lascia stare: li cambia solo il server). Il caffè non scrive niente.
 const { send, rawBody, stripeSigOk, createGoogle } = require("./_lib/pay");
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 
 const ON = ["active", "trialing", "past_due"];   // past_due: Stripe sta ancora riprovando la carta
 const em = s => (typeof s === "string" ? s.trim().toLowerCase() : "");
 const periodEnd = o => { const t = o.current_period_end || (o.items && o.items.data && o.items.data[0] && o.items.data[0].current_period_end); return t ? t * 1000 : null; };
 
-function createWebhook({ fetchImpl = (...a) => fetch(...a), env = process.env, now = () => Date.now(), google = null } = {}) {
+function createWebhook({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null } = {}) {
   const G = google || createGoogle({ fetchImpl, env, now });
   return async function handler(req, res) {
     if (req.method !== "POST") return send(res, 405, { ok: false, reason: "method" });

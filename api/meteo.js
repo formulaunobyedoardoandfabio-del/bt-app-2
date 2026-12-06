@@ -4,6 +4,7 @@
 // Gratis anche per uso commerciale, citando la fonte (CC BY 4.0 / NLOD 2.0). Nessuna chiave.
 // GET /api/meteo?c=us-2012 → { circuitId, source, updated, hours: [{ t, step, temp, wind, hum, rain, sym }] }
 const { CIRCUIT_COORDS, MET_URL, USER_AGENT, shapeForecast } = require("../src/services/meteo");
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -11,7 +12,7 @@ module.exports = async (req, res) => {
   const pos = CIRCUIT_COORDS[id];
   if (!pos) { res.setHeader("Cache-Control", "public, max-age=3600"); res.status(400).json({ error: "Circuito sconosciuto" }); return; }
   try {
-    const r = await fetch(`${MET_URL}?lat=${pos[0]}&lon=${pos[1]}`, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" } });
+    const r = await fetchT(`${MET_URL}?lat=${pos[0]}&lon=${pos[1]}`, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" } });
     const out = r && r.ok ? shapeForecast(await r.json()) : null;
     if (!out) { res.setHeader("Cache-Control", "no-store"); res.status(502).json({ error: "MET Norway non ha risposto" }); return; }
     const exp = Date.parse((r.headers && r.headers.get && r.headers.get("expires")) || "");

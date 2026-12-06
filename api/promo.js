@@ -16,6 +16,7 @@ const { send, jsonBody, createGoogle } = require("./_lib/pay");
 const PR = require("../src/logic/promo");
 const AV = require("../src/logic/advent");
 const { DEVICE } = require("./f1pass");
+const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
 
 async function avvento(b, G, u, t) {
   const box = Number(b.box), year = AV.romeYear(t), kind = AV.codeBoxes(AV.seedOf(u.email), year)[box];
@@ -49,7 +50,7 @@ async function riscatta(b, G, u, t) {
   return { ok: true, days: Math.max(1, Math.min(365, Math.floor(Number(c.days) || AV.DAYS[c.kind]))), kind: c.kind };
 }
 
-function createPromo({ fetchImpl = (...a) => fetch(...a), env = process.env, now = () => Date.now(), google = null } = {}) {
+function createPromo({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null } = {}) {
   return async function handler(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");

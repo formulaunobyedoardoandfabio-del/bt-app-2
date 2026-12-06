@@ -4,6 +4,7 @@
 //   FIREBASE_SERVICE_ACCOUNT (il JSON dell'account di servizio scaricato dalla console di Firebase).
 // Niente librerie: Stripe e Google si chiamano con fetch, le firme con crypto di Node.
 const crypto = require("crypto");
+const { fetchT } = require("./net");   // 6/12: chiamate esterne con un tempo massimo
 
 const SITE = "https://bt-app-2.vercel.app";
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
@@ -60,7 +61,7 @@ function stripeSigOk(payload, header, secret, nowS, tolS = 300) {
 
 // ── Google (Firestore con l'account di servizio) ──
 const b64u = b => Buffer.from(b).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-function createGoogle({ fetchImpl = (...a) => fetch(...a), env = process.env, now = () => Date.now() } = {}) {
+function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.now() } = {}) {
   let tok = null, exp = 0, sa = null;
   function account() {
     if (sa) return sa;
