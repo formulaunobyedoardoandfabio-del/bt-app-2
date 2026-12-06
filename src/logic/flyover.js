@@ -4,6 +4,26 @@
 const R = 6371000;
 const rad = d => (d * Math.PI) / 180, deg = r => (r * 180) / Math.PI;
 const INTRO_MS = 3200, LAP_MS = 38000;
+// 6/12 sera (Edoardo, come le presentazioni TV): titolo, globo col round, ripresa dall'alto sul satellite, poi la pista
+// in 3D su fondo notte coi numeri del circuito in due pagine. Tempi in ms dall'inizio.
+const T = { globe: 2600, aerial: 6200, map: 13000, stats2: 20500, end: 28000 };
+// la pista come nastro largo `w` metri (poligono attorno al tracciato), per alzarla in 3D sulla mappa
+function ribbon(coords, w = 9) {
+  if (!Array.isArray(coords) || coords.length < 3) return null;
+  const n = coords.length, L = [], Rr = [];
+  for (let i = 0; i < n; i++) {
+    const a = coords[Math.max(0, i - 1)], b = coords[Math.min(n - 1, i + 1)], p = coords[i];
+    const k = Math.cos(rad(p[1]));
+    let dx = (b[0] - a[0]) * k, dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+    const off = w / 111320;   // metri in gradi di latitudine
+    L.push([p[0] - (dy * off) / k, p[1] + dx * off]);
+    Rr.push([p[0] + (dy * off) / k, p[1] - dx * off]);
+  }
+  const ring = L.concat(Rr.reverse());
+  ring.push(ring[0]);
+  return ring;
+}
 
 function dist(a, b) {
   const dLat = rad(b[1] - a[1]), dLng = rad(b[0] - a[0]);
@@ -69,4 +89,4 @@ function facts(info) {
 // quale numero si vede al punto `frac` (0..1) del giro: ognuno per la stessa parte del giro
 const factIndex = (n, frac) => (n > 0 ? Math.min(n - 1, Math.floor(Math.max(0, frac) * n)) : -1);
 
-module.exports = { INTRO_MS, LAP_MS, dist, buildPath, at, bearing, bearingAt, smoothAngle, ease, sAt, facts, factIndex };
+module.exports = { T, ribbon, INTRO_MS, LAP_MS, dist, buildPath, at, bearing, bearingAt, smoothAngle, ease, sAt, facts, factIndex };

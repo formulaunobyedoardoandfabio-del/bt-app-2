@@ -1926,3 +1926,13 @@ Presentazione "come in TV" (concetto, non copia) + onboard virtuale: stessa base
   (Marker Mapbox con asta e punto sul tracciato, 160 m davanti alla telecamera) che entra a ogni numero nuovo.
 - Riquadro in alto con X (44 px) e linea sottile del giro. Satellite meno scuro (luminosità 0,8, saturazione -0,35).
 - Ancora da fare (dati che servono, vedi piano): numeri delle curve e settori sulla pista, soste sulle curve.
+
+## 6/12 23:50: presentazione rifatta sulla scaletta delle grafiche TV (video F1 2024 Bahrain di Edoardo)
+Scaletta ufficiale vista nei fotogrammi: titolo GP → globo col calendario e cartello "Round N" → ripresa aerea →
+pista 3D neon su fondo blu notte con pannello numeri a sinistra (lunghezza km/miglia, full throttle, record) →
+settori 1/2/3 colorati con etichette → zone DRS → velocità max, curve, dislivello → numeri delle curve → gomme Pirelli.
+Fatto (dati veri, stile nostro): titolo con stagione, globo + cartello round, satellite inclinato che gira, fondo notte
++ pista alzata in 3D (fill-extrusion, nastro da `Fly.ribbon`), pannello a sinistra in 2 pagine (lunghezza km e miglia,
+curve | record, giri e km, primo GP), schermo intero senza intestazione né striscia dei GP, X sempre in alto a destra.
+Tempi in `Fly.T`. run147 3 su 3. NON fatti per mancanza di dati: settori, DRS, numeri delle curve sulla pista
+(MultiViewer + allineamento, vedi piano), full throttle, velocità max, dislivello, gomme (dati Pirelli da inserire).

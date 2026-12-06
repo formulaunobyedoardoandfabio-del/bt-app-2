@@ -7,7 +7,7 @@ import MappaGP from "./MappaGP";
 import GEO from "../data/circuit-geo.json";
 import INFO from "../data/circuit-info.json";
 import LINES from "../data/circuit-lines.json";
-import { facts as tourFacts, factIndex } from "../logic/flyover";
+import { facts as tourFacts } from "../logic/flyover";
 
 const BG = "#07080B", LINE = "#262B36", MUTED = "#A1A7B3", FAINT = "#7C8392";
 const FH = "'Titillium Web', sans-serif", FB = "'Work Sans', sans-serif";
@@ -42,6 +42,25 @@ const TOUR_CSS = `
 @keyframes tourIn{from{opacity:0;transform:translateY(10px)}}
 @keyframes tourFact{from{opacity:0;transform:translateY(8px)}}
 @media (prefers-reduced-motion:reduce){.tour-top,.tour-bottom,.tour-end,.tour-fact{animation:none}}
+.tv-x{position:absolute;top:12px;right:12px;background:rgba(7,8,11,.7)}
+.tour-top{right:68px}
+.tv-title{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:0 28px;background:linear-gradient(90deg,rgba(7,8,20,.92),rgba(7,8,20,.55) 70%,rgba(7,8,20,.2));color:#fff;font-family:"Titillium Web",system-ui,sans-serif}
+.tv-title>*{animation:tvIn .5s cubic-bezier(.2,.8,.2,1) both}
+.tv-title .tv-bar{display:block;width:56px;height:6px;border-radius:3px;margin-bottom:14px;animation-delay:0ms}
+.tv-title small{font-size:13px;font-weight:700;letter-spacing:.6px;color:#C9CFDA;animation-delay:90ms}
+.tv-title b{font-style:italic;font-weight:900;font-size:42px;line-height:1.02;text-transform:uppercase;animation-delay:180ms}
+.tv-title em{font-style:normal;font-size:16px;color:#C9CFDA;margin-top:6px;animation-delay:270ms}
+.tv-round{position:absolute;left:50%;top:58%;transform:translate(-50%,-50%);min-width:200px;padding:12px 18px;border-radius:14px;background:rgba(10,13,38,.82);border:1px solid rgba(255,255,255,.18);color:#fff;font-family:"Titillium Web",system-ui,sans-serif;text-align:left;animation:tvPop .45s cubic-bezier(.2,.9,.25,1.15) both}
+.tv-round small{display:block;font-size:13px;font-weight:700;color:#C9CFDA}
+.tv-round b{display:block;font-weight:900;font-size:30px;line-height:1.05;text-transform:uppercase;letter-spacing:.5px}
+.tv-stats{position:absolute;left:12px;top:50%;transform:translateY(-38%);width:min(52%,230px);display:flex;flex-direction:column;gap:12px;padding:14px 16px;border-radius:16px;background:linear-gradient(160deg,rgba(40,10,60,.86),rgba(10,13,38,.86));border:1px solid rgba(255,255,255,.14);color:#fff;font-family:"Titillium Web",system-ui,sans-serif}
+.tv-stat{animation:tvIn .45s cubic-bezier(.2,.8,.2,1) both}
+.tv-stat small{display:block;font-size:11px;font-weight:800;letter-spacing:.6px;color:#FF5A47;text-transform:uppercase}
+.tv-stat b{display:block;font-style:italic;font-weight:900;font-size:28px;line-height:1.05}
+.tv-stat em{display:block;font-style:normal;font-size:12.5px;color:#C9CFDA}
+@keyframes tvIn{from{opacity:0;transform:translateX(-14px)}}
+@keyframes tvPop{from{opacity:0;transform:translate(-50%,-40%) scale(.9)}}
+@media (prefers-reduced-motion:reduce){.tv-title>*,.tv-stat,.tv-round{animation:none}}
 `;
 
 export default function MappaSheet({ races = [], mode = "stagione", circuitId = null, title = "", onClose = () => {} }) {
@@ -68,11 +87,23 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
   const startTour = () => { if (!canTour) return; setTick({ phase: "intro", frac: 0 }); setTour({ id: p.id, circuit: p.circuit, run: Date.now() }); };
   const onTour = e => { setTick(e); if (e.phase === "end" || e.phase === "stop") setTour(null); };
   const pick = id => { setTour(null); setTick({ phase: null, frac: 0 }); setSel(id); };
-  const fi = tick.phase === "lap" ? factIndex(fl.length, tick.frac) : -1;
+  // numeri del circuito in due pagine, come nelle grafiche TV: prima lunghezza e curve, poi record, giri e primo GP
+  const byId = Object.fromEntries(fl.map(f => [f.id, f]));
+  const miles = info && Number.isFinite(info.lengthKm) ? String(Math.round(info.lengthKm * 0.621371 * 1000) / 1000).replace(".", ",") + " miglia" : null;
+  const page = (tick.phase === "map" ? ["lunghezza", "curve"] : tick.phase === "stats2" ? ["record", "giri", "primo"] : [])
+    .filter(id => byId[id]).map(id => {
+      const f = byId[id];
+      if (id === "lunghezza") return { ...f, sub: miles };
+      if (id === "record") { const r = info.lapRecord; return { ...f, value: r.time, sub: [r.driver, r.year].filter(Boolean).join(", ") }; }
+      if (id === "giri") return { ...f, value: String(info.laps), sub: Number.isFinite(info.distanceKm) ? String(info.distanceKm).replace(".", ",") + " km di gara" : null };
+      return f;
+    });
+  const flagA = info && info.colors && info.colors[0] ? info.colors[0] : "#FF1801";
+  const year = p && p.race && p.race.date ? String(p.race.date).slice(0, 4) : "";
   return (
     <div role="dialog" aria-modal="true" aria-label={mode === "circuito" ? `Mappa di ${title}` : "Mappa della stagione"} data-map-sheet={mode}
       style={{ position: "fixed", inset: 0, zIndex: 120, background: BG, color: "#E9ECF1", display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 56, padding: "0 8px 0 16px", borderBottom: `1px solid ${LINE}`, flex: "none" }}>
+      <div style={{ display: tour ? "none" : "flex", alignItems: "center", gap: 10, minHeight: 56, padding: "0 8px 0 16px", borderBottom: `1px solid ${LINE}`, flex: "none" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: FH, fontWeight: 900, fontStyle: "italic", fontSize: 18, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{mode === "circuito" ? title : "Mappa della stagione"}</div>
           <div style={{ fontFamily: FB, fontSize: 12, color: MUTED }}>{mode === "circuito" ? (p ? `${p.place} · ${deg(p.lat, "N", "S")} · ${deg(p.lng, "E", "O")}` : "") : `${pts.length} Gran Premi · tocca un circuito`}</div>
@@ -83,7 +114,7 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
         </button>
       </div>
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
-        <MappaGP points={pts} sel={sel} onPick={pick} mode={mode} radius={0} tour={tour} onTour={onTour} tourPin={fi >= 0 ? fl[fi] : null} />
+        <MappaGP points={pts} sel={sel} onPick={pick} mode={mode} radius={0} tour={tour} onTour={onTour} />
         <style>{TOUR_CSS}</style>
         {canTour && !tour && tick.phase !== "end" && (
           <button type="button" className="press tour-go" data-tour-start={p.circuit} onClick={startTour}>
@@ -91,16 +122,34 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
           </button>
         )}
         {tour && (
-          <div data-tour={tick.phase || "intro"} aria-live="polite">
-            <div className="tour-top">
-              <span className="tour-flag" aria-hidden="true">{(info && info.colors ? info.colors : ["#FF1801"]).slice(0, 3).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-              <span style={{ minWidth: 0, flex: 1 }}><small>{p.round ? `Presentazione · Round ${p.round}` : "Presentazione"}</small><b>{p.name}</b><em>{p.place}</em></span>
-              <button type="button" className="press tour-x" data-tour-exit="" aria-label="Esci dalla presentazione" onClick={() => { setTour(null); setTick({ phase: null, frac: 0 }); }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6l-12 12M6 6l12 12" /></svg>
-              </button>
-              <span className="tour-line" aria-hidden="true"><i style={{ transform: `scaleX(${tick.frac || 0})` }} /></span>
-            </div>
-            <span className="tour-sr" data-tour-fact={fi >= 0 ? fl[fi].id : "via"}>{fi >= 0 ? `${fl[fi].label}: ${fl[fi].value}` : "Un giro di pista"}</span>
+          <div data-tour={tick.phase || "title"} aria-live="polite">
+            {tick.phase === "title" && (
+              <div className="tv-title" data-tour-title="">
+                <i className="tv-bar" style={{ background: flagA }} />
+                <small>{year ? `Stagione ${year}` : "Presentazione"}</small>
+                <b>{p.name}</b>
+                <em>{p.place}</em>
+              </div>
+            )}
+            {tick.phase === "globe" && (
+              <div className="tv-round" data-tour-round="">
+                <small>{p.round ? `Round ${p.round}` : "Prossimo"}</small><b>{p.place}</b>
+              </div>
+            )}
+            {(tick.phase === "aerial" || tick.phase === "map" || tick.phase === "stats2") && (
+              <div className="tour-top">
+                <span className="tour-flag" aria-hidden="true">{(info && info.colors ? info.colors : ["#FF1801"]).slice(0, 3).map((c, k) => <i key={k} style={{ background: c }} />)}</span>
+                <span style={{ minWidth: 0, flex: 1 }}><small>{p.round ? `Presentazione · Round ${p.round}` : "Presentazione"}</small><b>{p.name}</b><em>{p.place}</em></span>
+              </div>
+            )}
+            {(tick.phase === "map" || tick.phase === "stats2") && page.length > 0 && (
+              <div className="tv-stats" key={tick.phase} data-tour-stats={tick.phase === "map" ? "1" : "2"}>
+                {page.map((f, k) => <div key={f.id} className="tv-stat" style={{ animationDelay: `${k * 110}ms` }}><small>{f.label}</small><b>{f.value}</b>{f.sub && <em>{f.sub}</em>}</div>)}
+              </div>
+            )}
+            <button type="button" className="press tour-x tv-x" data-tour-exit="" aria-label="Esci dalla presentazione" onClick={() => { setTour(null); setTick({ phase: null, frac: 0 }); }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6l-12 12M6 6l12 12" /></svg>
+            </button>
           </div>
         )}
         {!tour && tick.phase === "end" && p && (
@@ -111,7 +160,7 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
           </div>
         )}
       </div>
-      {mode === "stagione" && (
+      {mode === "stagione" && !tour && (
         <div style={{ flex: "none", borderTop: `1px solid ${LINE}`, padding: "10px 0 12px" }}>
           {p && <div data-map-info={p.id} style={{ padding: "0 16px 8px", fontFamily: FB, fontSize: 12.5, color: MUTED }}>
             <b style={{ fontFamily: FH, fontSize: 15, color: "#fff" }}>{p.name}</b> · Round {p.round} · {p.place} · {fmtDay(p.race && p.race.date)}

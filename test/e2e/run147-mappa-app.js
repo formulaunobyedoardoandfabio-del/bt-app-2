@@ -17,7 +17,7 @@ const FAKE_MAPBOX = () => {
       this.on = (ev, f) => { if (ev === 'style.load') setTimeout(f, 30); };
       this.setFog = () => {}; this.addSource = () => {}; this.addLayer = l => window.__mbx.layers.push(l.id);
       this.flyTo = v => window.__mbx.calls.push(['flyTo', v]); this.once = (ev, f) => { if (ev === 'moveend') window.__mbx.orbitArmed = true; };
-      this.cameraForBounds = bb => ({ center: [(bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2], zoom: 14.2 }); this.getBearing = () => 0; this.setBearing = () => {}; this.jumpTo = v => window.__mbx.calls.push(['jumpTo', v]);
+      this.cameraForBounds = bb => ({ center: [(bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2], zoom: 14.2 }); this.getBearing = () => 0; this.setBearing = () => {}; this.setPaintProperty = (l, k, v) => window.__mbx.calls.push(['paint', l, k, v]); this.jumpTo = v => window.__mbx.calls.push(['jumpTo', v]);
       this.remove = () => { window.__mbxRemoved = (window.__mbxRemoved || 0) + 1; }; this.getZoom = () => 2; this.getCenter = () => ({ lng: 0, lat: 0 }); this.__box = o.container;
     },
     Marker: function (o) {
@@ -89,7 +89,7 @@ run({
     assert(!errs.length && !o2.errs.length, errs.concat(o2.errs).join(' | '));
   },
 
-  async 'presentazione del circuito: giro di pista coi numeri veri, Esci la ferma; con Rimuovi animazioni subito il riepilogo'(b) {
+  async 'presentazione come in TV: titolo, globo col round, satellite, pista in 3D su fondo notte coi numeri veri in 2 pagine; X ferma'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: KEY }, capacitor: FAKE_MAPBOX }); await login(p);
     await goTab(p, 'RACE'); await w(p, 500);
     await tapSel(p, '[data-season-map-open]');
@@ -97,14 +97,25 @@ run({
     const mz = await p.evaluate(() => { const e = [...document.querySelectorAll('[data-map-round]')].find(x => /Monza/.test(x.textContent)); return e ? e.getAttribute('data-map-round') : null; });
     await tapSel(p, `[data-map-round="${mz}"]`); await w(p, 300);
     const go = await p.evaluate(() => { const e = document.querySelector('[data-tour-start]'); return e ? e.getAttribute('data-tour-start') : null; });
-    await tapSel(p, '[data-tour-start]'); await w(p, 400);
-    const intro = await p.evaluate(() => ({ hud: (document.querySelector('[data-tour]') || {}).innerText || null, fly: window.__mbx.calls.filter(c => c[0] === 'flyTo').pop() }));
-    await w(p, 5200);
-    const lap = await p.evaluate(() => ({ phase: (document.querySelector('[data-tour]') || { getAttribute: () => null }).getAttribute('data-tour'), fact: (document.querySelector('[data-tour-fact]') || { getAttribute: () => null }).getAttribute('data-tour-fact'), pin: (document.querySelector('[data-tour-pin]') || { innerText: null, getAttribute: () => null }).getAttribute('data-tour-pin') + ' ' + (document.querySelector('[data-tour-pin]') || {}).innerText, bottomBar: !!document.querySelector('.tour-bottom'),
-      jumps: window.__mbx.calls.filter(c => c[0] === 'jumpTo').length, last: window.__mbx.calls.filter(c => c[0] === 'jumpTo').pop() }));
-    require('fs').mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, 'presentazione-390.png') });
+    const txt = sel => p.evaluate(s => { const e = document.querySelector(s); return e ? e.innerText.replace(/\s+/g, ' ') : null; }, sel);
+    await tapSel(p, '[data-tour-start]'); await w(p, 500);
+    const title = await txt('[data-tour-title]');
+    await w(p, 3000);
+    const round = await txt('[data-tour-round]');
+    await w(p, 4000);
+    const aerial = await p.evaluate(() => document.querySelector('[data-tour]').getAttribute('data-tour'));
+    await p.screenshot({ path: path.join(SHOTS, 'tv-1-satellite.png') });
+    await w(p, 6600);
+    const st1 = await txt('[data-tour-stats="1"]');
+    const paint = await p.evaluate(() => window.__mbx.calls.filter(c => c[0] === 'paint').map(c => c.slice(1).join(':')));
+    const layers = await p.evaluate(() => window.__mbx.layers.slice());
+    require('fs').mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, 'tv-2-numeri.png') });
+    await w(p, 7600);
+    const st2 = await txt('[data-tour-stats="2"]');
+    await p.screenshot({ path: path.join(SHOTS, 'tv-3-numeri.png') });
     await tapSel(p, '[data-tour-exit]'); await w(p, 300);
     const out = await p.evaluate(() => !document.querySelector('[data-tour]') && !!document.querySelector('[data-tour-start]'));
+    const restored = await p.evaluate(() => window.__mbx.calls.filter(c => c[0] === 'paint' && c[1] === 'bt-night').pop());
     await ctx.close();
     const r = await open(b, { seed: { addDocs: KEY }, capacitor: FAKE_MAPBOX, reducedMotion: 'reduce' }); await login(r.p);
     await goTab(r.p, 'RACE'); await w(r.p, 500);
@@ -112,16 +123,18 @@ run({
     await until(async () => { const v = await sheet(r.p); return v && v.state === 'pronta' && v.pins.length ? v : null; });
     await tapSel(r.p, `[data-map-round="${mz}"]`); await w(r.p, 300);
     await tapSel(r.p, '[data-tour-start]'); await w(r.p, 500);
-    await r.p.screenshot({ path: path.join(SHOTS, 'presentazione-fine-390.png') });
-    const still = await r.p.evaluate(() => ({ end: (document.querySelector('[data-tour-end]') || {}).innerText || null, jumps: window.__mbx.calls.filter(c => c[0] === 'jumpTo').length }));
+    const still = await r.p.evaluate(() => ({ end: (document.querySelector('[data-tour-end]') || {}).innerText || null }));
     await r.ctx.close();
     assert(go === 'it-1922', 'tasto Presentazione sul circuito di Monza: ' + go);
-    assert(intro.hud && /Presentazione/.test(intro.hud) && /GP d'Italia|Italia/.test(intro.hud) && intro.fly && intro.fly[1].pitch === 62, 'si parte: titolo e volo inclinato verso la pista: ' + JSON.stringify(intro));
-    assert(lap.phase === 'lap' && lap.jumps > 20 && lap.last && lap.last[1].pitch === 62 && Math.abs(lap.last[1].center[1] - 45.62) < 0.03, 'la telecamera gira sul tracciato di Monza: ' + JSON.stringify(lap));
-    assert(lap.fact === 'lunghezza' && /^lunghezza /.test(lap.pin) && /5,793 km/.test(lap.pin), 'primo numero vero in piedi sulla pista: ' + lap.pin);
-    assert(!lap.bottomBar, 'niente barra in basso');
-    assert(out, 'Esci ferma la presentazione');
-    assert(still.end && /5,793 km/.test(still.end) && /Giro record/.test(still.end) && still.jumps <= 2, 'Rimuovi animazioni: niente volo, subito il riepilogo coi numeri veri: ' + JSON.stringify(still));
+    assert(title && /GP d'Italia/i.test(title) && /2026/.test(title), 'titolo del GP con la stagione: ' + title);
+    assert(round && /Round 13/.test(round) && /Monza/i.test(round), 'sul globo il round: ' + round);
+    assert(aerial === 'aerial', 'poi la ripresa dal satellite: ' + aerial);
+    assert(layers.includes('bt-night') && layers.includes('bt-ribbon'), 'fondo notte e pista in 3D pronti: ' + layers);
+    assert(paint.includes('bt-night:background-opacity:0.86') && paint.includes('bt-ribbon:fill-extrusion-opacity:0.92') && paint.includes('bt-sat:raster-opacity:0'), 'si accendono notte e pista 3D, si spegne il satellite: ' + paint);
+    assert(st1 && /5,793 km/.test(st1) && /3,6\d* miglia/.test(st1) && /Curve/i.test(st1) && /11/.test(st1), 'pagina 1: lunghezza (km e miglia) e curve: ' + st1);
+    assert(st2 && /Giro record/i.test(st2) && /1:2\d\.\d{3}/.test(st2) && /Giri in gara/i.test(st2) && /306,72 km di gara/.test(st2) && /1950/.test(st2), 'pagina 2: record, giri, primo GP: ' + st2);
+    assert(out && restored && restored[3] === 0, 'X ferma e rimette la mappa normale: ' + JSON.stringify(restored));
+    assert(still.end && /5,793 km/.test(still.end), 'Rimuovi animazioni: subito il riepilogo: ' + JSON.stringify(still));
     assert(!errs.length && !r.errs.length, errs.concat(r.errs).join(' | '));
   },
 });
