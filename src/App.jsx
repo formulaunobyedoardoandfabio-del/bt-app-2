@@ -483,9 +483,11 @@ function useCommonsTick() {
 // 31/10 (Edoardo): niente foto di piloti, monoposto e loghi: al loro posto i disegni geometrici dell'app (DriverMark,
 // TeamMark, CarSilhouette). Le foto delle notizie restano. Per riaccendere Commons: GEO_ONLY = false.
 const GEO_ONLY = !(typeof window !== "undefined" && window.__btCommons);   // le prove di Commons (run67) lo riaccendono
+// 6/12 (Edoardo): le foto di piloti, monoposto e loghi non si vedono (3/11), quindi niente crediti di Commons in "Info".
+const COMMONS_PHOTOS_SHOWN = false;
 function useCommonsPhoto(kind, id) {
   useCommonsTick();
-  return null;   // 3/11 (Edoardo): via le immagini di piloti, scuderie e loghi; restano i disegni
+  if (!COMMONS_PHOTOS_SHOWN) return null;   // 3/11 (Edoardo): via le immagini di piloti, scuderie e loghi; restano i disegni
   // eslint-disable-next-line no-unreachable
   if (GEO_ONLY) return null;
   if (kind === "logos" && !CommonsData.SHOW_TEAM_LOGOS) return null;
@@ -1420,7 +1422,7 @@ function HelmetArt({ spec, size = 40, visorOpen = false }) {
 
 // Editor del casco (G15). 22/11 (Edoardo: "metti questo design per la modifica del casco: B&T: Modifica casco"): pagina
 // intera "Il tuo casco" col casco grande, tre schede (Colori: Base, Disegno 1, Disegno 2 e i colori; Disegno: le
-// piastrelle coi caschi piccoli e il numero; Visiera e finitura), "Salva il casco" e poi la pagina "Casco salvato".
+// piastrelle coi caschi piccoli e il numero; Visiera e finitura), "Salva il casco" e si torna indietro (6/12: niente pagina "Casco salvato").
 // Entrando la visiera si alza; salvando si abbassa con il clack (suono e vibrazione) e il casco va nei dati
 // dell'account. Animazioni solo opacity e transform.
 const HELMET_EXTRA = [{ name: "Bianco", color: "#FFFFFF" }, { name: "Nero", color: "#111111" }];
@@ -1430,13 +1432,12 @@ const HX_CSS = `
 @keyframes hxpop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
 [data-hx-tab]{animation:hxin .25s ease-out both}
 [data-hx-ok]{animation:hxpop .4s ease-out both}
-@media (prefers-reduced-motion: reduce){[data-hx-tab],[data-hx-ok],[data-hx-saved]{animation:none!important}}`;
+@media (prefers-reduced-motion: reduce){[data-hx-tab]{animation:none!important}}`;
 function HelmetEditor({ helmet, onSave, onClose }) {
   const [d, setD] = useState(() => cleanHelmet(helmet));
   const [tab, setTab] = useState("colori");
   const [target, setTarget] = useState("base");
   const [closing, setClosing] = useState(false);
-  const [saved, setSaved] = useState(false);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const set = (k, v) => setD(x => cleanHelmet({ ...x, [k]: v }));
@@ -1444,9 +1445,8 @@ function HelmetEditor({ helmet, onSave, onClose }) {
   const save = () => {
     if (closing) return;
     setClosing(true); fx.play("clack"); fx.buzz("medium");
-    timer.current = setTimeout(() => { if (onSave) onSave(cleanHelmet(d)); setSaved(true); }, 520);
+    timer.current = setTimeout(() => { if (onSave) onSave(cleanHelmet(d)); if (onClose) onClose(); }, 520);   // 6/12 (Edoardo): niente pagina "Casco salvato", si torna subito indietro
   };
-  const again = () => { setSaved(false); setClosing(false); };
   const head = (title, value) => (
     <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", margin: "18px 0 10px" }}>
       <span style={{ fontFamily: F_BODY, fontSize: 15, fontWeight: 800, color: HX.text }}>{title}</span>
@@ -1463,23 +1463,6 @@ function HelmetEditor({ helmet, onSave, onClose }) {
   const ring = on => ({ width: 36, height: 36, borderRadius: "50%", flexShrink: 0, boxShadow: on ? `0 0 0 2px ${HX.bg}, 0 0 0 4px ${HX.text}` : "inset 0 0 0 1px rgba(255,255,255,.18)" });
   const colors = target === "base" ? Colors.PALETTE : [...HELMET_EXTRA, ...Colors.PALETTE];
   const cur = d[target];
-  if (saved) return (
-    <div data-helmet-editor="" data-hx-saved="" role="dialog" aria-modal="true" aria-label="Casco salvato" style={{ position: "absolute", inset: 0, zIndex: 640, background: HX.bg, color: HX.text, display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(env(safe-area-inset-top, 0px) + 40px) 20px calc(env(safe-area-inset-bottom, 0px) + 24px)", boxSizing: "border-box", animation: "hxin .3s ease-out both" }}>
-      <style>{HX_CSS}</style>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: "100%" }}>
-        <div aria-hidden="true" style={{ position: "relative", width: 220, height: 220, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <span style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `1px solid ${HX.line}` }} />
-          <span style={{ position: "absolute", inset: 22, borderRadius: "50%", border: "1px solid rgba(52,211,153,.35)", background: "radial-gradient(circle, rgba(52,211,153,.10), rgba(52,211,153,0) 70%)" }} />
-          <HelmetArt spec={d} size={150} />
-        </div>
-        <span data-hx-ok="" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, marginTop: 14, borderRadius: "50%", background: HX.green }}><Icon name="check" size={22} color="#000" sw={3} /></span>
-        <h2 style={{ margin: "16px 0 0", fontFamily: F_HEAD, fontSize: 24, fontWeight: 800 }}>Casco salvato</h2>
-        <p style={{ margin: "6px 0 0", fontFamily: F_BODY, fontSize: 13, fontWeight: 600, color: HX.muted }}>Puoi cambiarlo quando vuoi.</p>
-      </div>
-      <button className="press" data-helmet-done="" onClick={onClose} style={{ width: "100%", height: 52, borderRadius: 16, background: HX.text, fontFamily: F_HEAD, fontSize: 16, fontWeight: 800, color: "#000" }}>Fatto</button>
-      <button className="press" onClick={again} style={{ marginTop: 6, width: "100%", height: 44, fontFamily: F_BODY, fontSize: 14, fontWeight: 700, color: HX.muted }}>Modifica ancora</button>
-    </div>
-  );
   return (
     <div data-helmet-editor="" role="dialog" aria-modal="true" aria-label="Il tuo casco" style={{ position: "absolute", inset: 0, zIndex: 640, background: HX.bg, color: HX.text, display: "flex", flexDirection: "column", boxSizing: "border-box", paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)" }}>
       <style>{HX_CSS}</style>
@@ -10592,6 +10575,7 @@ function InfoModal({ title, body, extra = null, onClose }) {
 // accanto. Solo le foto che si vedono davvero: licenza libera, arrivate da Commons.
 function CommonsCredits() {
   useCommonsTick();
+  if (!COMMONS_PHOTOS_SHOWN) return null;   // foto spente: nessun credito da mostrare
   const rows = [];
   DRIVERS.forEach(d => rows.push({ key: "drivers:" + d.id, who: d.full, file: commonsFile("drivers", d.id) }));
   TEAMS.forEach(t => rows.push({ key: "cars:" + t.id, who: "Monoposto " + t.name, file: commonsFile("cars", t.id) }));

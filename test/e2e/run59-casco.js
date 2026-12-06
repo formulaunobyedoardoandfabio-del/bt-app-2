@@ -2,7 +2,7 @@
 // completo (colori, disegno, numero, visiera, finitura). Entrando nell'editor la visiera si alza; salvando si abbassa con
 // il clack; il casco si salva nell'account (helmet).
 // 22/11 (Edoardo: "metti questo design per la modifica del casco"): pagina "Il tuo casco" con le schede Colori,
-// Disegno, Visiera; "Salva il casco" e poi la pagina "Casco salvato" (Fatto, Modifica ancora).
+// Disegno, Visiera; "Salva il casco" e si torna subito indietro (6/12: niente pagina "Casco salvato").
 // Uso: node test/build-test.js && node test/e2e/run59-casco.js [filtro]
 const { open, w, tapText, tapSel, login, assert, run } = require('./helpers');
 
@@ -62,8 +62,8 @@ run({
     const closing = await helmetIn(p, '[data-helmet-editor]');
     const played = await p.evaluate(() => window.__played.slice());
     await w(p, 900);
-    const done = await p.evaluate(() => { const e = document.querySelector('[data-hx-saved]'); return e ? e.innerText.replace(/\s+/g, ' ') : null; });
-    await tapSel(p, '[data-helmet-done]'); await w(p, 700);
+    const done = await p.evaluate(() => !document.querySelector('[data-helmet-editor]') && !/Casco salvato/.test(document.body.innerText));
+    await p.waitForFunction(() => { const u = window.firebase.__fake.doc('users/a@b.it'); return u && u.app2 && u.app2.helmet; }, null, { timeout: 5000 }).catch(() => {});
     const user = await p.evaluate(() => window.firebase.__fake.doc('users/a@b.it'));
     await p.reload(); await w(p, 600);
     await p.waitForFunction(() => !document.querySelector('[data-splash]'), null, { timeout: 8000 }).catch(() => {});
@@ -74,7 +74,7 @@ run({
     assert(picks.every(Boolean), 'scelte non trovate nell\'editor: ' + JSON.stringify(picks));
     assert(closing && closing.visor === 'closed', 'salvando la visiera non si abbassa: ' + JSON.stringify(closing));
     assert(played.includes('clack'), 'niente clack: ' + JSON.stringify(played));
-    assert(done && /Casco salvato/.test(done) && /Modifica ancora/.test(done), 'pagina "Casco salvato": ' + done);
+    assert(done, 'salvato il casco, l\'editor si chiude senza la pagina "Casco salvato"');
     const hm = user && user.app2 && user.app2.helmet;
     assert(hm && hm.base === '#27F4D2' && hm.pattern === 'flames' && hm.number === 44 && hm.visor === 'iridium-gold' && hm.finish === 'matte', 'nell\'account: ' + JSON.stringify(hm));
     assert(after && after.pattern === 'flames' && after.finish === 'matte' && after.text.includes('44'), 'dopo il riavvio: ' + JSON.stringify(after));
@@ -86,8 +86,7 @@ run({
     const top0 = await helmetIn(p, '[aria-label="Profilo"]');
     await openProfile(p); await openEditor(p);
     await choose(p, 'pattern', 'Scacchi');
-    await tapSel(p, '[data-helmet-save]'); await w(p, 900);
-    await tapSel(p, '[data-helmet-done]'); await w(p, 400);
+    await tapSel(p, '[data-helmet-save]'); await w(p, 1100);
     await tapSel(p, '[aria-label="Indietro"]'); await w(p, 400);
     const top1 = await helmetIn(p, '[aria-label="Profilo"]');
     await ctx.close();

@@ -1880,3 +1880,8 @@ Verified: `node test/build-test.js && JOBS=3 bash test/logs/run-some.sh run151-f
 - Già presenti prima: tremolio del codice promo sbagliato (src/ui/promo-code.jsx pcShake), entrata a cascata del login.
 - Lista principi di Edoardo non ancora applicata (per budget): rubber banding, follow-through, interruptible, secondary
   action al like, frequency of use; lato server: retry con backoff, feature flag, paginazione, load test.
+
+## 6/12 sera: casco senza pagina "Casco salvato"
+- HelmetEditor: "Salva il casco" → salva e chiude (dopo i 520 ms della visiera), niente pagina di conferma. run59 aggiornata.
+- Crediti Commons in "Info": già spenti (COMMONS_PHOTOS_SHOWN = false). Edoardo li vede ancora perché l'APK di prova
+  (ramo apk-prova) è fermo al 30/11.
