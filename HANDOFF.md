@@ -1872,3 +1872,11 @@ Verified: `node test/build-test.js && JOBS=3 bash test/logs/run-some.sh run151-f
 ## 6/12 sera: tempo massimo sulle chiamate del server
 - `api/_lib/net.js` `fetchT` (10 s, AbortSignal.timeout): usato da tutte le funzioni in `api/` (Google, Stripe, OpenF1,
   MET Norway, YouTube) al posto di `fetch`. Prova: `node test/unit/net-timeout.test.js` (+ prove delle API invariate, passate).
+
+## 6/12 sera: errore dell'accesso subito e che trema
+- Il riquadro `.btl .err` ereditava l'entrata a cascata della pagina (`.asm>*`, ritardo 1 s+): l'errore compariva dopo
+  più di un secondo. Ora `.btl .err,.btl.run .asm>.err{animation:btlNo 380ms … 0s both}`: subito e trema (Exaggeration),
+  ritrema a ogni tentativo; fermo con "Rimuovi animazioni". Prova: run152-movimento.
+- Già presenti prima: tremolio del codice promo sbagliato (src/ui/promo-code.jsx pcShake), entrata a cascata del login.
+- Lista principi di Edoardo non ancora applicata (per budget): rubber banding, follow-through, interruptible, secondary
+  action al like, frequency of use; lato server: retry con backoff, feature flag, paginazione, load test.

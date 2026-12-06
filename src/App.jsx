@@ -2517,6 +2517,9 @@ const LOGIN_CSS = `
 .btl .f1p.small{margin:12px 0 0;padding:10px 12px}.btl .f1p.small b{font-size:13px}
 .btl .info{margin:0 0 14px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid #232329;font-size:13px;line-height:1.5;color:#fff}
 .btl .err{margin:12px 0 0;padding:10px 14px;border-radius:12px;background:rgba(225,6,0,.10);border:1px solid #E10600;font-size:13px;font-weight:600;line-height:1.5;color:#ff6b6b}
+/* 6/12 (principio "Exaggeration"): accesso sbagliato, il riquadro dell'errore trema un attimo (si rimonta a ogni tentativo). */
+.btl .err,.btl.run .asm>.err{animation:btlNo 380ms cubic-bezier(.36,.07,.19,.97) 0s both}
+@keyframes btlNo{0%,100%{transform:translateX(0)}15%{transform:translateX(-9px)}30%{transform:translateX(8px)}45%{transform:translateX(-6px)}60%{transform:translateX(4px)}75%{transform:translateX(-2px)}}
 .btl [data-login-pane="mail"] .err{margin:0 0 14px}
 .btl [data-social-finish] .err{margin:0 0 14px}
 .btl .mini{display:flex;gap:8px;margin-top:12px}
