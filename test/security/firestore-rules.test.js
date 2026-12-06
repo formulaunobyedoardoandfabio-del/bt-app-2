@@ -1,0 +1,74 @@
+// 6/12: le regole di Firestore (docs/firestore.rules) provate nell'emulatore di Firebase, mai sul database vero.
+// Ruoli: admin solo da admins/<email>; profili letti solo dal proprietario; campi dei pagamenti scritti solo dal server.
+// Con RULES_OLD mostra anche come si comportano altre regole (per confronto). Le righe "noto" sono cose ancora da fare.
+// Uso (servono Java e firebase-tools, in una cartella a parte):
+//   mkdir -p /tmp/emu && cd /tmp/emu && npm i firebase-tools@13 @firebase/rules-unit-testing firebase
+//   cd <repo> && git show <commit>:docs/firestore.rules > /tmp/rules-old.rules
+//   EMU=/tmp/emu/node_modules RULES_OLD=/tmp/rules-old.rules /tmp/emu/node_modules/.bin/firebase emulators:exec \
+//     --project demo-sector4 --only firestore "node test/security/firestore-rules.test.js"
+const fs = require('fs');
+const path = require('path');
+const mod = n => require(process.env.EMU ? path.join(process.env.EMU, n) : n);
+const { initializeTestEnvironment, assertSucceeds, assertFails } = mod('@firebase/rules-unit-testing');
+const { doc, getDoc, setDoc, updateDoc, deleteField } = mod('firebase/firestore');
+
+const NEW = fs.readFileSync(path.join(__dirname, '../../docs/firestore.rules'), 'utf8');
+const OLD = process.env.RULES_OLD ? fs.readFileSync(process.env.RULES_OLD, 'utf8') : null;
+const [host, port] = String(process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+
+// ogni caso: [nome, chi, azione, atteso con le regole nuove ("si" | "no"), nota]
+const ATT = { uid: 'att-uid', email: 'attaccante@esempio.it' }, VIC = { uid: 'vic-uid', email: 'vittima@esempio.it' }, ADM = { uid: 'adm-uid', email: 'admin@esempio.it' };
+const CASES = [
+  ['un utente non si dà isAdmin da solo', ATT, db => setDoc(doc(db, 'users', ATT.uid), { isAdmin: true }), 'no'],
+  ['isAdmin nel profilo non apre shared/bt-promo', ATT, db => setDoc(doc(db, 'shared', 'bt-promo'), { codes: [{ code: '999999', to: 'x', days: 365 }] }), 'no', 'seed-isadmin'],
+  ['isAdmin nel profilo non apre shared/bt-notifs', ATT, db => setDoc(doc(db, 'shared', 'bt-notifs'), { __arr: [{ id: 1, title: 'x' }] }), 'no', 'seed-isadmin'],
+  ['isAdmin nel profilo non apre admins/<email>', ATT, db => setDoc(doc(db, 'admins', ATT.email), { admin: true }), 'no', 'seed-isadmin'],
+  ['senza account niente profili', null, db => getDoc(doc(db, 'users', VIC.email)), 'no'],
+  ['un utente non legge il profilo di un altro', ATT, db => getDoc(doc(db, 'users', VIC.email)), 'no'],
+  ['un utente legge il proprio profilo', VIC, db => getDoc(doc(db, 'users', VIC.email)), 'si'],
+  ['un utente salva i propri dati dell\'app (app2)', VIC, db => setDoc(doc(db, 'users', VIC.email), { app2: { helmet: { base: '#fff' } } }, { merge: true }), 'si'],
+  ['isPremium lo scrive solo il server', VIC, db => setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumUntil: 4102444800000 }, { merge: true }), 'no'],
+  ['un utente toglie il vecchio isPremium della 1.0', VIC, db => updateDoc(doc(db, 'users', VIC.email), { isPremium: deleteField() }), 'si', 'seed-legacy'],
+  ['un utente cambia il nome lasciando com\'erano i campi del server', VIC, db => updateDoc(doc(db, 'users', VIC.email), { name: 'Vittima 2' }), 'si', 'seed-stripe'],
+  ['l\'admin vero (admins/<email>) scrive shared/bt-promo', ADM, db => setDoc(doc(db, 'shared', 'bt-promo'), { codes: [] }), 'si'],
+  ['l\'admin legge un profilo', ADM, db => getDoc(doc(db, 'users', VIC.email)), 'si'],
+  ['un utente legge i codici dell\'Avvento (advcode, solo server)', ATT, db => getDoc(doc(db, 'advcode', '123456')), 'no'],
+  ['un utente legge il legame F1 Pass (f1pass, solo server)', ATT, db => getDoc(doc(db, 'f1pass', 'x')), 'no'],
+  ['noto: un utente riscrive tutta la chat generale', ATT, db => setDoc(doc(db, 'shared', 'bt-chat-generale'), { __arr: [] }), 'si', null, true],
+  ['noto: un utente cambia la lega Fanta di altri', ATT, db => setDoc(doc(db, 'fanta', 'lega-altrui'), { members: {} }, { merge: true }), 'si', null, true],
+];
+
+async function seed(env, kind) {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'admins', ADM.email), { admin: true });
+    await setDoc(doc(db, 'users', VIC.email), { name: 'Vittima', email: VIC.email, app2: { trophies: {} } });
+    if (kind === 'seed-isadmin') await setDoc(doc(db, 'users', ATT.uid), { isAdmin: true });   // come se fosse riuscito il passo prima
+    if (kind === 'seed-legacy') await setDoc(doc(db, 'users', VIC.email), { name: 'Vittima', isPremium: true }, { merge: true });
+    if (kind === 'seed-stripe') await setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'stripe', stripeSubscriptionId: 'sub_1' }, { merge: true });
+  });
+}
+async function runAll(rules, label) {
+  const env = await initializeTestEnvironment({ projectId: 'demo-sector4', firestore: { rules, host, port: Number(port) } });
+  const out = [];
+  for (const [name, who, act, want, seedKind] of CASES) {
+    await env.clearFirestore();
+    await seed(env, seedKind);
+    const db = (who ? env.authenticatedContext(who.uid, { email: who.email, email_verified: true }) : env.unauthenticatedContext()).firestore();
+    let got;
+    try { await act(db); got = 'si'; } catch (e) { got = /PERMISSION_DENIED|permission/i.test(String(e && (e.code || e.message))) ? 'no' : 'errore: ' + (e && e.message); }
+    out.push({ name, want, got });
+  }
+  await env.cleanup();
+  console.log(`\n== regole ${label}`);
+  out.forEach(r => console.log(`${r.got === r.want ? 'ok  ' : 'NO  '} ${r.got.padEnd(3)} (atteso ${r.want})  ${r.name}`));
+  return out;
+}
+
+(async () => {
+  if (OLD) await runAll(OLD, 'di confronto (RULES_OLD)');
+  const res = await runAll(NEW, 'nuove (docs/firestore.rules)');
+  const bad = res.filter(r => r.got !== r.want);
+  console.log(`\n${res.length - bad.length} passati, ${bad.length} falliti`);
+  process.exit(bad.length ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

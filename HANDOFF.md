@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-06 pomeriggio by Claude (claude-opus-5-5)   Branch: tappa-3   Commit: 7a52e2f   (vedi "6/12" in fondo per l'ultimo lavoro)
+Updated: 2026-12-06 sera by Claude (claude-opus-5-5)   Branch: tappa-3   (vedi "6/12" in fondo per l'ultimo lavoro)
 
 ## Goal
 Tappa 3 della 2.0: "fai prima tutti gli easter egg e le nuove grafiche, poi vedo l'apk di prova e poi ci sono altre
@@ -1835,4 +1835,17 @@ caselle col numero di un pilota (14 Alonso, 3 Verstappen) con storie e curiosit�
 - Verificato: check/sem ok; unit advent 5/5, advent-codes 5/5, promo 10/10, f1pass-promo 8/8; e2e run145 4/4 (con
   server finto), run127 5/5 (route che risponde "nessuno"), run13, run16, run20, run109, run119, run124, run136, run140,
   run150 verdi. Screenshot delle caselle (Alonso, casco, regalo, griglia) guardati a 390 px.
+
+## 6/12 sera: prova di sicurezza (rapporto privato, fuori da git)
+Richiesta di Edoardo: test di sicurezza, giro completo; codice + richieste innocue al sito vero; correggere i gravi.
+- Il rapporto completo è in security-self-test/ (report-2026-12-06.md, findings.csv), escluso da git con
+  .git/info/exclude perché il repository è PUBBLICO: non va mai committato. Chiederlo a Edoardo se serve.
+- Corretto: docs/firestore.rules (admin solo da admins/<email>, profili letti solo dal proprietario o dall'admin, campi
+  dei pagamenti Stripe e isAdmin non scrivibili dall'app) e header di sicurezza in vercel.json.
+- IMPORTANTE: le regole valgono solo dopo che Edoardo le pubblica nella console di Firebase (Firestore, Regole).
+- Prova delle regole nell'emulatore: test/security/firestore-rules.test.js (istruzioni in testa al file; servono Java e
+  firebase-tools in una cartella a parte, mai il database vero). 17 su 17 con le regole nuove.
+- Aperti (dettagli nel rapporto): Premium e codici dell'admin da verificare sul server; chat e leghe Fanta con
+  scritture troppo larghe; F1 Pass senza scadenza; limiti di richieste sulle API; variabili mancanti su Vercel
+  (FIREBASE_SERVICE_ACCOUNT, STRIPE_WEBHOOK_SECRET: /api/promo, /api/f1pass e /api/stripe-webhook rispondono config).
 

@@ -12,14 +12,24 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
-    // Admin: users/<uid> con isAdmin == true, oppure admins/<email> (senza admin: false)
+    // Admin: solo admins/<email> (senza admin: false), che scrivono solo gli admin. Come l'app (src/services/account.js).
+    // 6/12: tolto il vecchio controllo su users/<uid>.isAdmin della 1.0.
     function isAdmin() {
-      return isAuthenticated() && (
-        (hasEmail() && exists(/databases/$(database)/documents/admins/$(myEmail())) &&
-         get(/databases/$(database)/documents/admins/$(myEmail())).data.get('admin', true) != false) ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true)
-      );
+      return hasEmail() && exists(/databases/$(database)/documents/admins/$(myEmail())) &&
+        get(/databases/$(database)/documents/admins/$(myEmail())).data.get('admin', true) != false;
+    }
+    function isMe(userId) {
+      return isAuthenticated() && (request.auth.uid == userId || (hasEmail() && myEmail() == userId));
+    }
+    // Campi che scrive solo il server (pagamenti Stripe, api/stripe-webhook.js) o l'admin: l'utente può lasciarli come
+    // sono o toglierli (l'app toglie i campi vecchi della 1.0), non metterli né cambiarli.
+    function keeps(k) {
+      return !(k in request.resource.data) ||
+        (resource != null && k in resource.data && request.resource.data[k] == resource.data[k]);
+    }
+    function serverFieldsKept() {
+      return keeps('isAdmin') && keeps('isPremium') && keeps('plan') && keeps('premiumSource') &&
+        keeps('premiumUntil') && keeps('stripeSubscriptionId') && keeps('stripeCustomerId');
     }
 
     // 1. ADMINS: ognuno legge il proprio documento; il resto solo gli admin
@@ -29,10 +39,12 @@ service cloud.firestore {
     }
 
     // 2. USERS: il proprio profilo (users/<email> nella 2.0, users/<uid> prima); elenco solo agli admin
+    // 6/12: ognuno legge solo il proprio profilo, come fa l'app (account.js, appdata.js, fantaleague.js).
     match /users/{userId} {
-      allow get: if true;
+      allow get: if isMe(userId) || isAdmin();
       allow list: if isAdmin();
-      allow write: if isAuthenticated() && (request.auth.uid == userId || (hasEmail() && myEmail() == userId) || isAdmin());
+      allow create, update: if (isMe(userId) && serverFieldsKept()) || isAdmin();
+      allow delete: if isMe(userId) || isAdmin();
     }
 
     // 3. NEWS, RACES, FANTA
