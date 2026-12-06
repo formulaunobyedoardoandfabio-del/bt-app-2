@@ -1566,6 +1566,10 @@ const PROMO_WHY = {
   usato: "Hai già usato questo codice.",
   rete: "Niente rete: riprova tra poco.",
   attesa: "Un attimo: sto caricando il tuo account. Riprova tra qualche secondo.",
+  // 6/12: codici della griglia dell'Avvento (api/promo.js)
+  tuo: "Questo codice l'hai trovato tu nella griglia dell'Avvento: è da regalare a un amico.",
+  preso: "Questo codice regalo l'ha già usato qualcun altro.",
+  forse: "Non trovo questo codice. Se viene dalla griglia dell'Avvento riprova tra poco: il server dei codici non risponde.",
   // 25/11: codici per tutti i nuovi account (api/promo.js controlla account e telefono)
   vecchio: "Questo codice vale solo per gli account appena creati.",
   dispositivo: "Questo codice è già stato usato su questo telefono.",
@@ -10160,6 +10164,8 @@ function HolidayLoader({ id }) {
 // Halloween (31/10): la zucca trovata. Dolcetto: il casco Zucca (arancio e nero con le fiamme) da mettere col tocco;
 // scherzetto: due secondi di finta bandiera gialla con l'ululato.
 const PUMPKIN_HELMET = { base: "#FF7A1A", c1: "#111114", c2: "#3A1A00", pattern: "flames", visor: "iridium-gold", finish: "gloss" };
+// 6/12: casco di Natale, dalla casella 8 della griglia dell'Avvento (src/feste/Avvento.jsx).
+const XMAS_HELMET = { base: "#C8102E", c1: "#FFFFFF", c2: "#1E7B3C", pattern: "stars", visor: "iridium-gold", finish: "gloss" };
 const PUMPKIN_SPOTS = [{ top: 96, right: 18 }, { bottom: 92, left: 18 }, { top: 230, left: 14 }, { bottom: 150, right: 16 }];
 // La card della festa in cima alla Home: ogni festa è un capitolo della stagione, con un tasto verso la sua sorpresa.
 const HOLIDAY_STORY = {
@@ -13051,12 +13057,27 @@ function App() {
       if (!r || !r.fresh.includes("promo")) return { ok: false, why: "rete" };
       const created = await Account.createdAt();
       const res = BtPromo.redeem({ promo: r.values.promo, code, email: account.email, mine: promoMine, now: nowMs(), created, native: F1Pass.available() });
+      if (!res.ok && res.why === "nessuno") {
+        // 6/12: non è un codice dell'admin: forse è della griglia dell'Avvento (li conosce solo il server, api/promo.js).
+        const c = String(code).trim();
+        if (BtPromo.cleanUserPromo(promoMine).used.includes(c)) return { ok: false, why: "usato" };
+        const s = await F1Pass.adventRedeem(c, await Account.idToken());
+        if (!s.ok) return { ok: false, why: ["rete", "config", "failed", "firestore", "auth-lookup"].includes(s.why) ? "forse" : s.why || "nessuno" };
+        const mine = BtPromo.addDays(promoMine, c, s.days, nowMs());
+        setPromoMine(mine);
+        return { ok: true, code: c, days: s.days, until: mine.until, mine };
+      }
       if (!res.ok) return res;
       // 25/11: codice dei nuovi account: prima il sì del server (una volta per account e una per telefono).
       if (res.open) { const s = await F1Pass.promo(res.code, await Account.idToken()); if (!s.ok) return { ok: false, why: s.why }; }
       setPromoMine(res.mine);
       return res;
     }, () => ({ ok: false, why: "rete" }));
+  };
+  // 6/12: codice di una casella della griglia dell'Avvento (24 per sé, due da regalare), fatto dal server.
+  const adventCode = async box => {
+    if (guest || !account || !account.email) return { ok: false, why: "ospite" };
+    return F1Pass.advent(box, await Account.idToken());
   };
   useBack(helmetOpen, () => setHelmetOpen(false));
   useBack(shareId != null, () => setShareId(null));
@@ -14008,7 +14029,10 @@ function App() {
   else if (view === "wrapped" && wrapData) body = <Suspense fallback={<LazyWait />}><WrappedScreen w={wrapData} onClose={viewBack.wrapped} onBuzz={() => fx.buzz("light")} backRef={wrapBack} /></Suspense>;
   else if (view === "pole" && poleData) body = <Suspense fallback={<LazyWait />}><PoleScreen data={poleData} grid={poleGrid} title={poleRace ? poleRace.name : ""} intro={poleIntro} onBack={viewBack.pole} onShare={sharePole} onIntroEnd={() => setPoleIntro(false)} /></Suspense>;
   else if (view === "lettera") body = <Suspense fallback={<LazyWait />}><LetteraScreen onBack={viewBack.lettera} onSend={(text, sign, id) => Lettera.send({ text, sign, id, email: account ? account.email : "", name: account ? (account.nick || account.name || "") : "" })} /></Suspense>;
-  else if (view === "avvento") body = <Suspense fallback={<LazyWait />}><AvventoScreen weekend={BtWeekend} races={races} onBack={viewBack.avvento} onAllOpen={() => setAdventDone(true)} /></Suspense>;
+  else if (view === "avvento") body = <Suspense fallback={<LazyWait />}><AvventoScreen weekend={BtWeekend} races={races} onBack={viewBack.avvento} onAllOpen={() => setAdventDone(true)}
+    seed={!guest && account ? account.email : null} guest={guest || !account} onLogin={() => needLogin("Per ricevere i codici della griglia dell'Avvento serve un account.")}
+    onCode={adventCode} onRedeem={code => redeemPromo(code).then(r => (r && r.ok ? r : { ...r, text: PROMO_WHY[r && r.why] || "Non sono riuscito a usarlo: riprova." }))}
+    onWearHelmet={() => { if (userDataWait()) return false; setHelmet({ ...XMAS_HELMET, number: helmet && helmet.number != null ? helmet.number : null }); return true; }} /></Suspense>;
   else if (view === "ghost") body = <GhostLap key={ghostInit ? JSON.stringify(ghostInit) : "ghost"} init={ghostInit} onBack={viewBack.ghost} />;
   else if (view === "pitswipe") body = <PitSwipeScreen cards={psCards} deck={psDeck || { i: 0, acts: {}, hist: [] }} results={psRes} onAct={psAct} onUndo={psUndo} onBack={() => setView("tab")}
     onOpenArticle={openArticle} whyOf={c => BtSwipe.whyReasons(c, { fav: { driver: favDriver, team: favTeam }, weights: swipe.w || {}, hot: ((psTally["f:" + c.id] || {}).total || 0) >= 3, labelOf: psLabelOf })}

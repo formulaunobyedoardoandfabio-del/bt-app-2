@@ -75,6 +75,11 @@
     return { until, used };
   }
   const proActive = (mine, now = Date.now()) => cleanUserPromo(mine).until > now;
+  // 6/12: codici della griglia dell'Avvento, controllati dal server (api/promo.js): days giorni in più, codice tra gli usati.
+  function addDays(mine, code, days, now = Date.now()) {
+    const m = cleanUserPromo(mine), until = Math.max(now, m.until) + Math.max(1, Math.floor(days)) * DAY;
+    return { until, used: [...m.used.filter(c => c !== code), code].filter(c => CODE_RE.test(c)).slice(-MAX_USED) };
+  }
   // { ok: true, code, days, until, mine, open } oppure { ok: false, why: "formato" | "ospite" | "nessuno" | "altro" |
   // "usato" | "vecchio" | "app" }. Con open: true (codice dei nuovi account) l'app chiede prima il permesso al server
   // e salva mine solo se il server dice di sì. created: quando è nato l'account (ms); native: siamo nell'APK.
@@ -120,6 +125,6 @@
   }
   const dropCode = (doc, code) => { const d = cleanPromo(doc); return { codes: d.codes.filter(x => x.code !== code) }; };
 
-  const api = { CODE_RE, OPEN, sha256, emailKey, cleanPromo, cleanUserPromo, proActive, freshEnough, redeem, newCode, addCode, addOpenCode, dropCode };
+  const api = { CODE_RE, OPEN, sha256, emailKey, cleanPromo, cleanUserPromo, proActive, addDays, freshEnough, redeem, newCode, addCode, addOpenCode, dropCode };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BtPromo = api;
 })(typeof window !== "undefined" ? window : this);

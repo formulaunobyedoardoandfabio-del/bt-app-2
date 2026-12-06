@@ -58,7 +58,22 @@ function createPass({ plugin = () => null, fetchImpl = (...a) => fetch(...a), ap
     if (!j) return { ok: false, why: "rete" };
     return j.ok ? { ok: true } : { ok: false, why: j.reason || "rete" };
   }
-  return { available, deviceId, save, drop, login, promo };
+  // 6/12: griglia dell'Avvento (api/promo.js), anche sul sito: niente ID del telefono, basta l'account.
+  // Codice della casella: { ok: true, code, days, kind: "self" | "regalo" } o { ok: false, why }.
+  async function advent(box, idToken) {
+    if (!idToken) return { ok: false, why: "rete" };
+    const j = await post("promo", { action: "avvento", box, idToken });
+    if (!j) return { ok: false, why: "rete" };
+    return j.ok && typeof j.code === "string" ? { ok: true, code: j.code, days: Number(j.days) || 7, kind: j.kind } : { ok: false, why: j.reason || "rete" };
+  }
+  // Usa un codice della griglia: { ok: true, days, kind } o { ok: false, why: "nessuno" | "altro" | "tuo" | "usato" | "preso"... }.
+  async function adventRedeem(code, idToken) {
+    if (!idToken) return { ok: false, why: "rete" };
+    const j = await post("promo", { action: "riscatta", code, idToken });
+    if (!j) return { ok: false, why: "rete" };
+    return j.ok ? { ok: true, days: Number(j.days) || 7, kind: j.kind } : { ok: false, why: j.reason || "rete" };
+  }
+  return { available, deviceId, save, drop, login, promo, advent, adventRedeem };
 }
 
 module.exports = { createPass, DEVICE };

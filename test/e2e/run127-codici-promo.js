@@ -93,7 +93,9 @@ run({
 
   async 'i no: codice di un altro account, codice che non c\'è, codice già usato'(b) {
     const docs = { 'shared/bt-promo': { codes: [{ code: '111222', to: P.emailKey('altro@b.it'), days: 3, at: 1 }, { code: '333444', to: P.emailKey('a@b.it'), days: 3, at: 1 }] } };
-    const { ctx, p, errs } = await open(b, { seed: { addDocs: docs } }); await login(p); await w(p, 800);
+    // 6/12: un codice che l'admin non ha creato lo controlla anche il server (codici della griglia dell'Avvento): qui risponde "non c'è"
+    const routes = { 'https://bt-app-2.vercel.app/api/promo': r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'nessuno' }) }) };
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: docs }, routes }); await login(p); await w(p, 800);
     await openPromo(p);
     const tryCode = async c => { await p.fill('[data-promo-input]', ''); await typeCode(p, c, 40); await tapSel(p, '[data-promo-verify]'); await w(p, 700); return sheet(p); };
     const other = await tryCode('111222');

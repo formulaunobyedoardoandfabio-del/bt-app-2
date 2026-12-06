@@ -41,11 +41,70 @@
     while (out.length < N) out.push(`Casella ${out.length + 1}: grazie di aver seguito la stagione con B&T (${k++}).`);
     return out.slice(0, N);
   }
+  // 6/12 (Edoardo: "solo pole e vittoria è noioso"): niente più albo d'oro GP per GP, ma i record della stagione in una
+  // riga da leggere in 10 secondi. { title, text }; solo quelli che i dati permettono.
+  function seasonFacts({ races = [], quali = [], nameOf = c => c, year = 2026 } = {}) {
+    const R = races.slice().sort((a, b) => a.round - b.round), wins = {}, poles = {}, pods = {};
+    let both = 0, poleWin = 0;
+    R.forEach(r => {
+      const w = winnerOf(r), p = poleOf(quali.find(x => x.round === r.round));
+      if (w) wins[w] = (wins[w] || 0) + 1;
+      if (p) poles[p] = (poles[p] || 0) + 1;
+      podiumOf(r).forEach(c => { pods[c] = (pods[c] || 0) + 1; });
+      if (w && p) { both++; if (w === p) poleWin++; }
+    });
+    const done = Object.values(wins).reduce((a, b) => a + b, 0), tw = top(wins), tp = top(poles), td = top(pods), out = [];
+    if (tw) out.push({ title: "Il re delle vittorie", text: `Nel ${year} il pilota con più vittorie è ${nameOf(tw[0])}: ${tw[1]} su ${done} GP con un vincitore nei dati dell'app.` });
+    if (tp) out.push({ title: "Il più veloce il sabato", text: `${nameOf(tp[0])} è il re delle qualifiche del ${year}: ${tp[1]} pole position.` });
+    if (td) out.push({ title: "Sempre lì davanti", text: `${nameOf(td[0])} è salito sul podio ${td[1]} ${td[1] === 1 ? "volta" : "volte"} nel ${year}: nessuno più di lui.` });
+    if (Object.keys(wins).length >= 2) out.push({ title: "Tanti vincitori", text: `Nel ${year} ${Object.keys(wins).length} piloti diversi hanno vinto almeno un GP.` });
+    if (both >= 3) out.push({ title: "Partire davanti conta?", text: `Nel ${year} la pole è diventata vittoria ${poleWin} ${poleWin === 1 ? "volta" : "volte"} su ${both}.` });
+    return out;
+  }
+
+  // 6/12: caselle diverse. Il numero della casella è quello di un pilota del 2026 (1 Norris, 3 Verstappen, 14 Alonso...):
+  // la sua storia e qualche curiosità. La 8 sblocca il casco di Natale, la 24 dà un codice promo per sé, due caselle a
+  // caso tra quelle libere un codice da regalare (chi lo trova non lo può usare). Le altre: un fatto da 10 secondi.
+  // Le stesse regole le usa il server (api/promo.js) per dare i codici: casella giusta e giorno giusto.
+  const DRIVER_BOXES = { 1: "norris", 3: "verstappen", 5: "bortoleto", 6: "hadjar", 10: "gasly", 11: "perez", 12: "antonelli", 14: "alonso", 16: "leclerc", 18: "stroll", 23: "albon" };
+  const HELMET_BOX = 8, CODE_BOX = 24, GIFTS = 2, DAYS = { self: 7, regalo: 7 };
+  const FREE = Array.from({ length: N - 1 }, (_, i) => i + 1).filter(n => !DRIVER_BOXES[n] && n !== HELMET_BOX);
+  // FNV-1a a 32 bit e un generatore piccolo (mulberry32): per lo stesso account le stesse caselle, sul telefono e sul server.
+  function seeded(seed) {
+    let h = 0x811c9dc5;
+    const s = String(seed);
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return () => { h = (h + 0x6d2b79f5) >>> 0; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // seed: l'email dell'account (minuscola), "ospite" senza account.
+  const seedOf = email => (typeof email === "string" && email.trim() ? email.trim().toLowerCase() : "ospite");
+  function giftBoxes(seed, year) {
+    const r = seeded(`${seed}|${year}|regalo`), free = FREE.slice(), out = [];
+    while (out.length < GIFTS && free.length) out.push(free.splice(Math.floor(r() * free.length), 1)[0]);
+    return out.sort((a, b) => a - b);
+  }
+  // { 24: "self", <a>: "regalo", <b>: "regalo" }
+  function codeBoxes(seed, year) { const m = { [CODE_BOX]: "self" }; giftBoxes(seed, year).forEach(n => { m[n] = "regalo"; }); return m; }
+  const romeYear = now => H.romeParts(now)[0];
+  // Le 24 caselle: { n, kind: "pilota" | "casco" | "codice" | "regalo" | "fatto", driver?, fact? (0, 1, 2... tra i fatti) }
+  function boxPlan(seed, year) {
+    const codes = codeBoxes(seed, year);
+    let f = 0;
+    return Array.from({ length: N }, (_, i) => {
+      const n = i + 1;
+      if (codes[n] === "self") return { n, kind: "codice" };
+      if (codes[n] === "regalo") return { n, kind: "regalo" };
+      if (DRIVER_BOXES[n]) return { n, kind: "pilota", driver: DRIVER_BOXES[n] };
+      if (n === HELMET_BOX) return { n, kind: "casco" };
+      return { n, kind: "fatto", fact: f++ };
+    });
+  }
+
   // Ultima casella che si può aprire oggi (0 = nessuna): il giorno di dicembre, al massimo 24.
   function openableUpTo(now) { const [, m, d] = H.romeParts(now); return m === 12 ? Math.min(N, d) : 0; }
   const allOpen = opened => Array.isArray(opened) && new Set(opened.filter(n => Number.isInteger(n) && n >= 1 && n <= N)).size === N;
   // Il pacco sotto l'albero: dal 25 dicembre (giorno di Roma).
   function giftReady(now) { const [, m, d] = H.romeParts(now); return m === 12 && d >= 25; }
-  const api = { N, adventFacts, openableUpTo, allOpen, giftReady, poleOf, winnerOf };
+  const api = { N, adventFacts, seasonFacts, openableUpTo, allOpen, giftReady, poleOf, winnerOf, DRIVER_BOXES, HELMET_BOX, CODE_BOX, DAYS, FREE, seedOf, giftBoxes, codeBoxes, boxPlan, romeYear };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BtAdvent = api;
 })(typeof window !== "undefined" ? window : this);

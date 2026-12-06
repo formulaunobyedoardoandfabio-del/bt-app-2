@@ -10,6 +10,7 @@ import BtHolidays from "../logic/holidays";
 import { fx } from "../services/fx";
 import { local } from "../services/firebase";
 import { DRIVERS, driverCode, nowMs, prefersReduced, useBack } from "../App";
+import { PILOTI, STORIA } from "./avvento-testi";   // 6/12: storie dei piloti e fatti da 10 secondi
 
 const KEY = "bt-advent-2026";
 
@@ -86,6 +87,19 @@ const CSS = `
 .adv .sheet .btn{margin-top:16px;width:100%;height:50px;border:0;border-radius:14px;background:var(--a-brand);color:var(--a-strong);font-size:16px;font-weight:700}
 .adv .spark{position:absolute;width:9px;height:9px;margin:-4.5px;background:var(--a-ribbon-light);clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);pointer-events:none;z-index:6}
 .adv .snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+/* 6/12: caselle diverse (pilota, fatto, casco, codici) */
+.adv .sheet .kind{display:inline-block;margin-left:8px;padding:3px 8px;border-radius:999px;background:rgba(245,184,61,.14);color:var(--a-today);font:700 11px/1 var(--a-font);text-transform:uppercase;vertical-align:1px}
+.adv .sheet ul{margin:4px 0 12px;padding:0;list-style:none}
+.adv .sheet li{position:relative;margin:0 0 8px;padding-left:18px;font-size:15px;line-height:1.45;color:var(--a-default)}
+.adv .sheet li::before{content:"";position:absolute;left:2px;top:.55em;width:7px;height:7px;border-radius:2px;background:var(--a-today)}
+.adv .sheet .lead{font-size:13px;font-weight:700;color:var(--a-today);margin:2px 0 6px;text-transform:uppercase}
+.adv .sheet .code{margin:6px 0 4px;padding:14px 0;border-radius:14px;background:var(--a-bg,#0b0b10);border:1px dashed var(--a-today);text-align:center;font:italic 900 40px/1 var(--a-font);letter-spacing:6px;color:var(--a-strong)}
+.adv .sheet .row2{display:flex;gap:10px;margin-top:12px}
+.adv .sheet .row2 .btn{margin-top:0;flex:1}
+.adv .sheet .btn.ghost{background:transparent;border:1px solid var(--a-border)}
+.adv .sheet .prog2{margin-top:14px;font-size:12px;color:var(--a-faint)}
+.adv .sheet .helm{display:block;width:120px;height:96px;margin:4px auto 10px}
+.adv .slot .st.k{color:var(--a-opened)}
 @media (prefers-reduced-motion:reduce){.adv *{animation:none!important;transition:none!important}}
 `;
 
@@ -123,13 +137,30 @@ function Snow() {
   return <canvas ref={ref} className="snow" aria-hidden="true" />;
 }
 
-export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }) {
+// 6/12 (Edoardo): dentro le caselle non più solo pole e vittoria di ogni GP. Casella col numero di un pilota del 2026: la
+// sua storia; la 8 sblocca il casco di Natale; la 24 un codice promo per sé; due caselle a caso un codice da regalare
+// (chi lo trova non lo può usare); le altre un fatto da 10 secondi (storia della F1 o record della stagione nei dati).
+// I codici li fa il server (api/promo.js) quando si apre la casella: onCode(n) → { ok, code, days } o { ok: false, why }.
+// seed: l'email dell'account (le caselle dei regali cambiano da account ad account), null per gli ospiti.
+const KIND_LABEL = { pilota: "Pilota", fatto: "Lo sapevi?", casco: "Sblocco", codice: "Codice promo", regalo: "Da regalare" };
+const CODE_WHY = {
+  ospite: "Per ricevere il codice serve un account.", rete: "Niente rete: riprova tra poco.", presto: "Questa casella non si può ancora aprire.",
+  casella: "In questa casella non c'è un codice.", auth: "Accesso scaduto: esci e rientra, poi riprova.",
+};
+const HELMET_XMAS = <svg className="helm" viewBox="0 0 200 160" aria-hidden="true"><clipPath id="advHc"><path d="M30 108C26 60 68 18 124 18c46 0 72 34 69 76l-2 26c-1 12-10 18-22 18H72c-22 0-40-12-42-30z" /></clipPath><g clipPath="url(#advHc)"><rect width="200" height="160" fill="#C8102E" /><path d="M20 40C70 18 150 14 210 34v14C150 30 70 34 20 56z" fill="#fff" /><path d="M20 62C70 40 150 36 210 56v8C150 46 70 50 20 72z" fill="#1E7B3C" /><path d="M20 124h190v20H20z" fill="#fff" /><path d="M150 112l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z" fill="#F5B83D" /></g><path d="M38 80c8-20 40-28 84-26l30 4c6 1 8 8 4 14l-8 18c-2 5-7 8-13 8H52c-9 0-16-9-14-18z" fill="#3A2A08" /><path d="M52 66c18-6 44-8 70-6" stroke="#F5B83D" strokeOpacity=".7" strokeWidth="3" strokeLinecap="round" fill="none" /></svg>;
+const shareText = (code, days) => `Ti regalo ${days} giorni di Funzioni Pro su Sector 4: apri l'app, vai su Profilo, Codice promo e scrivi ${code}. https://bt-app-2.vercel.app`;
+
+export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen, seed = null, guest = true, onLogin, onCode, onRedeem, onWearHelmet }) {
+  const now = nowMs();
+  const year = BtAdvent.romeYear(now);
+  const plan = useMemo(() => BtAdvent.boxPlan(BtAdvent.seedOf(seed), year), [seed, year]);
+  // Fatti da 10 secondi: prima la storia, i record della stagione nelle ultime caselle (a dicembre la stagione è finita).
   const facts = useMemo(() => {
     const nameOf = code => { const d = DRIVERS.find(x => driverCode(x) === code); return d ? d.full : code; };
-    const gpOf = cid => { const r = races.find(x => x && x.circuitId === cid); return r ? r.name : cid; };
-    return BtAdvent.adventFacts({ races: (weekend && weekend.races) || [], quali: (weekend && weekend.quali) || [], nameOf, gpOf });
-  }, [weekend, races]);
-  const now = nowMs();
+    const season = BtAdvent.seasonFacts({ races: (weekend && weekend.races) || [], quali: (weekend && weekend.quali) || [], nameOf, year }).map(f => ({ ...f, src: `Dai dati della stagione ${year} dell'app.` }));
+    const need = plan.filter(b => b.kind === "fatto").length, hist = STORIA.map(f => ({ ...f, src: "Storia della Formula 1." }));
+    return [...hist.slice(0, Math.max(0, need - season.length)), ...season].slice(0, need);
+  }, [weekend, year, plan]);
   const upTo = BtAdvent.openableUpTo(now);
   const [, month, day] = BtHolidays.romeParts(now);
   const [opened, setOpened] = useState(() => { const v = local.get(KEY); return Array.isArray(v) ? v.filter(n => Number.isInteger(n)) : []; });
@@ -139,6 +170,8 @@ export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }
   const [cap, setCap] = useState(null);           // scritta sotto il semaforo durante la partenza
   const [toast, setToast] = useState("");
   const [shake, setShake] = useState(0);
+  const [codes, setCodes] = useState({});        // 6/12: { [casella]: { busy } | { code, days } | { why } }
+  const [worn, setWorn] = useState(false);
   const rootRef = useRef(null), scrollRef = useRef(null), lastRef = useRef(0), alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(""), 1800); return () => clearTimeout(t); }, [toast]);
@@ -148,8 +181,50 @@ export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }
 
   const stateOf = n => opened.includes(n) ? "opened" : n === upTo ? "today" : n < upTo ? "missed" : "locked";
   const left = month === 12 && day < 25 ? 25 - day : null;
-  const xmas = month === 12 ? (left ? `Mancano ${left} ${left === 1 ? "giorno" : "giorni"} a Natale` : day === 25 ? "Buon Natale!" : "Buone feste") : "";
+  const xmas = month === 12 ? (left ? `${left === 1 ? "Manca" : "Mancano"} ${left} ${left === 1 ? "giorno" : "giorni"} a Natale` : day === 25 ? "Buon Natale!" : "Buone feste") : "";
   const caption = cap ? cap.text : !upTo ? "Si apre il 1° dicembre" : opened.includes(upTo) ? (upTo < 24 ? `Torna domani per la casella ${upTo + 1}` : "Hai aperto la griglia fino in fondo") : "Tocca la casella di oggi per partire";
+
+  // 6/12: codice della casella (24 per sé, regali): chiesto al server la prima volta che la si guarda, poi resta in memoria.
+  const CODES_KEY = `bt-advent-codes-${year}`;
+  const loadCode = n => {
+    if (!onCode || guest) return;
+    const saved = local.get(CODES_KEY), mine = saved && saved.seed === BtAdvent.seedOf(seed) && saved.map ? saved.map[n] : null;
+    if (mine && /^[1-9]\d{5}$/.test(String(mine.code))) { setCodes(c => ({ ...c, [n]: mine })); return; }
+    setCodes(c => ({ ...c, [n]: { busy: true } }));
+    Promise.resolve(onCode(n)).then(r => {
+      if (!alive.current) return;
+      if (r && r.ok) {
+        const v = { code: r.code, days: r.days };
+        const cur = local.get(CODES_KEY), base = cur && cur.seed === BtAdvent.seedOf(seed) && cur.map ? cur.map : {};
+        local.set(CODES_KEY, { seed: BtAdvent.seedOf(seed), map: { ...base, [n]: v } });
+        setCodes(c => ({ ...c, [n]: v }));
+      } else setCodes(c => ({ ...c, [n]: { why: (r && r.why) || "rete" } }));
+    }, () => { if (alive.current) setCodes(c => ({ ...c, [n]: { why: "rete" } })); });
+  };
+  useEffect(() => {
+    const b = shown != null ? plan[shown - 1] : null;
+    if (b && (b.kind === "codice" || b.kind === "regalo") && !codes[shown]) loadCode(shown);
+  }, [shown]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const copy = code => {
+    const done = () => { fx.play("tick"); setToast("Codice copiato"); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code).then(done, () => setToast(`Il codice è ${code}`)); return; } } catch (e) { /* sotto */ }
+    setToast(`Il codice è ${code}`);
+  };
+  const share = (code, days) => {
+    const text = shareText(code, days);
+    try {
+      const S = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins ? window.Capacitor.Plugins.Share : null;
+      if (S) { S.share({ title: "Un regalo da Sector 4", text, dialogTitle: "Regala il codice" }).catch(() => {}); return; }
+      if (navigator.share) { navigator.share({ title: "Un regalo da Sector 4", text }).catch(() => {}); return; }
+    } catch (e) { /* sotto */ }
+    copy(code);
+  };
+  const redeem = code => {
+    if (!onRedeem) return;
+    setToast("Un attimo…");
+    Promise.resolve(onRedeem(code)).then(r => { if (!alive.current) return; if (r && r.ok) { fx.play("done"); fx.buzz("success"); setToast(`Fatto: ${r.days} giorni di Funzioni Pro`); } else setToast((r && r.text) || "Non sono riuscito a usarlo: riprova."); }, () => setToast("Niente rete: riprova tra poco."));
+  };
+  const wear = () => { if (onWearHelmet && onWearHelmet() !== false) { setWorn(true); fx.play("done"); setToast("Casco di Natale messo"); } };
 
   const markOpen = n => {
     if (opened.includes(n)) return;
@@ -206,7 +281,8 @@ export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }
     openDay(e.currentTarget, n);
   };
 
-  const label = (n, s) => s === "opened" ? "Aperta" : s === "today" ? "Oggi · Apri" : s === "missed" ? "Da aprire" : <>{LOCK} {n} dic</>;
+  const openedLabel = n => { const b = plan[n - 1]; if (!b) return "Aperta"; if (b.kind === "pilota") { const d = DRIVERS.find(x => x.id === b.driver); return d ? d.full.split(" ").slice(-1)[0] : "Pilota"; } return b.kind === "casco" ? "Casco" : KIND_LABEL[b.kind] || "Aperta"; };
+  const label = (n, s) => s === "opened" ? openedLabel(n) : s === "today" ? "Oggi · Apri" : s === "missed" ? "Da aprire" : <>{LOCK} {n} dic</>;
   const aria = (n, s) => s === "opened" ? `Casella ${n}, aperta: rileggi` : s === "today" ? `Casella ${n}, di oggi: aprila` : s === "missed" ? `Casella ${n}, non ancora aperta: aprila` : `Casella ${n}, si apre il ${n} dicembre`;
   const slot = n => {
     const s = stateOf(n), shaking = Math.floor(shake / 1000) === n;
@@ -214,7 +290,7 @@ export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }
       <button key={n + (shaking ? "-" + shake : "")} type="button" className={"slot " + s + (shaking ? " shake" : "")} data-advent-box={n}
         data-state={s === "opened" ? "open" : s === "locked" ? "locked" : "ready"} data-kind={s} aria-label={aria(n, s)} onClick={e => tap(e, n)}>
         <span className="n">P{n}</span>
-        <span className="st">{label(n, s)}</span>
+        <span className={"st" + (s === "opened" ? " k" : "")}>{label(n, s)}</span>
         {s === "today" && <span className="halo" aria-hidden="true" />}
         {(s === "today" || s === "missed") && <Gift big={s === "today"} />}
         {s === "opened" && OPEN_ICON}
@@ -222,6 +298,36 @@ export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }
     );
   };
   const segClass = n => ({ opened: "o", today: "t", missed: "m", locked: "" })[stateOf(n)];
+  // 6/12: dentro la casella, a seconda di cosa c'è. data-advent-fact resta sul testo principale (le prove lo cercano).
+  const sheetBody = n => {
+    const b = plan[n - 1] || { kind: "fatto", fact: 0 }, day = n === 1 ? "1°" : n;
+    const back = <button type="button" className="btn" onClick={close} autoFocus>Torna alla griglia</button>;
+    const prog = <div className="prog2" data-advent-progress="">{BtAdvent.allOpen(opened) ? "Trofeo segreto sbloccato: hai aperto tutte le caselle." : `Trofeo segreto: ${opened.length} caselle aperte su 24.`}</div>;
+    const head = <div className="tag">Casella {n} · {day} dicembre<span className="kind" data-advent-kind={b.kind}>{KIND_LABEL[b.kind]}</span></div>;
+    if (b.kind === "pilota") {
+      const t = PILOTI[b.driver], d = DRIVERS.find(x => x.id === b.driver);
+      if (t) return <>{head}<h2>{t.title}</h2><p data-advent-fact="">{t.story}</p><div className="lead">Lo sapevi?</div><ul>{t.facts.map((f, i) => <li key={i}>{f}</li>)}</ul><div className="src">Il numero {n} in F1 nel {year} è di {d ? d.full : t.title.split(",")[0]}.</div>{prog}{back}</>;
+    }
+    if (b.kind === "casco") {
+      return <>{head}<h2>Casco di Natale</h2>{HELMET_XMAS}<p data-advent-fact="">Rosso, bianco e verde, con la stella d'oro: un casco tutto tuo per le feste. Lo trovi anche nel profilo, dove scegli il casco.</p>
+        <button type="button" className="btn" data-advent-wear="" onClick={wear} disabled={worn}>{worn ? "Messo" : "Mettilo"}</button>{prog}<button type="button" className="btn ghost" onClick={close}>Torna alla griglia</button></>;
+    }
+    if (b.kind === "codice" || b.kind === "regalo") {
+      const gift = b.kind === "regalo", c = codes[n] || {};
+      const title = gift ? "Un codice da regalare" : "Il regalo del 24";
+      const text = gift ? `Questo codice l'hai trovato tu, quindi non vale per te: regalalo a un amico. Vale ${BtAdvent.DAYS.regalo} giorni di Funzioni Pro e si usa una volta sola.` : `Buona vigilia! Un codice promo tutto per te: ${BtAdvent.DAYS.self} giorni di Funzioni Pro.`;
+      let box;
+      if (guest) box = <><p className="src">{CODE_WHY.ospite}</p><button type="button" className="btn" onClick={() => { close(); if (onLogin) onLogin(); }}>Accedi</button></>;
+      else if (c.code) box = <><div className="code" data-advent-code={c.code}>{c.code}</div>
+        <div className="row2">{gift ? <><button type="button" className="btn" data-advent-share="" onClick={() => share(c.code, c.days)}>Regalalo</button><button type="button" className="btn ghost" onClick={() => copy(c.code)}>Copia</button></>
+          : <><button type="button" className="btn" data-advent-use="" onClick={() => redeem(c.code)}>Usalo ora</button><button type="button" className="btn ghost" onClick={() => copy(c.code)}>Copia</button></>}</div></>;
+      else if (c.why) box = <><p className="src" data-advent-code-why={c.why}>{CODE_WHY[c.why] || "Il codice non è arrivato: riprova tra poco."}</p><button type="button" className="btn ghost" onClick={() => { setCodes(x => { const y = { ...x }; delete y[n]; return y; }); loadCode(n); }}>Riprova</button></>;
+      else box = <p className="src">Preparo il tuo codice…</p>;
+      return <>{head}<h2>{title}</h2><p data-advent-fact="">{text}</p>{box}{prog}<button type="button" className="btn ghost" onClick={close} autoFocus>Torna alla griglia</button></>;
+    }
+    const f = facts[b.fact] || STORIA[(b.fact || 0) % STORIA.length];
+    return <>{head}<h2>{f.title}</h2><p data-advent-fact="">{f.text}</p><div className="src">{f.src || "Storia della Formula 1."}</div>{prog}{back}</>;
+  };
 
   return (
     <div ref={rootRef} className="adv" data-advent="">
@@ -231,7 +337,7 @@ export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }
           <button type="button" className="back" aria-label="Indietro" onClick={onBack}><svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 2L2 8l6 6" /></svg></button>
           <h1>Griglia dell'Avvento</h1>
         </header>
-        <p className="sub">24 caselle come la griglia di partenza: una al giorno. Dentro, i fatti veri della stagione 2026.</p>
+        <p className="sub">24 caselle come la griglia di partenza: una al giorno. Dentro, le storie dei piloti col numero della casella, curiosità da 10 secondi e qualche regalo.</p>
         <div className="prog" aria-live="polite">
           <div className="row"><b data-advent-count="">{opened.length}<span> / 24 aperte</span></b>{xmas && <small>{xmas}</small>}</div>
           <div className="segs" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} className={segClass(i + 1)} />)}</div>
@@ -255,13 +361,7 @@ export default function AvventoScreen({ weekend, races = [], onBack, onAllOpen }
       <div className={"scrim" + (shown != null ? " on" : "")} onClick={close} />
       <section className={"sheet" + (shown != null ? " on" : "")} role="dialog" aria-modal="true" aria-hidden={shown == null ? "true" : "false"} aria-label={shown != null ? `Casella ${shown}` : undefined} data-advent-open={shown != null ? shown : undefined}>
         <div className="grab" />
-        {shown != null && <>
-          <div className="tag">Casella {shown} · {shown} dicembre</div>
-          <h2>Il fatto del {shown === 1 ? "1°" : shown} dicembre</h2>
-          <p data-advent-fact="">{facts[shown - 1]}</p>
-          <div className="src">Dai dati della stagione 2026 dell'app.</div>
-          <button type="button" className="btn" onClick={close} autoFocus>Torna alla griglia</button>
-        </>}
+        {shown != null && sheetBody(shown)}
       </section>
     </div>
   );
