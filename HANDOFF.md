@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-05 sera by Claude (claude-opus-5-5)   Branch: tappa-3   (vedi "5/12 sera" in fondo per l'ultimo lavoro)
+Updated: 2026-12-06 by Claude (claude-opus-5-5)   Branch: tappa-3   Commit: c60b281   (vedi "6/12" in fondo per l'ultimo lavoro)
 
 ## Goal
 Tappa 3 della 2.0: "fai prima tutti gli easter egg e le nuove grafiche, poi vedo l'apk di prova e poi ci sono altre
@@ -1788,3 +1788,32 @@ non un bottone ma al posto della sezione (griglia)". Scelta sua: la Pole al post
   StartGrid; il tasto in alto a destra della sezione apre l'intro a tutto schermo. Sprint: resta StartGrid.
 - Le schede Classifica/Gomme/Radio restano anche in diretta (senza "Rivedi dall'inizio"): toglierle avrebbe tolto i
   tempi durante la gara. Podio, Trophies e Pole si vedevano già solo a sessione finita.
+
+## 6/12: Instagram diretto, griglia senza bollini, schede solo in diretta, Wrapped vero
+Richiesta di Edoardo (09:11): "elimina la schermata Instagram (il bottone apre l'app Instagram sul nostro account);
+togli la bolla FUORI Q1 e FUORI Q2 dalla griglia; togli Tempi Radio Meteo Gomme Direzione gara Mondiale se non c'è
+Rivedi dall'inizio o non è in diretta; il Wrapped (artifact XuE5MPvaafKtFhjXMjX1Ay) vero, anche quello di metà stagione".
+- 4eb4d4a: openInstagram (src/App.jsx) apre l'URL del profilo con location.href nell'APK (Android lo passa all'app
+  Instagram se c'è, se no al browser), window.open sul sito. Via InstagramView/InstagramScreen e la vista "instagram".
+  Schede della RACE: replayCtl.started (sessione rivista dall'inizio); senza sessione restano solo Mondiale e Meteo
+  (fuori dal weekend la pagina non è vuota). Prova: helpers.rivedi().
+- c60b281: Wrapped. src/services/wrapped-track.js = registro sul telefono (localStorage bt-wrapped, scrive in background
+  o ogni 15 s): aperture (45 min di pausa), notizie lette (8 s aperte e sbloccate, parole contate), profili piloti,
+  messaggi in chat (GP del weekend in corso), giri di gara e Sprint seguiti in diretta o rivisti (prove e qualifiche
+  contano solo la sessione, per "di notte"), video con premio guardati fino in fondo. src/logic/wrapped.js = edizione
+  (editionNow: "st" da 3 ore dopo il via dell'ultima gara, "es" nella pausa estiva di 21-45 giorni a luglio/agosto,
+  solo coi dati fino al via dell'ultima gara prima della pausa) e schermate con le soglie (LIMITS); src/wrapped/
+  Wrapped.jsx + wrappedCss.js = il design di Edoardo (storie, Approfondisci, immagini 1080x1920, ZIP, CSV). Nell'APK
+  condividi/salva passano da Filesystem + Share di Capacitor. Card in Home finché non lo si apre (bt-wrapped-seen),
+  riga nel Profilo ("Il tuo account"); si vede solo con almeno 2 schermate di dati.
+- Tolto rispetto al design: "più tifoso del X%" (servirebbe un server con tutti gli utenti) e "ore di sonno" (diventate
+  "sessioni tra mezzanotte e le 7").
+- ATTENZIONE: i ganci di React in App vanno messi PRIMA dei "return" anticipati (if (PAGE.pc), attesa dell'accesso,
+  login, ~riga 13818): uno messo dopo ha fatto "Rendered more hooks" e la Home bianca. wrapLiveRef si riempie dopo
+  liveSt e l'effetto (senza dipendenze) è sopra i return.
+- Verificato: check.js SYNTAX OK, sem.js 0, test/unit/wrapped.test.js 3/3, run150-wrapped 3/3, e senza regressioni
+  run17, run19, run20, run40, run41, run62, run66, run73, run84, run86, run149.
+- Da sapere: per il 2026 il registro sul telefono parte adesso, quindi il Wrapped di quest'anno ha soprattutto i dati
+  dell'account (Fanta, ELO, pronostici, trofei, chat caricate). L'APK va ricompilato per avere Instagram diretto e il
+  registro.
+
