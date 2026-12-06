@@ -42,7 +42,7 @@ function of1Route(mode = 'ok', { lastRace = false } = {}) {
   return { calls, routes: { 'https://api.openf1.org/v1/**': handler } };
 }
 const waitReplay = (p, ms = 15000) => p.waitForFunction(() => window.__btLive && window.__btLive.state().cars.length > 0, null, { timeout: ms }).then(() => true, () => false);
-const raceTab = async (p, t) => { await tapSel(p, `[data-race-tab="${t}"]`); await w(p, 300); };
+const raceTab = async (p, t) => { await require('./helpers').rivedi(p); await tapSel(p, `[data-race-tab="${t}"]`); await w(p, 300); };   // 6/12: prima "Rivedi dall'inizio"
 
 run({
   // ── Blocco e caricamento ──────────────────────────────────────────────
@@ -69,6 +69,8 @@ run({
     const st = ok ? await p.evaluate(() => { const s = window.__btLive.state(); return { first: s.cars[0].code, finished: s.finished, total: s.totalLaps, t: s.t }; }) : null;
     const card = norm(await inner(p, '[data-live-card]')), podium = norm(await inner(p, '[data-finish-podium]'));
     const controls = await p.evaluate(() => ['play', 'x10', 'fine'].map(k => !!document.querySelector(`[data-replay="${k}"]`)));
+    const tabsBefore = await count(p, '[data-race-tab]');   // 6/12: prima di "Rivedi dall'inizio" niente schede
+    await require('./helpers').rivedi(p);
     const fourth = await p.evaluate(() => { const e = document.querySelector('[data-timing-pos="4"]'); return e ? e.getAttribute('data-timing-id') : null; });
     await raceTab(p, 'gomme');
     const tyres = await count(p, '[data-tyre-row]'), rus = norm(await inner(p, '[data-tyre-row="russell"]')), tyreText = norm(await inner(p, '[data-tyres]'));
@@ -78,6 +80,7 @@ run({
     assert(/Sessione \(dati OpenF1\)/.test(card) && !/DEMO/.test(card), 'scritta della sessione: ' + card.slice(0, 200));
     assert(/Russell/.test(podium) && /Verstappen/.test(podium) && /Hadjar/.test(podium), 'podio: ' + podium);
     assert(controls.every(Boolean), 'comandi per rivedere la sessione: ' + controls);
+    assert(tabsBefore === 0, 'a sessione finita, prima di "Rivedi dall\'inizio", niente schede: ' + tabsBefore);
     assert(fourth === 'leclerc', 'quarto: ' + fourth);
     assert(tyres === 22 && /Morbida/.test(rus) && /20 giri/.test(rus), 'gomme di Russell: ' + rus);
     assert(!/%/.test(tyreText) && !/usura/i.test(tyreText), 'nelle gomme ci sono percentuali di usura inventate: ' + tyreText.slice(0, 200));

@@ -36,7 +36,7 @@ const screen = p => p.evaluate(() => {
 });
 
 run({
-  async 'pagina: logo B&T, follower e post, ultimo reel con descrizione e NUOVO, più visti del mese'(b) {
+  async 'SKIP 6/12 tolta la pagina Instagram (Edoardo: il bottone apre direttamente Instagram): pagina: logo B&T, follower e post, ultimo reel con descrizione e NUOVO, più visti del mese'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: ig(VIDEOS) } });
     await login(p); await openIg(p);
     const s = await screen(p);
@@ -54,7 +54,7 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'reel senza data: l\'ultimo aggiunto in grande, niente NUOVO; senza visualizzazioni "ALTRI REEL"'(b) {
+  async 'SKIP 6/12 tolta la pagina Instagram (Edoardo: il bottone apre direttamente Instagram): reel senza data: l\'ultimo aggiunto in grande, niente NUOVO; senza visualizzazioni "ALTRI REEL"'(b) {
     const plain = [{ id: 'a', title: 'Primo', thumbnail: '', views: '', likes: '', url: '' }, { id: 'b', title: 'Secondo', thumbnail: '', views: '', likes: '', url: '' }, { id: 'c', title: 'Terzo', thumbnail: '', views: '', likes: '', url: '' }];
     const { ctx, p, errs } = await open(b, { seed: { addDocs: ig(plain) } });
     await login(p); await openIg(p);
@@ -67,7 +67,7 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'nessun reel: la pagina lo dice e il profilo si apre lo stesso'(b) {
+  async 'SKIP 6/12 tolta la pagina Instagram (Edoardo: il bottone apre direttamente Instagram): nessun reel: la pagina lo dice e il profilo si apre lo stesso'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: ig([]) } });
     await login(p); await openIg(p);
     const s = await screen(p);
@@ -79,7 +79,7 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'Condividi: senza il menu del telefono copia il link (della pagina e del reel)'(b) {
+  async 'SKIP 6/12 tolta la pagina Instagram (Edoardo: il bottone apre direttamente Instagram): Condividi: senza il menu del telefono copia il link (della pagina e del reel)'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: ig(VIDEOS) }, init: NO_SHARE });
     await login(p); await openIg(p);
     await tapSel(p, '[aria-label="Condividi la pagina"]'); await w(p, 400);

@@ -247,6 +247,14 @@ const openUrl = url => {
   try { const B = window.Capacitor?.Plugins?.Browser; if (window.Capacitor?.isNativePlatform?.() && B) { B.open({ url }); return; } } catch (e) {}
   window.open(url, "_blank");
 };
+// 6/12 (Edoardo): niente più pagina Instagram nell'app, il bottone apre direttamente Instagram sul nostro account. Sul
+// telefono il link del profilo passa ad Android (Capacitor apre i siti esterni con l'app che li gestisce: Instagram se
+// c'è, altrimenti il browser); sul sito si apre in una scheda nuova (sul telefono il link apre comunque l'app).
+const openInstagram = handle => {
+  const url = Compat.igProfileUrl(handle);
+  try { if (window.Capacitor?.isNativePlatform?.()) { window.location.href = url; return; } } catch (e) {}
+  window.open(url, "_blank");
+};
 /* ── FOTO SALVATE SU FIREBASE: "fsimg:<id>" (notizie, copertine dei video) ── */
 // Le foto caricate dall'admin stanno in shared/img-<id> (src/services/firebase.js); notizie e video salvano solo il
 // riferimento "fsimg:<id>", come l'app di oggi. Link https e data URL si usano così come sono.
@@ -6276,10 +6284,6 @@ function BackBar({ title, onBack, right = null }) {
     </div>
   );
 }
-function InstagramView({ ig, onToast, onBack }) {
-  const share = <button className="press" aria-label="Condividi la pagina" onClick={() => shareLink(Compat.igProfileUrl(ig.handle), "B&T su Instagram: @" + ig.handle, onToast)} style={{ width: 36, height: 36, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="share" size={17} /></button>;
-  return <div data-ig-screen="" style={{ height: "100%", display: "flex", flexDirection: "column" }}><BackBar title="INSTAGRAM" onBack={onBack} right={share} /><div style={{ flex: 1, minHeight: 0 }}><InstagramScreen ig={ig} onToast={onToast} /></div></div>;
-}
 function ChatsView({ chats, onOpen, blocked, onBack, unreadOf }) {
   return <div data-chats-screen="" style={{ height: "100%", display: "flex", flexDirection: "column" }}><BackBar title="CHAT DEI TIFOSI" onBack={onBack} /><div style={{ flex: 1, minHeight: 0 }}><ChatListScreen chats={chats} onOpen={onOpen} blocked={blocked} unreadOf={unreadOf} /></div></div>;
 }
@@ -7436,9 +7440,13 @@ function RaceScreen({ onSeasonMap = null, onOpenArchive = null, champion = null,
   // 8/11 (Edoardo): senza prove libere, qualifica o gara in corso (e senza rivedere una sessione) solo Mondiale e Meteo
   // (col pronostico meteo del GP, che si gioca proprio prima): via ultima gara (e le sue pagelle), gomme e radio. Con la
   // sessione in corso tutte le schede come prima.
-  const tabs = st ? [["classifica", "Tempi"], ["radio", "Radio"], ["meteo", "Meteo"], ["gomme", "Gomme"], ["messaggi", "Direzione gara"], ["mondiale", "Mondiale"]]
+  // 6/12 (Edoardo): con una sessione finita le schede (Tempi, Radio, Meteo, Gomme, Direzione gara, Mondiale) si vedono
+  // solo in diretta o dopo "Rivedi dall'inizio" (replay.started); prima restano podio, Pole, Trophies e il resto.
+  // (a metà sessione, !st.finished, la si sta già rivedendo: per esempio da "Rivedi sulla mappa").
+  const sessionTabs = !st || !isOf1Live(live) || !!live.ongoing || !!(replay && replay.started) || !st.finished;
+  const tabs = st ? (sessionTabs ? [["classifica", "Tempi"], ["radio", "Radio"], ["meteo", "Meteo"], ["gomme", "Gomme"], ["messaggi", "Direzione gara"], ["mondiale", "Mondiale"]] : [])
     : [["mondiale", "Mondiale"], ["meteo", "Meteo"]];
-  const curTab = tab && tabs.some(t => t[0] === tab) ? tab : tabs[0][0];
+  const curTab = tab && tabs.some(t => t[0] === tab) ? tab : tabs.length ? tabs[0][0] : null;
   const subDir = useSlideFrom(tabs.findIndex(t => t[0] === curTab));   // 25/10: da che parte entra il contenuto
   const liveRace = live ? races.find(r => r.id === live.raceId) : null;
   const next = races.find(r => r.status === "IN ARRIVO");
@@ -7548,7 +7556,7 @@ function RaceScreen({ onSeasonMap = null, onOpenArchive = null, champion = null,
         ))}
       </div>}
 
-      <div key={curTab} data-race-pane={curTab} data-sub-enter={subDir || undefined} className={subDir ? "sub-enter-" + subDir : undefined}>
+      <div key={curTab || "nessuna"} data-race-pane={curTab || undefined} hidden={!curTab || undefined} data-sub-enter={subDir || undefined} className={subDir ? "sub-enter-" + subDir : undefined}>
       {curTab === "classifica" && pwCur && (pwCur.kind === "sc" || pwCur.kind === "vsc") && isRaceType(st.type) && (() => {
         const k = pwKeyOf(pwCur), pl = pitPlays[k] || {};
         return <BoxOrOut board={pitWall.boxBoard(pwCur, pwT)} kind={pwCur.kind} picks={pl.picks || {}} done={!!pl.done}
@@ -7724,119 +7732,6 @@ function IgRow({ v, pos = null, line, onOpen }) {
       </span>
       <Icon name="external" size={16} color={C.dim} />
     </button>
-  );
-}
-function InstagramScreen({ ig, onToast }) {
-  const now = nowMs(), profile = Compat.igProfileUrl(ig.handle), videos = ig.videos || [];
-  const last = IGL.latestReel(videos, now), top = IGL.topReels(videos, now);
-  const ranked = top.list.length >= 2 && top.list.some(v => IGL.parseCount(v.views) != null);
-  const others = ranked ? [] : videos.filter(v => v !== last).reverse();   // senza visualizzazioni: gli altri, dal più nuovo
-  const open = v => openUrl((v && v.url) || profile);
-  const sec = { display: "flex", flexDirection: "column", gap: 12, padding: "0 16px" };
-  const h2 = { margin: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text };
-  const cta = { display: "flex", alignItems: "center", justifyContent: "center", gap: 9, width: "100%", borderRadius: 15, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 19, letterSpacing: .4, color: "#fff" };
-  const outline = { display: "flex", alignItems: "center", justifyContent: "center", gap: 8, height: 48, borderRadius: 14, border: "1px solid rgba(255,255,255,.22)", color: C.text };
-  const lastDay = last && IGL.dateMs(last);
-  const lastStats = last ? [igCount(last.views) && igCount(last.views) + " visualizzazioni", igCount(last.likes) && igCount(last.likes) + " mi piace"].filter(Boolean).join(" · ") : "";
-  const stat = v => (v == null || v === "" ? "–" : igCount(v) || "–");
-  return (
-    <div className="scrollcol" style={{ height: "100%", display: "flex", flexDirection: "column", gap: 20, paddingBottom: 28 }}>
-      <section aria-label="Profilo Instagram di B&T" style={{ ...sec, gap: 16, paddingTop: 4 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div data-ig-avatar="" style={{ width: 82, height: 82, borderRadius: "50%", background: C.accent, padding: 3, boxSizing: "border-box", flexShrink: 0 }}>
-            <div style={{ width: "100%", height: "100%", borderRadius: "50%", background: C.bg, padding: 3, boxSizing: "border-box" }}>
-              <div style={{ width: "100%", height: "100%", borderRadius: "50%", background: C.card, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                <img src={BT_LOGO} alt="B&T" style={{ width: "64%", height: "64%", objectFit: "contain" }} />
-              </div>
-            </div>
-          </div>
-          <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-              <Icon name="instagram" size={18} />
-              <h1 style={{ margin: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 23, lineHeight: 1.05, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>@{ig.handle}</h1>
-            </div>
-            <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.muted }}>La community B&amp;T di Formula 1: gare, Fanta e la nostra storia</p>
-          </div>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", background: IG_SURFACE, border: `1px solid ${C.border}`, borderRadius: 16 }}>
-          <IgStat value={stat(ig.followers)} label="FOLLOWER" line />
-          <IgStat value={stat(ig.posts)} label="POST" />
-        </div>
-        <button className="press" data-ig-follow="" onClick={() => openUrl(profile)} style={{ ...cta, height: 52 }}><Icon name="plus" size={18} color="#fff" sw={2.4} />SEGUI SU INSTAGRAM</button>
-      </section>
-
-      {last ? (
-        <section aria-label="Ultimo reel" style={sec}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-            <h2 style={h2}>ULTIMO REEL</h2>
-            {lastDay && <span data-ig-date="" style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>{igDay(lastDay)}</span>}
-          </div>
-          <button className="press" data-ig-video={last.id} data-ig-last="" aria-label={"Guarda su Instagram: " + (last.title || "l'ultimo reel")} onClick={() => open(last)} style={{ display: "block", width: "100%", padding: 0, borderRadius: 22, overflow: "hidden", border: `1px solid ${C.border}`, textAlign: "left" }}>
-            <StoredBg as="span" data-ig-thumb="" src={last.thumb} w={360} empty={IG_EMPTY} style={{ display: "block", position: "relative", aspectRatio: "4 / 5" }}>
-              {last.desc && <span data-ig-desc="" style={{ position: "absolute", top: 14, left: 14, maxWidth: "60%", padding: "6px 10px", borderRadius: 8, background: "rgba(0,0,0,.6)", border: "1px solid rgba(255,255,255,.16)", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11, letterSpacing: 1, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", boxSizing: "border-box" }}>{last.desc}</span>}
-              {IGL.isNew(last, now) && <span data-ig-new="" style={{ position: "absolute", top: 14, right: 14, display: "flex", alignItems: "center", gap: 6, padding: "6px 9px", borderRadius: 8, background: "#fff", color: "#0A0A0C", fontFamily: F_HEAD, fontWeight: 900, fontSize: 11, letterSpacing: 1 }}><span style={{ width: 7, height: 7, borderRadius: "50%", background: C.accent }} />NUOVO</span>}
-              <span aria-hidden="true" style={{ position: "absolute", top: "50%", left: "50%", width: 68, height: 68, margin: "-34px 0 0 -34px", borderRadius: "50%", background: "rgba(255,255,255,.16)", border: "1px solid rgba(255,255,255,.3)", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}><IgPlay size={26} color="#fff" /></span>
-              {(last.title || lastStats) && (
-                <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "48px 16px 16px", background: "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.82) 62%)" }}>
-                  {last.title && <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 21, lineHeight: 1.15, color: "#fff" }}>{last.title}</span>}
-                  {lastStats && <span style={{ display: "block", marginTop: 6, fontFamily: F_BODY, fontSize: 12, color: "#C7C7CC" }}>{lastStats}</span>}
-                </span>
-              )}
-            </StoredBg>
-          </button>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="press" onClick={() => open(last)} style={{ ...outline, flex: 1, fontFamily: F_BODY, fontWeight: 600, fontSize: 13.5 }}><Icon name="external" size={16} color={C.text} />Guarda su Instagram</button>
-            <button className="press" aria-label="Condividi il reel" onClick={() => shareLink(last.url || profile, last.title || "Il reel di B&T", onToast)} style={{ ...outline, width: 48 }}><Icon name="share" size={18} color={C.text} /></button>
-          </div>
-        </section>
-      ) : (
-        <section aria-label="Ultimo reel" style={sec}>
-          <h2 style={h2}>ULTIMO REEL</h2>
-          <p data-ig-empty="" style={{ margin: 0, padding: "18px 16px", borderRadius: 18, background: IG_SURFACE, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 13, lineHeight: 1.45, color: C.muted }}>I reel arrivano qui appena li pubblichiamo. Intanto li trovi tutti sul profilo @{ig.handle}.</p>
-        </section>
-      )}
-
-      {ranked && (
-        <section aria-label={top.month ? "I reel più visti del mese" : "I reel più visti"} style={sec}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-            <h2 style={h2}>{top.month ? "PIÙ VISTI DEL MESE" : "PIÙ VISTI"}</h2>
-            <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>classifica per visualizzazioni</span>
-          </div>
-          <div data-ig-top="" style={{ background: IG_SURFACE, border: `1px solid ${C.border}`, borderRadius: 18, overflow: "hidden" }}>
-            {top.list.map((v, i) => <IgRow key={v.id} v={v} pos={i + 1} line={i < top.list.length - 1} onOpen={() => open(v)} />)}
-          </div>
-        </section>
-      )}
-      {others.length > 0 && (
-        <section aria-label="Altri reel" style={sec}>
-          <h2 style={h2}>ALTRI REEL</h2>
-          <div style={{ background: IG_SURFACE, border: `1px solid ${C.border}`, borderRadius: 18, overflow: "hidden" }}>
-            {others.map((v, i) => <IgRow key={v.id} v={v} line={i < others.length - 1} onOpen={() => open(v)} />)}
-          </div>
-        </section>
-      )}
-
-      <section aria-label="Perché seguirci" style={sec}>
-        <h2 style={h2}>PERCHÉ SEGUIRCI</h2>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {IG_WHY.map(([icon, title, text]) => (
-            <div key={icon} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: "13px 14px", borderRadius: 16, background: IG_SURFACE, border: `1px solid ${C.border}` }}>
-              <span style={{ width: 38, height: 38, borderRadius: 11, background: C.card, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={icon} size={18} /></span>
-              <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
-                <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text }}>{title}</span>
-                <span style={{ fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.4, color: C.muted }}>{text}</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section aria-label="Segui B&T" style={{ margin: "0 16px", padding: "18px 16px", borderRadius: 20, background: IG_SURFACE, border: "1px solid rgba(255,255,255,.1)", display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 20, lineHeight: 1.15, color: C.text }}>Non perderti il prossimo reel</div>
-        <button className="press" data-ig-follow-end="" onClick={() => openUrl(profile)} style={{ ...cta, height: 50 }}>SEGUI @{ig.handle}</button>
-        <span style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.dim, textAlign: "center" }}>Si apre l'app Instagram</span>
-      </section>
-    </div>
   );
 }
 
@@ -11394,7 +11289,6 @@ function App() {
   }, []);
   const [tab, setTab] = useState("home");
   const [view, setView] = useState("tab");
-  const [igFrom, setIgFrom] = useState("tab");   // da dove si è aperta la pagina Instagram (Home o Profilo)
   // Contenuti condivisi (Firebase, shared/*): valori di serie finché Firebase non risponde (src/services/appdata.js).
   // 14/11 (avvio lento): dal secondo avvio si parte dai contenuti dell'ultima volta, messi da parte sul telefono
   // (AppData.sharedCached), invece di aspettare Firebase con lo splash davanti; Firebase li aggiorna appena risponde.
@@ -11844,7 +11738,9 @@ function App() {
   }, [live, liveSpeed]);
   const replayCtl = isOf1Live(live) ? {
     playing: replay.playing, speed: replay.speed,
-    onPlay: () => { live.sim.jumpTo(0); syncNotices(live); setReplay(r => ({ ...r, playing: true })); setLiveTick(n => n + 1); },
+    // 6/12: "Rivedi dall'inizio" premuto per questa sessione (resta finché non cambia la sessione): le schede si vedono
+    started: !!live && replay.started === live.sessionKey,
+    onPlay: () => { live.sim.jumpTo(0); syncNotices(live); setReplay(r => ({ ...r, playing: true, started: live.sessionKey })); setLiveTick(n => n + 1); },
     onSpeed: () => setReplay(r => ({ ...r, speed: r.speed === 10 ? 60 : 10 })),
     onEnd: () => { live.sim.jumpTo(live.sim.duration); syncNotices(live); setReplay(r => ({ ...r, playing: false })); setLiveTick(n => n + 1); },
   } : null;
@@ -11876,7 +11772,8 @@ function App() {
   const poleData = React.useMemo(() => (poleRaw ? poleFromSession(poleRaw, { drivers: LIVE_DRIVERS }) : null), [poleRaw]);
   const poleGrid = React.useMemo(() => (poleData ? gridWithPenalties(poleData, startGrid && startGrid.key === poleData.sessionKey ? startGrid.rows : []) : null), [poleData, startGrid]);
   const poleRace = poleData && live ? races.find(r => r.id === live.raceId) || null : null;
-  const replayAt = t => { if (!isOf1Live(live) || !live.sim) return; live.sim.jumpTo(Math.max(0, t || 0)); syncNotices(live); setReplay(r => ({ ...r, playing: true })); setLiveTick(n => n + 1); };
+  const replayAt = t => { if (!isOf1Live(live) || !live.sim) return;
+    setReplay(r => (r.started === live.sessionKey ? r : { ...r, started: live.sessionKey })); live.sim.jumpTo(Math.max(0, t || 0)); syncNotices(live); setReplay(r => ({ ...r, playing: true })); setLiveTick(n => n + 1); };
   // 8/11: Muretto dei tifosi (src/logic/pit-wall.js): Box o fuori sotto Safety Car e giochi della bandiera rossa sui
   // dati veri della sessione. Le giocate restano sul telefono (ultime 12 pause), una per pausa.
   const pitWall = React.useMemo(() => (isOf1Live(live) && live.raw ? createPitWall(live.raw) : null), [isOf1Live(live) ? live.raw : null]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -13050,7 +12947,7 @@ function App() {
   const backFromLink = () => { setView(linkFrom || "tab"); setLinkFrom(null); setGhostInit(null); };
   const viewBack = {
     article: backFromLink, circuit: backFromLink, ghost: backFromLink, chats: () => setView("tab"),
-    profilo: () => setView("tab"), notifiche: () => setView("tab"), archivio: () => setView("tab"), instagram: () => setView(igFrom),
+    profilo: () => setView("tab"), notifiche: () => setView("tab"), archivio: () => setView("tab"),
     avvento: () => setView("tab"),
     lettera: () => setView("tab"),
     pole: () => setView("tab"),
@@ -14004,10 +13901,9 @@ function App() {
   let body;
   if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} />;
   else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} onMap={(id, title) => setMapSheet({ mode: "circuito", circuitId: id, title })} />;
-  else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
+  else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => openInstagram(ig && ig.handle)} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
   else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
-  else if (view === "instagram") body = <InstagramView ig={ig} onToast={showToast} onBack={viewBack.instagram} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
   else if (view === "pole" && poleData) body = <Suspense fallback={<LazyWait />}><PoleScreen data={poleData} grid={poleGrid} title={poleRace ? poleRace.name : ""} intro={poleIntro} onBack={viewBack.pole} onShare={sharePole} onIntroEnd={() => setPoleIntro(false)} /></Suspense>;
   else if (view === "lettera") body = <Suspense fallback={<LazyWait />}><LetteraScreen onBack={viewBack.lettera} onSend={(text, sign, id) => Lettera.send({ text, sign, id, email: account ? account.email : "", name: account ? (account.nick || account.name || "") : "" })} /></Suspense>;
@@ -14019,7 +13915,7 @@ function App() {
     mode={swipe.mode || "taste"} onMode={m => { if (!guest && !userDataWait()) setSwipe(s => ({ ...s, mode: m })); }} rain={psRain} onEgg={psEgg} streak={{ n: (swipe.streak || {}).n || 0 }}
     endInfo={psEndInfo} onRemind={!guest && !remAsked && capPlugin("LocalNotifications") ? remindAsk : null} onSaved={() => { setSavedOnly(true); setView("tab"); goTab("home"); }} onShare={psShare} onDuel={!guest ? sendDuel : null} />;
   else if (view === "chats") body = <ChatsView chats={chats} onOpen={openChat} blocked={blocked} onBack={viewBack.chats} unreadOf={(id, ms) => Chat.unread(id, ms)} />;
-  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => { setIgFrom("profilo"); setView("instagram"); }} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
+  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
     onAdPrivacy={Ads.privacyRequired() ? () => Ads.openPrivacy().catch(() => showToast("Le preferenze sulla privacy degli annunci non sono disponibili in questo momento.")) : null}
     sounds={sounds} haptics={haptics} onSounds={v => { if (userDataWait()) return; setSounds(v); fx.setSounds(v); if (v) fx.play("tick"); }} onHaptics={v => { if (userDataWait()) return; setHaptics(v); fx.setHaptics(v); if (v) fx.buzz("light"); }}
     holidays={holidaysOn} onHolidays={v => { if (userDataWait()) return; setHolidaysOn(v); local.set("bt-holidays-on", v); fx.play("tick"); }}
@@ -14050,7 +13946,7 @@ function App() {
         {onboardShow && <OnboardCard steps={onboardSteps} onHide={() => setSwipe(s => ({ ...s, onb: "off" }))} />}
         {pitSwipeOn && <PitSwipeCard info={{ total: psCards.length, i: psDeck ? psDeck.i : 0, done: !!(psDeck && psDeck.done), streak: psStreak, level: psLevel, missions: psMissions, nextText: psNextText }} onOpen={openPitSwipe} />}
         {duelList.length > 0 && <DuelsCard duels={duelList} onPlay={playDuel} />}
-      </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => { setIgFrom("tab"); setView("instagram"); }} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
+      </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => openInstagram(ig && ig.handle)} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
     else if (tab === "race") body = <RaceScreen onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => proGate("ss", () => setSsOpen(true))} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}

@@ -203,4 +203,14 @@ async function skipTour(p) {
   return false;
 }
 
-module.exports = { EXE, PAGE, NOW, open, w, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run };
+// 6/12 (Edoardo): a sessione finita le schede della RACE (Tempi, Radio, Meteo, Gomme, Direzione gara, Mondiale) si
+// vedono solo dopo "Rivedi dall'inizio": la prova lo preme e salta alla fine (stessa situazione di prima).
+async function rivedi(p) {
+  const need = await p.evaluate(() => !document.querySelector('[data-race-tab]') && !!document.querySelector('[data-replay="play"]'));
+  if (!need) return false;
+  await tapSel(p, '[data-replay="play"]'); await w(p, 200);
+  await tapSel(p, '[data-replay="fine"]'); await w(p, 300);
+  return true;
+}
+
+module.exports = { EXE, PAGE, NOW, open, w, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi };

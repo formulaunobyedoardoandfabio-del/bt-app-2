@@ -198,7 +198,7 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
   // ── Instagram ────────────────────────────────────────────────────────
-  async 'Instagram: SEGUI apre il profilo, il video apre il suo link'(b) {
+  async 'SKIP 6/12 tolta la pagina Instagram (Edoardo: il bottone apre direttamente Instagram): SEGUI apre il profilo, il video apre il suo link'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: IG } }); await login(p);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400); await tapSel(p, '[data-ig-big]'); await w(p, 500);
     await tapText(p, 'SEGUI SU INSTAGRAM'); await w(p, 300);
@@ -221,15 +221,11 @@ run({
     await loaded(p, 'img[alt="Copertina video 1"]').catch(() => {});
     await tapText(p, 'SALVA TUTTO', { exact: true }); await w(p, 800);
     const d2 = await doc(p, 'shared/bt-ig-config');
-    await backHome(p); await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400); await tapSel(p, '[data-ig-big]'); await w(p, 400);
-    const vid = d2 && d2.videos && d2.videos[0];
-    await p.waitForFunction(id => { const e = document.querySelector(`[data-ig-video="${id}"] [data-ig-thumb]`); return !!(e && /data:image\/jpeg/.test(getComputedStyle(e).backgroundImage)); }, vid ? vid.id : '', { timeout: 6000 }).catch(() => {});
-    const bg = vid ? await p.evaluate(id => { const e = document.querySelector(`[data-ig-video="${id}"] [data-ig-thumb]`); return e ? getComputedStyle(e).backgroundImage.slice(0, 30) : null; }, vid.id) : null;
+    const vid = d2 && d2.videos && d2.videos[0];   // 6/12: niente pagina Instagram nell'app, si controlla solo il salvataggio
     await ctx.close();
     assert(/Il link del video 1 deve iniziare con https:\/\//.test(t1) && !(d1 && d1.videos && d1.videos.length), 'link sbagliato: ' + t1 + ' ' + JSON.stringify(d1));
     assert(vid && vid.title === 'Il nostro reel' && vid.url === 'https://www.instagram.com/reel/XYZ/', 'video salvato: ' + JSON.stringify(vid));
     assert(vid && /^fsimg:[a-z0-9]+$/.test(vid.thumbnail), 'copertina: ' + (vid && String(vid.thumbnail).slice(0, 40)));
-    assert(bg && /data:image\/jpeg/.test(bg), 'nella pagina Instagram la copertina non si vede: ' + bg);
     assert(!errs.length, errs.join(' | '));
   },
 });

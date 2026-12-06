@@ -79,19 +79,18 @@ const tests = {
   },
   // 1/11: in Home niente bottone di Instagram, che resta nel Profilo. 7/11: Pit Swipe è spento di serie (si accende
   // dall'admin, prove in run88-nascita.js), quindi in Home non c'è.
-  async 'instagram: grande bottone nel Profilo (in Home niente Pit Swipe di serie), apre la pagina Instagram'(b) {
+  // 6/12 (Edoardo): niente più pagina Instagram nell'app: il bottone apre direttamente Instagram sul nostro account.
+  async 'instagram: grande bottone nel Profilo (in Home niente Pit Swipe di serie), apre direttamente il profilo Instagram'(b) {
     const { ctx, p, errs } = await open(b); await login(p);
     const home = await has(p, '[data-ig-big]'), ps = await has(p, '[data-pitswipe-card]');
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 300);
     const prof = await has(p, '[data-ig-big]');
+    await p.evaluate(() => { window.__opened = []; window.open = u => { window.__opened.push(String(u)); return null; }; });
     await tapSel(p, '[data-ig-big]'); await w(p, 300);
-    const ig = await inner(p, '[data-ig-screen]');
-    await tapSel(p, '[data-ig-screen] [aria-label="Indietro"]'); await w(p, 300);
-    const back = await has(p, '[data-ig-big]');
+    const urls = await p.evaluate(() => window.__opened.slice()), page = await has(p, '[data-ig-screen]'), still = await has(p, '[data-ig-big]');
     await ctx.close();
     assert(!home && !ps && prof, `bottone Instagram: home ${home}, Pit Swipe ${ps}, profilo ${prof}`);
-    assert(ig && /@bt_formula1/.test(ig) && /SEGUI SU INSTAGRAM/i.test(ig), 'pagina Instagram: ' + (ig && ig.slice(0, 120)));
-    assert(back, 'Indietro non torna all\'app');
+    assert(JSON.stringify(urls) === JSON.stringify(['https://www.instagram.com/bt_formula1/']) && !page && still, 'apre il profilo Instagram senza pagina nell\'app: ' + JSON.stringify(urls) + ' pagina ' + page);
     assert(!errs.length, errs.join(' | '));
   },
   async 'garage: sezione Giochi con Pit Stop Challenge e Silly Season Predictor'(b) {

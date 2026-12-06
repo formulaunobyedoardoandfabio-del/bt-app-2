@@ -183,13 +183,15 @@ function PoleGrid({ data, grid }) {
   const parts = gridParts(list, data);
   const slot = (x, pos) => {
     const cls = x.pos === 1 ? " pole" : x.stage === 2 ? " out2" : x.stage === 1 ? " out1" : "";
-    const badge = x.pos === 1 ? "POLE" : x.stage === 2 ? "FUORI Q2" : x.stage === 1 ? "FUORI Q1" : "";
+    // 6/12 (Edoardo): niente bollino su chi è uscito in Q1 e in Q2 (resta il colore del bordo e la linea della parte).
+    const badge = x.pos === 1 ? "POLE" : "";
+    const stageTxt = x.pos === 1 ? "pole" : x.stage === 2 ? "fuori in Q2" : x.stage === 1 ? "fuori in Q1" : "";
     const time = x.pos === 1 ? fmtLap(P.lap) : x.stage === 3 ? (x.gap != null ? "+" + x.gap.toFixed(3) : "Nessun tempo") : x.time != null ? (x.stage === 2 ? "Q2 " : "Q1 ") + fmtLap(x.time) : "Nessun tempo";
     const dl = pen ? x.delta : null;
     const name = [x.first, x.last].filter(Boolean).join(" ");
     return (
       <div key={x.number} className={"slot" + cls} data-pole-slot={x.code} data-pole-pos={pos} data-pole-stage={x.stage} data-pole-delta={dl == null ? "" : String(dl)}
-        aria-label={`${pos}°, ${name}${x.team ? ", " + x.team : ""}${badge ? ", " + badge.toLowerCase() : ""}${dl ? (dl > 0 ? ", guadagna " : ", perde ") + Math.abs(dl) + (Math.abs(dl) > 1 ? " posti" : " posto") : ""}`}>
+        aria-label={`${pos}°, ${name}${x.team ? ", " + x.team : ""}${stageTxt ? ", " + stageTxt : ""}${dl ? (dl > 0 ? ", guadagna " : ", perde ") + Math.abs(dl) + (Math.abs(dl) > 1 ? " posti" : " posto") : ""}`}>
         {badge && <span className="badge" aria-hidden="true">{badge}</span>}
         <span className="p" aria-hidden="true">{pos}</span>
         <Car c={x.color} />
