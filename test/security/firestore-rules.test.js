@@ -12,7 +12,7 @@ const mod = n => require(process.env.EMU ? path.join(process.env.EMU, n) : n);
 const { initializeTestEnvironment, assertSucceeds, assertFails } = mod('@firebase/rules-unit-testing');
 const { doc, getDoc, setDoc, updateDoc, deleteField } = mod('firebase/firestore');
 
-const NEW = fs.readFileSync(path.join(__dirname, '../../docs/firestore.rules'), 'utf8');
+const NEW = fs.readFileSync(process.env.RULES_NEW || path.join(__dirname, '../../docs/firestore.rules'), 'utf8');   // RULES_NEW: un'altra versione da provare
 const OLD = process.env.RULES_OLD ? fs.readFileSync(process.env.RULES_OLD, 'utf8') : null;
 const [host, port] = String(process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
 
