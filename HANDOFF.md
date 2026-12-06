@@ -1907,3 +1907,16 @@ Verified: `node test/build-test.js && JOBS=3 bash test/logs/run-some.sh run151-f
   bandiera, numero che cambia durante il giro, barra, Esci; alla fine riepilogo con Rivedi/Chiudi. run147: 3 su 3.
 - Non è una copia della grafica TV (i video non si possono vedere da qui e la grafica è loro): stile Sector 4.
 - Onboard in diretta: ancora da fare (vedi punto 2 sopra).
+
+## Prossima sessione (piano deciso con Edoardo, 6/12 22:40)
+Presentazione "come in TV" (concetto, non copia) + onboard virtuale: stessa base tecnica.
+1. Dati: `api.multiviewer.app/api/v1/circuits/<key>/<anno>` (raggiungibile da qui) dà curve numerate con posizione e
+   angolo, contorno della pista (x, y) e settori dei commissari, nelle coordinate della pista di F1 (le stesse di OpenF1
+   /location). È un servizio non ufficiale: verificare se si può usare in un'app pubblicata, altrimenti FastF1.
+2. Allineamento: adattamento affine (o di similitudine) tra il contorno x,y e `circuit-lines.json` → ogni punto F1 va
+   in latitudine/longitudine. Modulo puro in `src/logic/`, con prova sulla distanza media dal tracciato.
+3. Presentazione: numeri delle curve come etichette "in piedi" sulla mappa (Marker o symbol-layer con pitch-alignment
+   viewport), la telecamera si ferma sulle curve principali, settori 1/2/3 colorati uno alla volta (confini veri dai
+   tempi dei settori di OpenF1 /laps + posizione dell'auto in quell'istante), testi che entrano in 3D legati al punto.
+4. Onboard virtuale: dai replay (OpenF1 /location, gratis per le gare finite) la telecamera segue il pilota scelto,
+   con velocità, marcia e distacco; in diretta solo se i dati live di OpenF1 sono disponibili.
