@@ -1842,7 +1842,8 @@ Richiesta di Edoardo: test di sicurezza, giro completo; codice + richieste innoc
   .git/info/exclude perché il repository è PUBBLICO: non va mai committato. Chiederlo a Edoardo se serve.
 - Corretto: docs/firestore.rules (admin solo da admins/<email>, profili letti solo dal proprietario o dall'admin, campi
   dei pagamenti Stripe e isAdmin non scrivibili dall'app) e header di sicurezza in vercel.json.
-- IMPORTANTE: le regole valgono solo dopo che Edoardo le pubblica nella console di Firebase (Firestore, Regole).
+- Regole pubblicate da Edoardo nella console il 6/12 alle 15:51 (versione corta, stessa logica di docs/firestore.rules).
+  Verificato dal vivo: un profilo senza account ora risponde 403 (prima 404).
 - Prova delle regole nell'emulatore: test/security/firestore-rules.test.js (istruzioni in testa al file; servono Java e
   firebase-tools in una cartella a parte, mai il database vero). 17 su 17 con le regole nuove.
 - Aperti (dettagli nel rapporto): Premium e codici dell'admin da verificare sul server; chat e leghe Fanta con
