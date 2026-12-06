@@ -5,6 +5,7 @@
 // - mode "circuito": subito il satellite sul circuito.
 // Senza chiave, senza rete o senza WebGL dice perché e non mostra niente di finto.
 import LINES from "../data/circuit-lines.json";
+import * as Fly from "../logic/flyover";
 import React, { useEffect, useRef, useState } from "react";
 import { openMapbox, greatCircle } from "../services/mapbox";
 
@@ -33,7 +34,8 @@ const CSS = `
 `;
 
 // points: [{ id, circuit (id del circuito, per il tracciato), round, name, place, lat, lng, status: "done" | "next" | "todo" }] in ordine di round
-export default function MappaGP({ points = [], sel = null, onPick = () => {}, mode = "stagione", height = "100%", radius = 14, onState = null }) {
+// tour: { id, circuit, run } fa partire la presentazione del circuito; onTour({ phase: "intro" | "lap" | "end" | "stop", frac })
+export default function MappaGP({ points = [], sel = null, onPick = () => {}, mode = "stagione", height = "100%", radius = 14, onState = null, tour = null, onTour = null }) {
   const box = useRef(null), mapRef = useRef(null), pins = useRef(new Map()), pickRef = useRef(onPick);
   pickRef.current = onPick;
   const [state, setState] = useState("carico");
@@ -54,6 +56,10 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
     };
     orbit.current = requestAnimationFrame(step);
   };
+  // presentazione del circuito (6/12): la telecamera fa un giro di pista sul tracciato vero, poi torna alla vista intera
+  const tourRef = useRef(null), tourCb = useRef(onTour);
+  tourCb.current = onTour;
+  const stopTour = () => { const T = tourRef.current; if (!T) return; cancelAnimationFrame(T.raf); clearTimeout(T.timer); tourRef.current = null; };
   // verso il circuito: tutto il tracciato in vista, inclinato; senza tracciato lo zoom di sempre
   const goTrack = (map, p) => {
     stopOrbit(); touched.current = false;
@@ -125,7 +131,7 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
     });
     return () => {
       off = true;
-      stopOrbit();
+      stopOrbit(); stopTour();
       pins.current.forEach(m => { try { m.remove(); } catch (e) { /* niente */ } });
       pins.current = new Map();
       if (map) { try { map.remove(); } catch (e) { /* niente */ } }
@@ -161,6 +167,40 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
     flownSel.current = sel;
     goTrack(map, selPoint);
   }, [sel, state]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!tour || state !== "pronta" || !map) return undefined;
+    const emit = e => { if (tourCb.current) tourCb.current(e); };
+    const pt = points.find(q => q.id === tour.id);
+    const path = Fly.buildPath(trackOf(tour.circuit));
+    if (!pt || !path) { emit({ phase: "stop" }); return undefined; }
+    stopOrbit(); stopTour(); touched.current = false;
+    const T = { raf: 0, timer: 0 };
+    tourRef.current = T;
+    if (reduced()) { goTrack(map, pt); emit({ phase: "end", still: true }); tourRef.current = null; return undefined; }
+    const Z = 15.3, P = 62;
+    let b = Fly.bearingAt(path, 0), sent = -1;
+    emit({ phase: "intro", frac: 0 });
+    try { map.flyTo({ center: Fly.at(path, 0), zoom: Z, pitch: P, bearing: b, duration: Fly.INTRO_MS - 200, essential: true }); } catch (e) { /* niente */ }
+    T.timer = setTimeout(() => {
+      let t0 = null;
+      const step = now => {
+        if (tourRef.current !== T) return;
+        if (touched.current) { stopTour(); emit({ phase: "stop" }); return; }   // un tocco ferma il giro (Interruptible)
+        if (t0 == null) t0 = now;
+        const t = now - t0, s = Fly.sAt(path, t);
+        b = Fly.smoothAngle(b, Fly.bearingAt(path, s), 0.07);
+        try { map.jumpTo({ center: Fly.at(path, s), zoom: Z, pitch: P, bearing: b }); } catch (e) { stopTour(); emit({ phase: "stop" }); return; }
+        const frac = Math.min(1, t / Fly.LAP_MS);
+        if (frac - sent >= 0.005 || frac === 1) { sent = frac; emit({ phase: "lap", frac }); }
+        if (t >= Fly.LAP_MS) { tourRef.current = null; emit({ phase: "end" }); goTrack(map, pt); return; }
+        T.raf = requestAnimationFrame(step);
+      };
+      T.raf = requestAnimationFrame(step);
+    }, Fly.INTRO_MS);
+    return () => { if (tourRef.current === T) stopTour(); };
+  }, [tour && tour.run, state]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const globe = () => {
     const map = mapRef.current;

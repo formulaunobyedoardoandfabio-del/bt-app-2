@@ -1896,3 +1896,14 @@ Verified: `node test/build-test.js && JOBS=3 bash test/logs/run-some.sh run151-f
 - NON fatti (per ora): numeri delle curve, settori, rettilineo dei box (servono dati veri che il file non ha).
 - Punto 2 (onboard virtuale coi replay) NON iniziato: posizioni OpenF1 in coordinate della pista da allineare al
   tracciato (adattamento affine sul giro), telecamera che segue il pilota, velocità/marcia/distacco. Lavoro grande.
+
+## 6/12 notte: presentazione del circuito nella Mappa della stagione
+- `src/logic/flyover.js` (+ `test/unit/flyover.test.js`): percorso ad anello sul tracciato vero, velocità con partenza e
+  frenata dolci, direzione della telecamera lisciata, numeri veri da `circuit-info.json` (lunghezza, curve, giri, giro
+  record, primo GP).
+- MappaGP prop `tour`/`onTour`: volo inclinato (62°) verso la pista (3,2 s), poi giro di pista in 38 s con la telecamera
+  che segue il tracciato, alla fine vista intera che gira. Un tocco sulla mappa ferma. Rimuovi animazioni: niente volo.
+- MappaSheet: tasto "Presentazione del circuito" (stagione e scheda del circuito), riquadro col nome e i colori della
+  bandiera, numero che cambia durante il giro, barra, Esci; alla fine riepilogo con Rivedi/Chiudi. run147: 3 su 3.
+- Non è una copia della grafica TV (i video non si possono vedere da qui e la grafica è loro): stile Sector 4.
+- Onboard in diretta: ancora da fare (vedi punto 2 sopra).

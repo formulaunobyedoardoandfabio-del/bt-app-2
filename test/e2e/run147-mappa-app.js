@@ -88,4 +88,39 @@ run({
     assert(nokey && /manca la chiave di Mapbox/.test(nokey.text) && maps === 0, 'senza chiave: lo dice e non apre Mapbox: ' + JSON.stringify(nokey && nokey.text.slice(0, 120)));
     assert(!errs.length && !o2.errs.length, errs.concat(o2.errs).join(' | '));
   },
+
+  async 'presentazione del circuito: giro di pista coi numeri veri, Esci la ferma; con Rimuovi animazioni subito il riepilogo'(b) {
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: KEY }, capacitor: FAKE_MAPBOX }); await login(p);
+    await goTab(p, 'RACE'); await w(p, 500);
+    await tapSel(p, '[data-season-map-open]');
+    await until(async () => { const v = await sheet(p); return v && v.state === 'pronta' && v.pins.length ? v : null; });
+    const mz = await p.evaluate(() => { const e = [...document.querySelectorAll('[data-map-round]')].find(x => /Monza/.test(x.textContent)); return e ? e.getAttribute('data-map-round') : null; });
+    await tapSel(p, `[data-map-round="${mz}"]`); await w(p, 300);
+    const go = await p.evaluate(() => { const e = document.querySelector('[data-tour-start]'); return e ? e.getAttribute('data-tour-start') : null; });
+    await tapSel(p, '[data-tour-start]'); await w(p, 400);
+    const intro = await p.evaluate(() => ({ hud: (document.querySelector('[data-tour]') || {}).innerText || null, fly: window.__mbx.calls.filter(c => c[0] === 'flyTo').pop() }));
+    await w(p, 5200);
+    const lap = await p.evaluate(() => ({ phase: (document.querySelector('[data-tour]') || { getAttribute: () => null }).getAttribute('data-tour'), fact: (document.querySelector('[data-tour-fact]') || { getAttribute: () => null }).getAttribute('data-tour-fact'),
+      jumps: window.__mbx.calls.filter(c => c[0] === 'jumpTo').length, last: window.__mbx.calls.filter(c => c[0] === 'jumpTo').pop() }));
+    require('fs').mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, 'presentazione-390.png') });
+    await tapSel(p, '[data-tour-exit]'); await w(p, 300);
+    const out = await p.evaluate(() => !document.querySelector('[data-tour]') && !!document.querySelector('[data-tour-start]'));
+    await ctx.close();
+    const r = await open(b, { seed: { addDocs: KEY }, capacitor: FAKE_MAPBOX, reducedMotion: 'reduce' }); await login(r.p);
+    await goTab(r.p, 'RACE'); await w(r.p, 500);
+    await tapSel(r.p, '[data-season-map-open]');
+    await until(async () => { const v = await sheet(r.p); return v && v.state === 'pronta' && v.pins.length ? v : null; });
+    await tapSel(r.p, `[data-map-round="${mz}"]`); await w(r.p, 300);
+    await tapSel(r.p, '[data-tour-start]'); await w(r.p, 500);
+    await r.p.screenshot({ path: path.join(SHOTS, 'presentazione-fine-390.png') });
+    const still = await r.p.evaluate(() => ({ end: (document.querySelector('[data-tour-end]') || {}).innerText || null, jumps: window.__mbx.calls.filter(c => c[0] === 'jumpTo').length }));
+    await r.ctx.close();
+    assert(go === 'it-1922', 'tasto Presentazione sul circuito di Monza: ' + go);
+    assert(intro.hud && /Presentazione/.test(intro.hud) && /GP d'Italia|Italia/.test(intro.hud) && intro.fly && intro.fly[1].pitch === 62, 'si parte: titolo e volo inclinato verso la pista: ' + JSON.stringify(intro));
+    assert(lap.phase === 'lap' && lap.jumps > 20 && lap.last && lap.last[1].pitch === 62 && Math.abs(lap.last[1].center[1] - 45.62) < 0.03, 'la telecamera gira sul tracciato di Monza: ' + JSON.stringify(lap));
+    assert(lap.fact === 'lunghezza', 'primo numero vero: la lunghezza del giro: ' + lap.fact);
+    assert(out, 'Esci ferma la presentazione');
+    assert(still.end && /5,793 km/.test(still.end) && /Giro record/.test(still.end) && still.jumps <= 2, 'Rimuovi animazioni: niente volo, subito il riepilogo coi numeri veri: ' + JSON.stringify(still));
+    assert(!errs.length && !r.errs.length, errs.concat(r.errs).join(' | '));
+  },
 });

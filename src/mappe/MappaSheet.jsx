@@ -5,11 +5,41 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import MappaGP from "./MappaGP";
 import GEO from "../data/circuit-geo.json";
+import INFO from "../data/circuit-info.json";
+import LINES from "../data/circuit-lines.json";
+import { facts as tourFacts, factIndex } from "../logic/flyover";
 
 const BG = "#07080B", LINE = "#262B36", MUTED = "#A1A7B3", FAINT = "#7C8392";
 const FH = "'Titillium Web', sans-serif", FB = "'Work Sans', sans-serif";
 const fmtDay = iso => { try { return new Date(String(iso).slice(0, 10) + "T12:00:00Z").toLocaleDateString("it-IT", { day: "numeric", month: "short" }); } catch (e) { return ""; } };
 const deg = (v, pos, neg) => `${Math.abs(v).toFixed(2).replace(".", ",")}° ${v >= 0 ? pos : neg}`;
+
+// 6/12: presentazione del circuito (sopra la mappa). Animazioni solo transform e opacity, ferme con "Rimuovi animazioni".
+const TOUR_CSS = `
+.tour-go{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:44px;padding:0 18px;border:0;border-radius:22px;background:#FF1801;color:#fff;font-family:"Titillium Web",system-ui,sans-serif;font-weight:800;font-size:14px;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+.tour-go:focus-visible,[data-tour] button:focus-visible,.tour-end button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.tour-top,.tour-bottom,.tour-end{position:absolute;left:12px;right:12px;padding:12px 14px;border-radius:16px;background:rgba(7,8,11,.82);border:1px solid rgba(255,255,255,.12);color:#E9ECF1;font-family:"Titillium Web",system-ui,sans-serif;animation:tourIn .32s cubic-bezier(.2,.8,.2,1) both}
+.tour-top{top:12px;display:flex;align-items:center;gap:12px}
+.tour-top small,.tour-bottom small,.tour-end small{display:block;font-size:11px;font-weight:700;letter-spacing:.4px;color:#9AA1AD}
+.tour-top b{display:block;font-style:italic;font-weight:900;font-size:20px;line-height:1.1;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tour-top em{display:block;font-style:normal;font-size:12.5px;color:#9AA1AD}
+.tour-flag{display:flex;flex-direction:column;width:8px;height:40px;border-radius:3px;overflow:hidden;flex:none}.tour-flag i{flex:1}
+.tour-bottom{bottom:34px}
+.tour-fact{animation:tourFact .26s cubic-bezier(.2,.8,.2,1) both}
+.tour-fact b{display:block;margin-top:2px;font-style:italic;font-weight:900;font-size:24px;line-height:1.15;color:#fff}
+.tour-bar{margin-top:10px;height:4px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden}
+.tour-bar i{display:block;height:100%;background:#FF1801;transform-origin:left center}
+.tour-row{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:#9AA1AD}
+.tour-row button{min-width:88px;height:44px;padding:0 16px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;font-family:inherit;font-weight:800;font-size:14px}
+.tour-end{bottom:34px}
+.tour-end b{display:block;font-style:italic;font-weight:900;font-size:22px;color:#fff}
+.tour-grid{margin-top:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tour-grid em{display:block;font-style:normal;font-weight:800;font-size:14px;color:#fff}
+.tour-end .tour-again{background:#FF1801;border-color:#FF1801}
+@keyframes tourIn{from{opacity:0;transform:translateY(10px)}}
+@keyframes tourFact{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.tour-top,.tour-bottom,.tour-end,.tour-fact{animation:none}}
+`;
 
 export default function MappaSheet({ races = [], mode = "stagione", circuitId = null, title = "", onClose = () => {} }) {
   const pts = useMemo(() => {
@@ -28,6 +58,14 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
     if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "center" });
   }, [sel]);
   const p = pts.find(x => x.id === sel) || null;
+  // 6/12: presentazione del circuito (giro di pista sulla mappa coi numeri veri del circuito)
+  const [tour, setTour] = useState(null), [tick, setTick] = useState({ phase: null, frac: 0 });
+  const canTour = !!(p && p.circuit && Array.isArray(LINES[p.circuit]));
+  const info = p && p.circuit ? INFO[p.circuit] : null, fl = tourFacts(info);
+  const startTour = () => { if (!canTour) return; setTick({ phase: "intro", frac: 0 }); setTour({ id: p.id, circuit: p.circuit, run: Date.now() }); };
+  const onTour = e => { setTick(e); if (e.phase === "end" || e.phase === "stop") setTour(null); };
+  const pick = id => { setTour(null); setTick({ phase: null, frac: 0 }); setSel(id); };
+  const fi = tick.phase === "lap" ? factIndex(fl.length, tick.frac) : -1;
   return (
     <div role="dialog" aria-modal="true" aria-label={mode === "circuito" ? `Mappa di ${title}` : "Mappa della stagione"} data-map-sheet={mode}
       style={{ position: "fixed", inset: 0, zIndex: 120, background: BG, color: "#E9ECF1", display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
@@ -42,7 +80,35 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
         </button>
       </div>
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
-        <MappaGP points={pts} sel={sel} onPick={setSel} mode={mode} radius={0} />
+        <MappaGP points={pts} sel={sel} onPick={pick} mode={mode} radius={0} tour={tour} onTour={onTour} />
+        <style>{TOUR_CSS}</style>
+        {canTour && !tour && tick.phase !== "end" && (
+          <button type="button" className="press tour-go" data-tour-start={p.circuit} onClick={startTour}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>Presentazione del circuito
+          </button>
+        )}
+        {tour && (
+          <div data-tour={tick.phase || "intro"} aria-live="polite">
+            <div className="tour-top">
+              <span className="tour-flag" aria-hidden="true">{(info && info.colors ? info.colors : ["#FF1801"]).slice(0, 3).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
+              <span style={{ minWidth: 0 }}><small>{p.round ? `Presentazione · Round ${p.round}` : "Presentazione"}</small><b>{p.name}</b><em>{p.place}</em></span>
+            </div>
+            <div className="tour-bottom">
+              <div className="tour-fact" key={fi} data-tour-fact={fi >= 0 ? fl[fi].id : "via"}>
+                <small>{fi >= 0 ? fl[fi].label : "Un giro di pista"}</small><b>{fi >= 0 ? fl[fi].value : p.place}</b>
+              </div>
+              <div className="tour-bar" aria-hidden="true"><i style={{ transform: `scaleX(${tick.frac || 0})` }} /></div>
+              <div className="tour-row"><span>Tocca la mappa per fermare</span><button type="button" className="press" data-tour-exit="" onClick={() => { setTour(null); setTick({ phase: null, frac: 0 }); }}>Esci</button></div>
+            </div>
+          </div>
+        )}
+        {!tour && tick.phase === "end" && p && (
+          <div className="tour-end" data-tour-end="" role="group" aria-label={"Fine della presentazione di " + p.name}>
+            <small>Fine del giro</small><b>{p.name}</b>
+            {fl.length > 0 && <div className="tour-grid">{fl.map(f => <span key={f.id}><small>{f.label}</small><em>{f.value}</em></span>)}</div>}
+            <div className="tour-row"><button type="button" className="press tour-again" data-tour-again="" onClick={startTour}>Rivedi</button><button type="button" className="press" data-tour-close="" onClick={() => setTick({ phase: null, frac: 0 })}>Chiudi</button></div>
+          </div>
+        )}
       </div>
       {mode === "stagione" && (
         <div style={{ flex: "none", borderTop: `1px solid ${LINE}`, padding: "10px 0 12px" }}>
@@ -52,7 +118,7 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
           </div>}
           <div ref={stripRef} role="list" aria-label="Gran Premi della stagione" style={{ display: "flex", gap: 8, overflowX: "auto", padding: "0 16px", scrollbarWidth: "none" }}>
             {pts.map(q => (
-              <button key={q.id} type="button" role="listitem" className="press" data-map-round={q.id} aria-pressed={q.id === sel ? "true" : "false"} onClick={() => setSel(q.id)}
+              <button key={q.id} type="button" role="listitem" className="press" data-map-round={q.id} aria-pressed={q.id === sel ? "true" : "false"} onClick={() => pick(q.id)}
                 style={{ flex: "none", width: 132, minHeight: 56, textAlign: "left", padding: "8px 10px", borderRadius: 12, background: "#0D0F14", border: `1px solid ${q.id === sel ? "#fff" : LINE}`, color: "#E9ECF1" }}>
                 <span style={{ display: "block", fontFamily: FB, fontSize: 10, fontWeight: 700, color: FAINT }}>R{q.round} · {fmtDay(q.race && q.race.date)}</span>
                 <span style={{ display: "block", fontFamily: FH, fontWeight: 700, fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{q.place}</span>
