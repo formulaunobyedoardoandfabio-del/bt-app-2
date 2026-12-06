@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-06 by Claude (claude-opus-5-5)   Branch: tappa-3   Commit: c60b281   (vedi "6/12" in fondo per l'ultimo lavoro)
+Updated: 2026-12-06 pomeriggio by Claude (claude-opus-5-5)   Branch: tappa-3   Commit: 7a52e2f   (vedi "6/12" in fondo per l'ultimo lavoro)
 
 ## Goal
 Tappa 3 della 2.0: "fai prima tutti gli easter egg e le nuove grafiche, poi vedo l'apk di prova e poi ci sono altre
@@ -1816,4 +1816,23 @@ Rivedi dall'inizio o non è in diretta; il Wrapped (artifact XuE5MPvaafKtFhjXMjX
 - Da sapere: per il 2026 il registro sul telefono parte adesso, quindi il Wrapped di quest'anno ha soprattutto i dati
   dell'account (Fanta, ELO, pronostici, trofei, chat caricate). L'APK va ricompilato per avere Instagram diretto e il
   registro.
+
+## 6/12 pomeriggio: griglia dell'Avvento con piloti, regali e codici (7a52e2f)
+Richiesta di Edoardo: la griglia "dice solo pole e vittoria"; fatti da 10 secondi (Curioso Rapido), piccoli sblocchi
+(Cacciatore di Ricompense), il 24 un codice promo, due caselle libere a caso con codici che chi li trova non può usare,
+caselle col numero di un pilota (14 Alonso, 3 Verstappen) con storie e curiosità vere.
+- src/logic/advent.js: DRIVER_BOXES (1, 3, 5, 6, 10, 11, 12, 14, 16, 18, 23), HELMET_BOX 8, CODE_BOX 24, giftBoxes(seed,
+  anno) con FNV-1a + mulberry32 (seed = email minuscola, "ospite" senza account: stesse caselle sul telefono e sul
+  server), boxPlan, seasonFacts (record della stagione dai dati, al posto dell'albo d'oro GP per GP). adventFacts resta.
+- src/feste/avvento-testi.js: PILOTI (storia + "Lo sapevi?") e STORIA (10 fatti). Controllati il 6/12 su formula1.com,
+  ESPN, Motorsport.com, Guinness, Red Bull. Se cambiano i numeri dei piloti nel 2027 va aggiornato DRIVER_BOXES.
+- api/promo.js: azioni "avvento" (codice della casella, solo dal giorno giusto, sempre lo stesso: avvento/<anno>_<uid>_
+  <casella>, advcode/<codice>) e "riscatta" (self: solo chi l'ha trovato; regalo: tutti tranne chi l'ha trovato, una
+  volta: advuse/<codice>). Giorni: AV.DAYS (7 e 7). Serve FIREBASE_SERVICE_ACCOUNT su Vercel (c'è già per i codici
+  dei nuovi account). src/services/f1pass.js: advent, adventRedeem (senza ID del telefono, anche sul sito).
+- App: redeemPromo prova il server se il codice non è dell'admin; server giù = messaggio "forse" (non "non esiste").
+  XMAS_HELMET dalla casella 8. Avvento: seed, guest, onLogin, onCode, onRedeem, onWearHelmet.
+- Verificato: check/sem ok; unit advent 5/5, advent-codes 5/5, promo 10/10, f1pass-promo 8/8; e2e run145 4/4 (con
+  server finto), run127 5/5 (route che risponde "nessuno"), run13, run16, run20, run109, run119, run124, run136, run140,
+  run150 verdi. Screenshot delle caselle (Alonso, casco, regalo, griglia) guardati a 390 px.
 
