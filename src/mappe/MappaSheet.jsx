@@ -17,9 +17,12 @@ const deg = (v, pos, neg) => `${Math.abs(v).toFixed(2).replace(".", ",")}° ${v 
 // 6/12: presentazione del circuito (sopra la mappa). Animazioni solo transform e opacity, ferme con "Rimuovi animazioni".
 const TOUR_CSS = `
 .tour-go{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:44px;padding:0 18px;border:0;border-radius:22px;background:#FF1801;color:#fff;font-family:"Titillium Web",system-ui,sans-serif;font-weight:800;font-size:14px;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.45)}
-.tour-go:focus-visible,[data-tour] button:focus-visible,.tour-end button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.tour-go:focus-visible,.tour-x:focus-visible,[data-tour] button:focus-visible,.tour-end button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .tour-top,.tour-bottom,.tour-end{position:absolute;left:12px;right:12px;padding:12px 14px;border-radius:16px;background:rgba(7,8,11,.82);border:1px solid rgba(255,255,255,.12);color:#E9ECF1;font-family:"Titillium Web",system-ui,sans-serif;animation:tourIn .32s cubic-bezier(.2,.8,.2,1) both}
-.tour-top{top:12px;display:flex;align-items:center;gap:12px}
+.tour-top{top:12px;display:flex;align-items:center;gap:12px;overflow:hidden}
+.tour-x{width:44px;height:44px;flex:none;border-radius:22px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#fff;display:flex;align-items:center;justify-content:center}
+.tour-line{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.1)}.tour-line i{display:block;height:100%;background:#FF1801;transform-origin:left center}
+.tour-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .tour-top small,.tour-bottom small,.tour-end small{display:block;font-size:11px;font-weight:700;letter-spacing:.4px;color:#9AA1AD}
 .tour-top b{display:block;font-style:italic;font-weight:900;font-size:20px;line-height:1.1;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tour-top em{display:block;font-style:normal;font-size:12.5px;color:#9AA1AD}
@@ -80,7 +83,7 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
         </button>
       </div>
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
-        <MappaGP points={pts} sel={sel} onPick={pick} mode={mode} radius={0} tour={tour} onTour={onTour} />
+        <MappaGP points={pts} sel={sel} onPick={pick} mode={mode} radius={0} tour={tour} onTour={onTour} tourPin={fi >= 0 ? fl[fi] : null} />
         <style>{TOUR_CSS}</style>
         {canTour && !tour && tick.phase !== "end" && (
           <button type="button" className="press tour-go" data-tour-start={p.circuit} onClick={startTour}>
@@ -91,15 +94,13 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
           <div data-tour={tick.phase || "intro"} aria-live="polite">
             <div className="tour-top">
               <span className="tour-flag" aria-hidden="true">{(info && info.colors ? info.colors : ["#FF1801"]).slice(0, 3).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-              <span style={{ minWidth: 0 }}><small>{p.round ? `Presentazione · Round ${p.round}` : "Presentazione"}</small><b>{p.name}</b><em>{p.place}</em></span>
+              <span style={{ minWidth: 0, flex: 1 }}><small>{p.round ? `Presentazione · Round ${p.round}` : "Presentazione"}</small><b>{p.name}</b><em>{p.place}</em></span>
+              <button type="button" className="press tour-x" data-tour-exit="" aria-label="Esci dalla presentazione" onClick={() => { setTour(null); setTick({ phase: null, frac: 0 }); }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6l-12 12M6 6l12 12" /></svg>
+              </button>
+              <span className="tour-line" aria-hidden="true"><i style={{ transform: `scaleX(${tick.frac || 0})` }} /></span>
             </div>
-            <div className="tour-bottom">
-              <div className="tour-fact" key={fi} data-tour-fact={fi >= 0 ? fl[fi].id : "via"}>
-                <small>{fi >= 0 ? fl[fi].label : "Un giro di pista"}</small><b>{fi >= 0 ? fl[fi].value : p.place}</b>
-              </div>
-              <div className="tour-bar" aria-hidden="true"><i style={{ transform: `scaleX(${tick.frac || 0})` }} /></div>
-              <div className="tour-row"><span>Tocca la mappa per fermare</span><button type="button" className="press" data-tour-exit="" onClick={() => { setTour(null); setTick({ phase: null, frac: 0 }); }}>Esci</button></div>
-            </div>
+            <span className="tour-sr" data-tour-fact={fi >= 0 ? fl[fi].id : "via"}>{fi >= 0 ? `${fl[fi].label}: ${fl[fi].value}` : "Un giro di pista"}</span>
           </div>
         )}
         {!tour && tick.phase === "end" && p && (

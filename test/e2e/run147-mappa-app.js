@@ -100,7 +100,7 @@ run({
     await tapSel(p, '[data-tour-start]'); await w(p, 400);
     const intro = await p.evaluate(() => ({ hud: (document.querySelector('[data-tour]') || {}).innerText || null, fly: window.__mbx.calls.filter(c => c[0] === 'flyTo').pop() }));
     await w(p, 5200);
-    const lap = await p.evaluate(() => ({ phase: (document.querySelector('[data-tour]') || { getAttribute: () => null }).getAttribute('data-tour'), fact: (document.querySelector('[data-tour-fact]') || { getAttribute: () => null }).getAttribute('data-tour-fact'),
+    const lap = await p.evaluate(() => ({ phase: (document.querySelector('[data-tour]') || { getAttribute: () => null }).getAttribute('data-tour'), fact: (document.querySelector('[data-tour-fact]') || { getAttribute: () => null }).getAttribute('data-tour-fact'), pin: (document.querySelector('[data-tour-pin]') || { innerText: null, getAttribute: () => null }).getAttribute('data-tour-pin') + ' ' + (document.querySelector('[data-tour-pin]') || {}).innerText, bottomBar: !!document.querySelector('.tour-bottom'),
       jumps: window.__mbx.calls.filter(c => c[0] === 'jumpTo').length, last: window.__mbx.calls.filter(c => c[0] === 'jumpTo').pop() }));
     require('fs').mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, 'presentazione-390.png') });
     await tapSel(p, '[data-tour-exit]'); await w(p, 300);
@@ -118,7 +118,8 @@ run({
     assert(go === 'it-1922', 'tasto Presentazione sul circuito di Monza: ' + go);
     assert(intro.hud && /Presentazione/.test(intro.hud) && /GP d'Italia|Italia/.test(intro.hud) && intro.fly && intro.fly[1].pitch === 62, 'si parte: titolo e volo inclinato verso la pista: ' + JSON.stringify(intro));
     assert(lap.phase === 'lap' && lap.jumps > 20 && lap.last && lap.last[1].pitch === 62 && Math.abs(lap.last[1].center[1] - 45.62) < 0.03, 'la telecamera gira sul tracciato di Monza: ' + JSON.stringify(lap));
-    assert(lap.fact === 'lunghezza', 'primo numero vero: la lunghezza del giro: ' + lap.fact);
+    assert(lap.fact === 'lunghezza' && /^lunghezza /.test(lap.pin) && /5,793 km/.test(lap.pin), 'primo numero vero in piedi sulla pista: ' + lap.pin);
+    assert(!lap.bottomBar, 'niente barra in basso');
     assert(out, 'Esci ferma la presentazione');
     assert(still.end && /5,793 km/.test(still.end) && /Giro record/.test(still.end) && still.jumps <= 2, 'Rimuovi animazioni: niente volo, subito il riepilogo coi numeri veri: ' + JSON.stringify(still));
     assert(!errs.length && !r.errs.length, errs.concat(r.errs).join(' | '));

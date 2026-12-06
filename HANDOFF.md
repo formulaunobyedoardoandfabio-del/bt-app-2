@@ -1920,3 +1920,9 @@ Presentazione "come in TV" (concetto, non copia) + onboard virtuale: stessa base
    tempi dei settori di OpenF1 /laps + posizione dell'auto in quell'istante), testi che entrano in 3D legati al punto.
 4. Onboard virtuale: dai replay (OpenF1 /location, gratis per le gare finite) la telecamera segue il pilota scelto,
    con velocità, marcia e distacco; in diretta solo se i dati live di OpenF1 sono disponibili.
+
+## 6/12 23:10: presentazione, dopo il video di Edoardo
+- Via il riquadro grande in basso ("barra schifosa"). Il numero del momento ora è un cartello "in piedi" sulla pista
+  (Marker Mapbox con asta e punto sul tracciato, 160 m davanti alla telecamera) che entra a ogni numero nuovo.
+- Riquadro in alto con X (44 px) e linea sottile del giro. Satellite meno scuro (luminosità 0,8, saturazione -0,35).
+- Ancora da fare (dati che servono, vedi piano): numeri delle curve e settori sulla pista, soste sulle curve.

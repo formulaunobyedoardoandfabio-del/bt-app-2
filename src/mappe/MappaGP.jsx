@@ -31,11 +31,22 @@ const CSS = `
 .mbx-pin[aria-pressed="true"]{width:18px;height:18px;box-shadow:0 0 0 4px rgba(96,165,250,.45)}
 .mbx-pin:focus-visible{outline:2px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion: reduce){.mbx-pin{transition:none}}
+.mbx-tour{display:flex;flex-direction:column;align-items:center;pointer-events:none;font-family:"Titillium Web",system-ui,sans-serif}
+.mbx-tour .c{min-width:150px;max-width:220px;padding:9px 13px 10px;border-radius:12px;background:rgba(7,8,11,.88);border:1px solid rgba(255,255,255,.18);border-left:4px solid #FF1801;box-shadow:0 10px 26px rgba(0,0,0,.5)}
+.mbx-tour small{display:block;font-size:10.5px;font-weight:700;letter-spacing:.5px;color:#A9B0BC}
+.mbx-tour b{display:block;margin-top:1px;font-style:italic;font-weight:900;font-size:20px;line-height:1.15;color:#fff}
+.mbx-tour .s{width:2px;height:36px;background:linear-gradient(#FF1801,rgba(255,24,1,.2))}
+.mbx-tour .d{width:12px;height:12px;border-radius:50%;background:#FF1801;box-shadow:0 0 0 4px rgba(255,24,1,.3)}
+.mbx-tour.in .c{animation:mbxPin .42s cubic-bezier(.2,.9,.25,1.2) both;transform-origin:bottom center}
+.mbx-tour.in .s{animation:mbxStem .3s ease-out both;transform-origin:bottom center}
+@keyframes mbxPin{from{opacity:0;transform:translateY(14px) scale(.85)}}
+@keyframes mbxStem{from{transform:scaleY(0)}}
+@media (prefers-reduced-motion: reduce){.mbx-tour.in .c,.mbx-tour.in .s{animation:none}}
 `;
 
 // points: [{ id, circuit (id del circuito, per il tracciato), round, name, place, lat, lng, status: "done" | "next" | "todo" }] in ordine di round
 // tour: { id, circuit, run } fa partire la presentazione del circuito; onTour({ phase: "intro" | "lap" | "end" | "stop", frac })
-export default function MappaGP({ points = [], sel = null, onPick = () => {}, mode = "stagione", height = "100%", radius = 14, onState = null, tour = null, onTour = null }) {
+export default function MappaGP({ points = [], sel = null, onPick = () => {}, mode = "stagione", height = "100%", radius = 14, onState = null, tour = null, onTour = null, tourPin = null }) {
   const box = useRef(null), mapRef = useRef(null), pins = useRef(new Map()), pickRef = useRef(onPick);
   pickRef.current = onPick;
   const [state, setState] = useState("carico");
@@ -59,7 +70,10 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
   // presentazione del circuito (6/12): la telecamera fa un giro di pista sul tracciato vero, poi torna alla vista intera
   const tourRef = useRef(null), tourCb = useRef(onTour);
   tourCb.current = onTour;
-  const stopTour = () => { const T = tourRef.current; if (!T) return; cancelAnimationFrame(T.raf); clearTimeout(T.timer); tourRef.current = null; };
+  // il numero del momento sta "in piedi" sulla pista, un po' davanti alla telecamera, con l'asta che scende sul tracciato
+  const pinRef = useRef(null);
+  const dropPin = () => { const m = pinRef.current; pinRef.current = null; if (m) { try { m.remove(); } catch (e) { /* niente */ } } };
+  const stopTour = () => { dropPin(); const T = tourRef.current; if (!T) return; cancelAnimationFrame(T.raf); clearTimeout(T.timer); tourRef.current = null; };
   // verso il circuito: tutto il tracciato in vista, inclinato; senza tracciato lo zoom di sempre
   const goTrack = (map, p) => {
     stopOrbit(); touched.current = false;
@@ -103,8 +117,8 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
           try { const sym = (map.getStyle().layers || []).find(l => l.type === "symbol"); below = sym ? sym.id : undefined; } catch (e) { below = undefined; }
           map.addLayer({ id: "bt-sat", type: "raster", source: "bt-sat", paint: {
             "raster-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 7.5, 1],
-            "raster-saturation": ["interpolate", ["linear"], ["zoom"], 9, 0, 12, -0.65],
-            "raster-brightness-max": ["interpolate", ["linear"], ["zoom"], 9, 1, 12, 0.55],
+            "raster-saturation": ["interpolate", ["linear"], ["zoom"], 9, 0, 12, -0.35],
+            "raster-brightness-max": ["interpolate", ["linear"], ["zoom"], 9, 1, 12, 0.8],
           } }, below);
           const feats = Object.keys(LINES).filter(trackOf).map(id => ({ type: "Feature", properties: { id }, geometry: { type: "LineString", coordinates: LINES[id] } }));
           map.addSource("bt-track", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
@@ -192,15 +206,35 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
         const t = now - t0, s = Fly.sAt(path, t);
         b = Fly.smoothAngle(b, Fly.bearingAt(path, s), 0.07);
         try { map.jumpTo({ center: Fly.at(path, s), zoom: Z, pitch: P, bearing: b }); } catch (e) { stopTour(); emit({ phase: "stop" }); return; }
+        if (pinRef.current) { try { pinRef.current.setLngLat(Fly.at(path, s + 160)); } catch (e) { /* niente */ } }
         const frac = Math.min(1, t / Fly.LAP_MS);
         if (frac - sent >= 0.005 || frac === 1) { sent = frac; emit({ phase: "lap", frac }); }
-        if (t >= Fly.LAP_MS) { tourRef.current = null; emit({ phase: "end" }); goTrack(map, pt); return; }
+        if (t >= Fly.LAP_MS) { dropPin(); tourRef.current = null; emit({ phase: "end" }); goTrack(map, pt); return; }
         T.raf = requestAnimationFrame(step);
       };
       T.raf = requestAnimationFrame(step);
     }, Fly.INTRO_MS);
     return () => { if (tourRef.current === T) stopTour(); };
   }, [tour && tour.run, state]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!tour || !tourPin || !map) { if (!tourPin) dropPin(); return; }
+    let m = pinRef.current;
+    if (!m) {
+      const el = document.createElement("div");
+      el.className = "mbx-tour"; el.setAttribute("aria-hidden", "true");
+      el.innerHTML = '<div class="c"><small></small><b></b></div><div class="s"></div><div class="d"></div>';
+      try { m = new window.mapboxgl.Marker({ element: el, anchor: "bottom", pitchAlignment: "viewport", rotationAlignment: "viewport" }).setLngLat((c => [c.lng, c.lat])(map.getCenter())).addTo(map); } catch (e) { return; }
+      pinRef.current = m;
+    }
+    const el = m.getElement ? m.getElement() : null;
+    if (!el) return;
+    el.setAttribute("data-tour-pin", tourPin.id);
+    el.querySelector("small").textContent = tourPin.label;
+    el.querySelector("b").textContent = tourPin.value;
+    el.classList.remove("in"); void el.offsetWidth; el.classList.add("in");   // ricomincia l'entrata a ogni numero nuovo
+  }, [tour && tour.run, tourPin && tourPin.id]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const globe = () => {
     const map = mapRef.current;
