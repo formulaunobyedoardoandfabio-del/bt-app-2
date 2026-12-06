@@ -4,10 +4,18 @@
 //   e sotto lo zoom compare il satellite.
 // - mode "circuito": subito il satellite sul circuito.
 // Senza chiave, senza rete o senza WebGL dice perché e non mostra niente di finto.
+import LINES from "../data/circuit-lines.json";
 import React, { useEffect, useRef, useState } from "react";
 import { openMapbox, greatCircle } from "../services/mapbox";
 
 const DARK = "mapbox://styles/mapbox/dark-v11";
+// 6/12 (Edoardo): pista esaltata. Il tracciato vero (src/data/circuit-lines.json, da bacinger/f1-circuits, MIT) rosso e
+// luminoso sopra il satellite, che vicino al circuito diventa più scuro e quasi grigio; vista inclinata che gira piano
+// attorno al circuito finché non lo si tocca (ferma con "Rimuovi animazioni").
+const TRACK = { glow: "#FF1801", line: "#FF3B26", core: "#FFFFFF" };
+const PITCH = 55, BEARING = -20, ORBIT_DEG_S = 3, TRACK_MINZOOM = 8;
+const trackOf = id => (id && id !== "_fonte" && Array.isArray(LINES[id]) && LINES[id].length > 1 ? LINES[id] : null);
+const boundsOf = c => c.reduce((b, [x, y]) => [[Math.min(b[0][0], x), Math.min(b[0][1], y)], [Math.max(b[1][0], x), Math.max(b[1][1], y)]], [[180, 90], [-180, -90]]);
 const COL = { done: "#34D399", next: "#60A5FA", todo: "#A1A7B3", line: "#5B6270", lineNext: "#60A5FA", ring: "#FFFFFF", bg: "#07080B" };
 const ZOOM_GLOBE = 1.35, ZOOM_TRACK = 13.6;
 const reduced = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
@@ -24,7 +32,7 @@ const CSS = `
 @media (prefers-reduced-motion: reduce){.mbx-pin{transition:none}}
 `;
 
-// points: [{ id, round, name, place, lat, lng, status: "done" | "next" | "todo" }] in ordine di round
+// points: [{ id, circuit (id del circuito, per il tracciato), round, name, place, lat, lng, status: "done" | "next" | "todo" }] in ordine di round
 export default function MappaGP({ points = [], sel = null, onPick = () => {}, mode = "stagione", height = "100%", radius = 14, onState = null }) {
   const box = useRef(null), mapRef = useRef(null), pins = useRef(new Map()), pickRef = useRef(onPick);
   pickRef.current = onPick;
@@ -33,6 +41,32 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
   const [far, setFar] = useState(mode === "stagione");
   const key = points.map(p => p.id + ":" + p.status).join(",");
   const selPoint = points.find(p => p.id === sel) || null;
+  // giro lento attorno al circuito: si ferma al primo tocco (Interruptible) e allontanandosi
+  const orbit = useRef(null), touched = useRef(false);
+  const stopOrbit = () => { if (orbit.current) { cancelAnimationFrame(orbit.current); orbit.current = null; } };
+  const startOrbit = map => {
+    stopOrbit();
+    if (reduced() || touched.current) return;
+    let last = null;
+    const step = t => {
+      if (last != null) { try { map.setBearing(map.getBearing() + ((t - last) / 1000) * ORBIT_DEG_S); } catch (e) { orbit.current = null; return; } }
+      last = t; orbit.current = requestAnimationFrame(step);
+    };
+    orbit.current = requestAnimationFrame(step);
+  };
+  // verso il circuito: tutto il tracciato in vista, inclinato; senza tracciato lo zoom di sempre
+  const goTrack = (map, p) => {
+    stopOrbit(); touched.current = false;
+    const c = trackOf(p.circuit || p.id);
+    let to = { center: [p.lng, p.lat], zoom: ZOOM_TRACK, pitch: 0, bearing: 0 };
+    if (c) {
+      try { const cam = map.cameraForBounds(boundsOf(c), { padding: 40 }); if (cam && cam.center) to = { center: cam.center, zoom: Math.min(16, cam.zoom - 0.25), pitch: PITCH, bearing: BEARING }; } catch (e) { /* zoom di sempre */ }
+    }
+    try {
+      if (reduced()) map.jumpTo(to);
+      else { if (c && typeof map.once === "function") map.once("moveend", () => startOrbit(map)); map.flyTo({ ...to, duration: 2600, essential: true }); }
+    } catch (e) { /* niente */ }
+  };
 
   useEffect(() => { if (onState) onState(state); }, [state]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -61,7 +95,18 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
           // sotto i nomi dei posti (il primo livello di scritte dello stile), così restano leggibili sul satellite
           let below;
           try { const sym = (map.getStyle().layers || []).find(l => l.type === "symbol"); below = sym ? sym.id : undefined; } catch (e) { below = undefined; }
-          map.addLayer({ id: "bt-sat", type: "raster", source: "bt-sat", paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 7.5, 1] } }, below);
+          map.addLayer({ id: "bt-sat", type: "raster", source: "bt-sat", paint: {
+            "raster-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 7.5, 1],
+            "raster-saturation": ["interpolate", ["linear"], ["zoom"], 9, 0, 12, -0.65],
+            "raster-brightness-max": ["interpolate", ["linear"], ["zoom"], 9, 1, 12, 0.55],
+          } }, below);
+          const feats = Object.keys(LINES).filter(trackOf).map(id => ({ type: "Feature", properties: { id }, geometry: { type: "LineString", coordinates: LINES[id] } }));
+          map.addSource("bt-track", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
+          const wz = (a, b) => ["interpolate", ["exponential", 1.6], ["zoom"], 9, a, 16, b];
+          const lay = { "line-join": "round", "line-cap": "round" };
+          map.addLayer({ id: "bt-track-glow", type: "line", source: "bt-track", minzoom: TRACK_MINZOOM, layout: lay, paint: { "line-color": TRACK.glow, "line-width": wz(4, 26), "line-blur": wz(3, 14), "line-opacity": 0.55 } });
+          map.addLayer({ id: "bt-track", type: "line", source: "bt-track", minzoom: TRACK_MINZOOM, layout: lay, paint: { "line-color": TRACK.line, "line-width": wz(1.6, 9) } });
+          map.addLayer({ id: "bt-track-core", type: "line", source: "bt-track", minzoom: TRACK_MINZOOM, layout: lay, paint: { "line-color": TRACK.core, "line-width": wz(0.4, 2.2), "line-opacity": 0.9 } });
           if (mode === "stagione" && points.length > 1) {
             // un tratto è "fatto" se il GP dove arriva è già stato corso
             const legs = points.slice(0, -1).map((p, i) => ({ done: points[i + 1].status === "done", c: greatCircle([p.lat, p.lng], [points[i + 1].lat, points[i + 1].lng]) }));
@@ -73,11 +118,14 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
           }
         } catch (e) { /* senza satellite o linee la mappa resta usabile */ }
         setState("pronta");
+        if (mode === "circuito" && start) goTrack(map, start);
       });
-      map.on("zoomend", () => { if (!off) setFar(map.getZoom() < 5); });
+      map.on("zoomend", () => { if (off) return; setFar(map.getZoom() < 5); if (map.getZoom() < TRACK_MINZOOM) stopOrbit(); });
+      ["mousedown", "touchstart", "wheel", "dragstart"].forEach(ev => map.on(ev, () => { touched.current = true; stopOrbit(); }));
     });
     return () => {
       off = true;
+      stopOrbit();
       pins.current.forEach(m => { try { m.remove(); } catch (e) { /* niente */ } });
       pins.current = new Map();
       if (map) { try { map.remove(); } catch (e) { /* niente */ } }
@@ -111,13 +159,13 @@ export default function MappaGP({ points = [], sel = null, onPick = () => {}, mo
     const map = mapRef.current;
     if (state !== "pronta" || !map || !selPoint || flownSel.current === sel) return;
     flownSel.current = sel;
-    const to = { center: [selPoint.lng, selPoint.lat], zoom: ZOOM_TRACK, pitch: 0, bearing: 0 };
-    try { if (reduced()) map.jumpTo(to); else map.flyTo({ ...to, duration: 2600, essential: true }); } catch (e) { /* niente */ }
+    goTrack(map, selPoint);
   }, [sel, state]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const globe = () => {
     const map = mapRef.current;
     if (!map) return;
+    stopOrbit();
     const to = { center: selPoint ? [selPoint.lng, selPoint.lat] : map.getCenter(), zoom: ZOOM_GLOBE, pitch: 0, bearing: 0 };
     try { if (reduced()) map.jumpTo(to); else map.flyTo({ ...to, duration: 2000, essential: true }); } catch (e) { /* niente */ }
   };

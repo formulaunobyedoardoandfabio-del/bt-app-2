@@ -16,7 +16,8 @@ const FAKE_MAPBOX = () => {
       window.__mbxMaps++; window.__mbx = { opts: o, calls: [], layers: [] };
       this.on = (ev, f) => { if (ev === 'style.load') setTimeout(f, 30); };
       this.setFog = () => {}; this.addSource = () => {}; this.addLayer = l => window.__mbx.layers.push(l.id);
-      this.flyTo = v => window.__mbx.calls.push(['flyTo', v]); this.jumpTo = v => window.__mbx.calls.push(['jumpTo', v]);
+      this.flyTo = v => window.__mbx.calls.push(['flyTo', v]); this.once = (ev, f) => { if (ev === 'moveend') window.__mbx.orbitArmed = true; };
+      this.cameraForBounds = bb => ({ center: [(bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2], zoom: 14.2 }); this.getBearing = () => 0; this.setBearing = () => {}; this.jumpTo = v => window.__mbx.calls.push(['jumpTo', v]);
       this.remove = () => { window.__mbxRemoved = (window.__mbxRemoved || 0) + 1; }; this.getZoom = () => 2; this.getCenter = () => ({ lng: 0, lat: 0 }); this.__box = o.container;
     },
     Marker: function (o) {
@@ -31,7 +32,7 @@ const sheet = p => p.evaluate(() => {
   if (!s) return null;
   return { mode: s.getAttribute('data-map-sheet'), state: (s.querySelector('[data-mapbox]') || { getAttribute: () => null }).getAttribute('data-mapbox'),
     pins: [...s.querySelectorAll('[data-map-pin]')].map(e => [e.getAttribute('data-map-pin'), e.getAttribute('data-ll'), e.getAttribute('aria-pressed')]),
-    rounds: s.querySelectorAll('[data-map-round]').length, text: s.innerText.replace(/\s+/g, ' '), opts: window.__mbx ? { center: window.__mbx.opts.center, zoom: window.__mbx.opts.zoom, projection: window.__mbx.opts.projection } : null };
+    rounds: s.querySelectorAll('[data-map-round]').length, text: s.innerText.replace(/\s+/g, ' '), opts: window.__mbx ? { center: window.__mbx.opts.center, zoom: window.__mbx.opts.zoom, projection: window.__mbx.opts.projection } : null, layers: window.__mbx ? window.__mbx.layers.slice() : [], armed: !!(window.__mbx && window.__mbx.orbitArmed) };
 });
 const until = async (fn, ms = 8000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t0 > ms) return v; await new Promise(r => setTimeout(r, 250)); } };
 
@@ -56,7 +57,8 @@ run({
     assert(s && s.mode === 'stagione' && s.pins.length === 23 && s.rounds === 23, 'i 23 GP sul globo e sotto: ' + JSON.stringify(s && [s.pins.length, s.rounds]));
     assert(s.opts.projection === 'globe' && s.opts.zoom < 3, 'si parte dal globo: ' + JSON.stringify(s.opts));
     assert(s.pins.some(([id, ll]) => id === 'r3' && ll === `${jp.lng},${jp.lat}`), 'Suzuka alle coordinate vere');
-    assert(after.pins.find(x => x[0] === 'r3')[2] === 'true' && fly && Math.abs(fly[1].center[1] - jp.lat) < 1e-6 && fly[1].zoom > 10, 'Suzuka scelto: la mappa ci va vicino: ' + JSON.stringify(fly));
+    assert(after.pins.find(x => x[0] === 'r3')[2] === 'true' && fly && Math.abs(fly[1].center[1] - jp.lat) < 0.05 && fly[1].zoom > 10 && fly[1].pitch === 55, 'Suzuka scelto: la mappa ci va vicino, inclinata sul tracciato: ' + JSON.stringify(fly));
+    assert(s.layers.includes('bt-track') && s.layers.includes('bt-track-glow') && after.armed, 'pista esaltata (tracciato luminoso) e giro attorno al circuito pronto: ' + JSON.stringify([s.layers, after.armed]));
     assert(closed === null && removed >= 1, 'chiusa e mappa tolta');
     assert(!errs.length, errs.join(' | '));
   },

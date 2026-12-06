@@ -1885,3 +1885,14 @@ Verified: `node test/build-test.js && JOBS=3 bash test/logs/run-some.sh run151-f
 - HelmetEditor: "Salva il casco" → salva e chiude (dopo i 520 ms della visiera), niente pagina di conferma. run59 aggiornata.
 - Crediti Commons in "Info": già spenti (COMMONS_PHOTOS_SHOWN = false). Edoardo li vede ancora perché l'APK di prova
   (ramo apk-prova) è fermo al 30/11.
+
+## 6/12 notte: pista esaltata sulla mappa (punto 1 di 2)
+- `src/data/circuit-lines.json`: tracciati veri dei 23 circuiti (bacinger/f1-circuits, MIT, nota "_fonte" nel file).
+- `src/mappe/MappaGP.jsx`: da zoom 8 tracciato rosso luminoso (3 linee: alone, rossa, anima bianca); satellite più scuro e
+  quasi grigio vicino al circuito; verso un circuito vista inclinata 55° con tutto il tracciato in vista e giro lento
+  (3°/s) che si ferma al primo tocco, allontanandosi o con "Rimuovi animazioni". I punti hanno `circuit` (MappaSheet, DirettaPc).
+- run147 aggiornata (finto Mapbox: cameraForBounds/once). Non verificato a schermo con Mapbox vero: qui le tessere vengono
+  interrotte (ERR_ABORTED) nel browser di prova. Da guardare su bt-app-2.vercel.app.
+- NON fatti (per ora): numeri delle curve, settori, rettilineo dei box (servono dati veri che il file non ha).
+- Punto 2 (onboard virtuale coi replay) NON iniziato: posizioni OpenF1 in coordinate della pista da allineare al
+  tracciato (adattamento affine sul giro), telecamera che segue il pilota, velocità/marcia/distacco. Lavoro grande.

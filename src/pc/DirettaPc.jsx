@@ -507,7 +507,7 @@ const fmtDay = iso => { try { return new Date(iso + "T12:00:00Z").toLocaleDateSt
 function calPoints(races) {
   const nextId = (races.find(r => r.status === "LIVE") || races.find(r => r.status === "IN ARRIVO") || {}).id;
   return races.filter(r => GEO[r.circuitId]).map(r => ({
-    id: r.id, round: r.round, name: r.name, place: GEO[r.circuitId].place, lat: GEO[r.circuitId].lat, lng: GEO[r.circuitId].lng,
+    id: r.id, circuit: r.circuitId, round: r.round, name: r.name, place: GEO[r.circuitId].place, lat: GEO[r.circuitId].lat, lng: GEO[r.circuitId].lng,
     status: r.status === "CONCLUSA" ? "done" : r.id === nextId ? "next" : "todo", live: r.status === "LIVE", race: r,
   }));
 }

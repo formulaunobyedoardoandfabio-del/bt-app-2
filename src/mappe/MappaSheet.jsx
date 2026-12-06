@@ -15,8 +15,8 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
   const pts = useMemo(() => {
     const nextId = (races.find(r => r.status === "LIVE") || races.find(r => r.status === "IN ARRIVO") || {}).id;
     const list = mode === "circuito" ? races.filter(r => r.circuitId === circuitId) : races;
-    const out = list.filter(r => GEO[r.circuitId]).map(r => ({ id: r.id, round: r.round, name: r.name, place: GEO[r.circuitId].place, lat: GEO[r.circuitId].lat, lng: GEO[r.circuitId].lng, status: r.status === "CONCLUSA" ? "done" : r.id === nextId ? "next" : "todo", race: r }));
-    if (mode === "circuito" && !out.length && GEO[circuitId]) out.push({ id: circuitId, name: title, place: GEO[circuitId].place, lat: GEO[circuitId].lat, lng: GEO[circuitId].lng, status: "next", race: null });
+    const out = list.filter(r => GEO[r.circuitId]).map(r => ({ id: r.id, circuit: r.circuitId, round: r.round, name: r.name, place: GEO[r.circuitId].place, lat: GEO[r.circuitId].lat, lng: GEO[r.circuitId].lng, status: r.status === "CONCLUSA" ? "done" : r.id === nextId ? "next" : "todo", race: r }));
+    if (mode === "circuito" && !out.length && GEO[circuitId]) out.push({ id: circuitId, circuit: circuitId, name: title, place: GEO[circuitId].place, lat: GEO[circuitId].lat, lng: GEO[circuitId].lng, status: "next", race: null });
     return out;
   }, [races, mode, circuitId, title]);
   const [sel, setSel] = useState(() => (mode === "circuito" ? (pts[0] || {}).id : (pts.find(p => p.status === "next") || pts[pts.length - 1] || {}).id) || null);
