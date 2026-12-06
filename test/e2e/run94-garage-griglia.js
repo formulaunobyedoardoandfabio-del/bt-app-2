@@ -32,8 +32,14 @@ run({
     for (let k = 1; k <= 8; k++) { await p.mouse.move(bb.x + bb.width / 2 - k * 14, bb.y + bb.height / 2 - k * 10); await w(p, 16); }
     await p.mouse.up(); await w(p, 1500);
     const moved = await p.evaluate(() => { const L = document.querySelector('[data-garage-lens]'); return { x: +L.dataset.lensX, y: +L.dataset.lensY, rec: document.querySelector('.recenter').classList.contains('on') }; });
-    await tapSel(p, '[data-game="pitstop"]'); await w(p, 700);
-    const sheet = await p.evaluate(() => { const s = document.querySelector('[data-garage-sheet]'); return s ? { id: s.getAttribute('data-garage-sheet'), text: s.innerText, go: !!s.querySelector('[data-garage-go]') } : null; });
+    // 6/12 (Edoardo): un tocco apre subito il gioco; tenendo premuto esce il pannello con la descrizione.
+    await tapSel(p, '[data-game="pitstop"]'); await w(p, 600);
+    const direct = await p.evaluate(() => /PIT STOP CHALLENGE/i.test(document.body.innerText) && !document.querySelector('[data-garage-lens]') && !document.querySelector('[data-garage-sheet]'));
+    await tapSel(p, '[aria-label="Indietro"]'); await w(p, 800);
+    await tapSel(p, '.recenter'); await w(p, 900);   // la lente torna al centro: la piastrella è libera, non sotto un tasto
+    const tb = await (await p.$('[data-game="pitstop"]')).boundingBox();
+    await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2); await p.mouse.down(); await w(p, 700); await p.mouse.up(); await w(p, 700);
+    const sheet = await p.evaluate(() => { const s = document.querySelector('[data-garage-sheet]'); return s ? { id: s.getAttribute('data-garage-sheet'), text: s.innerText, go: !!s.querySelector('[data-garage-go]'), lens: !!document.querySelector('[data-garage-lens]') } : null; });
     await tapSel(p, '[data-garage-go]'); await w(p, 600);
     const game = await p.evaluate(() => /PIT STOP CHALLENGE/i.test(document.body.innerText) && !document.querySelector('[data-garage-lens]'));
     await tapSel(p, '[aria-label="Indietro"]'); await w(p, 600);
@@ -51,7 +57,8 @@ run({
     assert(edge.length > 2 && edge.every(t => t.w < mid.w * 0.8), 'verso il bordo le piastrelle si schiacciano: ' + JSON.stringify(edge.slice(0, 3)));
     assert(g.tiles.every(t => t.label.length > 3), 'ogni piastrella ha il nome per il lettore dello schermo');
     assert(moved.x < -40 && moved.y < -20 && moved.rec, 'trascinata la lente si sposta e compare "Torna al centro": ' + JSON.stringify(moved));
-    assert(sheet && sheet.id === 'pitstop' && /Pit Stop Challenge/.test(sheet.text) && /4 gomme/.test(sheet.text) && sheet.go, 'foglio del gioco: ' + JSON.stringify(sheet));
+    assert(direct, 'un tocco sulla piastrella apre subito il Pit Stop');
+    assert(sheet && sheet.id === 'pitstop' && sheet.lens && /Pit Stop Challenge/.test(sheet.text) && /4 gomme/.test(sheet.text) && sheet.go, 'tenendo premuto, il pannello del gioco: ' + JSON.stringify(sheet));
     assert(game, '"Gioca" apre il Pit Stop');
     assert(soonTile && soon && /In arrivo/i.test(soon.text) && !soon.go, 'i giochi in arrivo non si aprono: ' + JSON.stringify(soon));
     assert(list.rows >= 10 && /Pit Stop Challenge/.test(list.text) && /GIOCHI/.test(list.text) && /IN ARRIVO/.test(list.text), 'lista: ' + list.text.slice(0, 200));
@@ -66,7 +73,7 @@ run({
     await tapSel(p, '[data-garage-sec="soon"]'); await w(p, 900);
     const g1 = await grid(p);
     const seen = await p.evaluate(() => { const c = document.querySelector('[data-garage-canvas]').getBoundingClientRect(), e = document.querySelector('[data-soon="reaction"]').getBoundingClientRect(); return e.top >= c.top - 1 && e.bottom <= c.bottom + 1 && e.left >= c.left - 1 && e.right <= c.right + 1; });
-    await tapSel(p, '[data-game="aero"]'); await tapSel(p, '[data-garage-go]'); await w(p, 500);
+    await tapSel(p, '[data-game="aero"]'); await w(p, 500);
     const opened = await p.evaluate(() => !document.querySelector('[data-garage-canvas]') && /Drag vs Downforce/i.test(document.body.innerText));
     await ctx.close();
     const t = g0.tiles;

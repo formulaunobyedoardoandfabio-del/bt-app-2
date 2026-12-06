@@ -10,6 +10,7 @@ export const LENS_CSS = `
 .glens{--g-bg:#000;--g-card:#0F0F12;--g-inner:#141418;--g-chip:#1C1D24;--g-border:#232329;--g-dashed:#3A3A44;--g-strong:#fff;--g-muted:#A1A1AA;--g-faint:#6B6B75;--g-brand:#D9142F;--g-accent:#F5B83D;
  --cat-giochi:#D9682A;--cat-weekend:#D23A34;--cat-tracciati:#2E9A5A;--cat-analisi:#8A4FD6;--g-font:"Titillium Web",system-ui,sans-serif;font-family:var(--g-font)}
 .glens button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.glens .tile,.glens .li{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .glens :focus-visible{outline:2px solid #fff;outline-offset:3px}
 .glens .head{display:flex;align-items:flex-start;gap:10px;padding:4px 16px 6px}
 .glens .head h1{margin:0;font:italic 900 28px/1 var(--g-font);color:var(--g-strong)}
@@ -100,10 +101,34 @@ function slots(n) {
 // Lente: fino a a (frazione del mezzo schermo) la piastrella resta piena, poi si schiaccia (tanh) verso il bordo.
 const lensOf = (t, a = .62) => { const s = Math.sign(t), u = Math.abs(t); if (u <= a) return { p: t, d: 1 }; const k = (u - a) / (1 - a), th = Math.tanh(k); return { p: s * (a + (1 - a) * th), d: 1 - th * th }; };
 const rubber = (v, l) => Math.abs(v) <= l ? v : Math.sign(v) * (l + (Math.abs(v) - l) * .35);
+// 6/12 (Edoardo): un tocco apre subito il gioco; tenendo premuto (dito fermo) esce il pannello con la descrizione.
+// useHold: bind(onTap, onHold) dà i gestori per un elemento; cancel() ferma l'attesa (la lente la chiama quando si
+// trascina, perché col dito catturato dalla lente la piastrella non riceve più i movimenti).
+const HOLD_MS = 450;
+export function useHold() {
+  const H = useRef({ t: 0, x: 0, y: 0, fired: -1e9 });
+  const cancel = () => { clearTimeout(H.current.t); H.current.t = 0; };
+  const recent = () => performance.now() - H.current.fired < 900;
+  const bind = (onTap, onHold) => ({
+    onPointerDown: e => {
+      if (e.button > 0) return;
+      const h = H.current; cancel(); h.x = e.clientX; h.y = e.clientY;
+      h.t = setTimeout(() => { h.t = 0; h.fired = performance.now(); onHold(); }, HOLD_MS);
+    },
+    onPointerMove: e => { const h = H.current; if (h.t && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 8) cancel(); },
+    onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel,
+    // tasto destro sul sito e pressione lunga di Android: niente menu del browser, esce il pannello
+    onContextMenu: e => { e.preventDefault(); if (recent()) return; cancel(); H.current.fired = performance.now(); onHold(); },
+    onClick: () => { if (recent()) return; onTap(); },
+  });
+  return { bind, cancel };
+}
+
 let LENS_POS = null, BREATHED = false;   // punto della lente e "respiro" iniziale: una volta per apertura dell'app
 
-export default function GarageLente({ items, onPick }) {
+export default function GarageLente({ items, onPick, onPeek }) {
   const lensRef = useRef(null), tileRefs = useRef([]), recRef = useRef(null);
+  const hold = useHold();
   const S = useRef(null);
   if (!S.current) {
     const pos = slots(items.length);
@@ -151,12 +176,20 @@ export default function GarageLente({ items, onPick }) {
     };
     requestAnimationFrame(st);
   };
-  const openAt = i => {
-    const s = S.current, c = s.cells[i]; if (!c) return;
-    s.focus = i; s.user = true;
+  const flash = i => {
     const ic = tileRefs.current[i] && tileRefs.current[i].querySelector(".in");
     if (ic && ic.animate && !RM) ic.animate([{ transform: "scale(1)" }, { transform: "scale(1.14)" }, { transform: "scale(1)" }], { duration: 260 });
-    if (Math.hypot(c.gx + s.ox, c.gy + s.oy) > 30) glideTo(-c.gx, -c.gy, () => onPick(items[i])); else onPick(items[i]);
+  };
+  // Tocco: si apre subito (la lente resta dov'è, ci si ritrova lì tornando). Tenuto premuto: la piastrella scivola al
+  // centro ed esce il pannello (onPeek).
+  const openAt = i => {
+    const s = S.current, c = s.cells[i]; if (!c) return;
+    s.focus = i; s.user = true; flash(i); onPick(items[i]);
+  };
+  const peekAt = i => {
+    const s = S.current, c = s.cells[i]; if (!c || !onPeek) return;
+    s.focus = i; s.user = true; flash(i);
+    if (Math.hypot(c.gx + s.ox, c.gy + s.oy) > 30) glideTo(-c.gx, -c.gy, () => onPeek(items[i])); else onPeek(items[i]);
   };
 
   useLayoutEffect(() => {
@@ -194,7 +227,7 @@ export default function GarageLente({ items, onPick }) {
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.moved) {
       if (Math.hypot(dx, dy) <= 6) return;
-      d.moved = true; lensRef.current.classList.add("drag");
+      d.moved = true; lensRef.current.classList.add("drag"); hold.cancel();
       try { lensRef.current.setPointerCapture(e.pointerId); } catch (er) { /* già rilasciato */ }
     }
     s.ox = rubber(d.ox + dx, s.lim); s.oy = rubber(d.oy + dy, s.lim);
@@ -203,7 +236,7 @@ export default function GarageLente({ items, onPick }) {
   };
   const up = e => {
     const s = S.current, d = s.drag; if (!d || d.id !== e.pointerId) return;
-    s.drag = null; lensRef.current.classList.remove("drag");
+    s.drag = null; lensRef.current.classList.remove("drag"); hold.cancel();
     if (!d.moved) return;   // tocco: lo gestisce il click della piastrella
     const a = d.last[0], b = d.last[d.last.length - 1], dt = Math.max(16, b[2] - a[2]);
     s.vx = RM ? 0 : (b[0] - a[0]) / dt * 16; s.vy = RM ? 0 : (b[1] - a[1]) / dt * 16;
@@ -224,12 +257,14 @@ export default function GarageLente({ items, onPick }) {
       });
       if (best >= 0) { s.focus = best; glideTo(-s.cells[best].gx, -s.cells[best].gy); }
     }
+    // Invio o spazio: apre; Maiusc+Invio o il tasto Menu: il pannello
+    if (e.key === "ContextMenu" || (e.key === "Enter" && e.shiftKey)) { if (e.target === lensRef.current) { e.preventDefault(); peekAt(s.focus); } return; }
     if (e.key === "Enter" || e.key === " ") { if (e.target === lensRef.current) { e.preventDefault(); openAt(s.focus); } }
   };
 
   return (
     <div ref={lensRef} className="lens" data-garage-canvas="" data-garage-lens="" data-swipe-own="" tabIndex={0}
-      aria-label="Garage: trascina per esplorare, frecce per spostarti, Invio per aprire"
+      aria-label="Garage: trascina per esplorare, frecce per spostarti, Invio per aprire, tieni premuto per la descrizione"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
       <div className="fadeT" /><div className="fadeB" />
       <button ref={recRef} type="button" className="recenter" aria-label="Torna al centro" onClick={() => glideTo(0, 0)}>
@@ -239,7 +274,7 @@ export default function GarageLente({ items, onPick }) {
         <button key={t.id} ref={el => { tileRefs.current[i] = el; }} type="button" tabIndex={-1}
           className={"tile" + (t.soon ? " lock" : "")} style={t.soon ? undefined : { "--a": `var(--cat-${t.sec})` }}
           {...(t.soon ? { "data-soon": t.id } : { "data-game": t.id })} data-garage-tile={t.sec}
-          aria-label={t.title + (t.soon ? ", in arrivo" : t.tag ? ". " + t.tag : "")} onClick={() => openAt(i)}>
+          aria-label={t.title + (t.soon ? ", in arrivo" : t.tag ? ". " + t.tag : "")} {...hold.bind(() => openAt(i), () => peekAt(i))}>
           <div className="in" data-garage-icon={t.id}><LensIcon id={t.id} /></div>
           {t.soon && <span className="clock" data-soon-clock=""><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="#1C1405" strokeWidth="2" aria-hidden="true"><circle cx="7" cy="7" r="5.2" /><path d="M7 4.2V7l2 1.4" strokeLinecap="round" /></svg></span>}
           <span className="nm" aria-hidden="true">{t.short}</span>

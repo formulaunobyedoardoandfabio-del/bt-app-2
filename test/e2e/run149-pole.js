@@ -54,8 +54,12 @@ run({
     const closed = await p.evaluate(() => !document.querySelector('[data-pole]'));
     await p.reload(); await w(p, 4000);
     const again = await p.evaluate(() => !!document.querySelector('[data-pole]'));
-    await goTab(p, 'RACE'); await waitSel(p, '[data-pole-open]');
-    await tapSel(p, '[data-pole-open]'); await w(p, 800);
+    // 6/12 (Edoardo): in RACE la Pole non è un bottone ma la sezione al posto della vecchia griglia di partenza;
+    // niente "Mappa della stagione" né "Riguarda una gara" durante il weekend di gara.
+    await goTab(p, 'RACE'); await waitSel(p, '[data-pole-section]');
+    const inRace = await p.evaluate(() => ({ section: !!document.querySelector('[data-pole-section] [data-pole-driver="RUS"]'), slots: document.querySelectorAll('[data-pole-section] [data-pole-slot]').length,
+      oldGrid: !!document.querySelector('[data-start-grid]'), button: !!document.querySelector('[data-pole-open]'), map: !!document.querySelector('[data-season-map-open]'), archive: !!document.querySelector('[data-race-archive]') }));
+    await tapSel(p, '[data-pole-section] [data-pole-replay]'); await w(p, 600);
     const fromRace = await p.evaluate(() => ({ page: !!document.querySelector('[data-pole]'), intro: !!document.querySelector('[data-pole-intro]') }));
     await ctx.close();
     assert(intro && /^0:/.test(clock0 || ''), 'intro all\'ingresso: ' + intro + ' ' + clock0);
@@ -66,7 +70,9 @@ run({
     assert(r.slots.length === 22 && r.slots[0][0] === 'RUS' && r.slots.filter(s => s[3] === 2).length === 6 && r.slots.filter(s => s[3] === 1).length === 6, 'posti: ' + JSON.stringify(r.slots.slice(0, 3)));
     assert(/arriva quando la pubblica la FIA/.test(r.note), 'nota: ' + r.note);
     assert(closed && !again, 'la seconda volta (qualifica già vista) non si riapre da sola: ' + again);
-    assert(fromRace.page && !fromRace.intro, 'da RACE si apre senza intro: ' + JSON.stringify(fromRace));
+    assert(inRace.section && inRace.slots === 22 && !inRace.oldGrid && !inRace.button, 'in RACE la sezione Pole al posto della griglia: ' + JSON.stringify(inRace));
+    assert(!inRace.map && !inRace.archive, 'nel weekend di gara niente Mappa della stagione e Riguarda una gara: ' + JSON.stringify(inRace));
+    assert(fromRace.page && fromRace.intro, 'dalla sezione si rivede l\'intro a tutto schermo: ' + JSON.stringify(fromRace));
     assert(!errs.length, errs.join(' | '));
   },
 

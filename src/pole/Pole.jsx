@@ -21,6 +21,9 @@ const PP_CSS = `
  position:relative;height:100%;overflow:hidden;background:var(--pp-bg);color:var(--pp-text);font-family:var(--pp-font);isolation:isolate}
 .pp button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 .pp :focus-visible{outline:2px solid var(--pp-strong);outline-offset:3px}
+.pp.pp-in{height:auto;overflow:hidden;margin:0 0 14px}
+.pp.pp-in .hero{margin-top:0;height:372px}
+.pp .replay{position:absolute;top:8px;right:8px;z-index:3;background:rgba(0,0,0,.45)}
 .pp .scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none}.pp .scroll::-webkit-scrollbar{display:none}
 .pp .num{font-family:var(--pp-num);font-variant-numeric:tabular-nums}
 .pp .top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;padding:10px 12px;background:linear-gradient(var(--pp-bg) 60%,transparent)}
@@ -141,18 +144,115 @@ const Helmet = ({ number }) => (
   </svg>
 );
 
+// Il poleman in grande: numero, casco, nome, tempo, distacco del secondo, settori. onIntro: tasto per rivedere l'intro.
+function PoleHero({ data, onIntro, inline }) {
+  const P = data.pole, S = P.sectors;
+  const sur = String(P.last || P.code).toUpperCase();
+  return (
+    <section className="hero" aria-label="Pole position">
+      <div className="slab"><div className="ln"><i /></div></div>
+      <div className="bignum" aria-hidden="true">{P.number}</div>
+      <Helmet number={P.number} />
+      <div className="shade" />
+      {inline && onIntro && <button type="button" className="ib replay" data-pole-replay="" aria-label="Rivedi l'animazione della pole" onClick={onIntro}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7" /><path d="M3 3v4h4" /></svg></button>}
+      <div className="who">
+        <div className="tag"><i /><span>POLE POSITION</span></div>
+        {P.first && <p className="first">{P.first}</p>}
+        <h1 className="sur" aria-label={P.last || P.code} data-pole-driver={P.code}>{[...sur].map((ch, i) => <span key={i} style={{ "--i": i }} aria-hidden="true">{ch}</span>)}</h1>
+        {P.team && <div className="team"><i /><span>{P.team}</span></div>}
+        {P.lap != null && <div className="lap">
+          <span className={"chip num" + (P.fastest ? " fast" : "")} data-pole-lap={P.lap} aria-label={"Tempo del giro " + fmtLap(P.lap)}>{fmtLap(P.lap)}</span>
+          {data.second && <div className="gap"><b className="num">{data.second.gap.toFixed(3)} s</b><span>davanti {ad(data.second.last)}{data.second.last}</span></div>}
+        </div>}
+        {S && <div className="secs" data-pole-sectors={S.map(s => (s.best ? "v" : "-")).join("")}>{S.map((s, i) => (
+          <div key={i} className={"sec" + (s.best ? " best" : "")} style={{ "--i": i }}><i /><span>S{i + 1}<b>{s.t.toFixed(3)}</b></span></div>
+        ))}</div>}
+      </div>
+    </section>
+  );
+}
+
+// Griglia di partenza a due colonne sfalsate: ordine della qualifica e, quando la FIA la pubblica, con le penalità.
+// Le due con la stessa divisione in tre parti (i primi 10, gli usciti in Q2, gli usciti in Q1).
+function PoleGrid({ data, grid }) {
+  const P = data.pole;
+  const [view, setView] = useState(grid && grid.official ? "pen" : "quali");
+  useEffect(() => { if (grid && grid.official) setView("pen"); }, [grid && grid.official]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const pen = view === "pen" && grid && grid.official;
+  const list = pen ? grid.rows : data.rows;
+  const parts = gridParts(list, data);
+  const slot = (x, pos) => {
+    const cls = x.pos === 1 ? " pole" : x.stage === 2 ? " out2" : x.stage === 1 ? " out1" : "";
+    const badge = x.pos === 1 ? "POLE" : x.stage === 2 ? "FUORI Q2" : x.stage === 1 ? "FUORI Q1" : "";
+    const time = x.pos === 1 ? fmtLap(P.lap) : x.stage === 3 ? (x.gap != null ? "+" + x.gap.toFixed(3) : "Nessun tempo") : x.time != null ? (x.stage === 2 ? "Q2 " : "Q1 ") + fmtLap(x.time) : "Nessun tempo";
+    const dl = pen ? x.delta : null;
+    const name = [x.first, x.last].filter(Boolean).join(" ");
+    return (
+      <div key={x.number} className={"slot" + cls} data-pole-slot={x.code} data-pole-pos={pos} data-pole-stage={x.stage} data-pole-delta={dl == null ? "" : String(dl)}
+        aria-label={`${pos}°, ${name}${x.team ? ", " + x.team : ""}${badge ? ", " + badge.toLowerCase() : ""}${dl ? (dl > 0 ? ", guadagna " : ", perde ") + Math.abs(dl) + (Math.abs(dl) > 1 ? " posti" : " posto") : ""}`}>
+        {badge && <span className="badge" aria-hidden="true">{badge}</span>}
+        <span className="p" aria-hidden="true">{pos}</span>
+        <Car c={x.color} />
+        <span className="c" aria-hidden="true"><b>{x.code}{dl ? <span className={"d " + (dl > 0 ? "up" : "down")}>{dl > 0 ? "▲" : "▼"}{Math.abs(dl)}</span> : null}</b><small>{time}</small></span>
+      </div>
+    );
+  };
+  const pairs = (rows, start) => {
+    const L = [], R = [];
+    rows.forEach((x, k) => ((start + k) % 2 ? R : L).push(slot(x, pen ? x.grid : x.pos)));
+    return <div className="gr"><div className="col">{L}</div><div className="col r">{R}</div></div>;
+  };
+  const cuts = pen ? [null, `ZONA Q2 · DAL ${data.n3 + 1}°`, `ZONA Q1 · DAL ${data.n2 + 1}°`] : [null, "FUORI IN Q2", "FUORI IN Q1"];
+  const cutColor = ["", "var(--pp-q2)", "var(--pp-q1)"];
+  const note = pen ? (grid.changed ? "Griglia ufficiale della FIA con le penalità. ▲▼ posti rispetto alla qualifica." : "Griglia ufficiale della FIA: uguale all'ordine della qualifica.")
+    : "Q3: distacco dalla pole. Fuori in Q2 e in Q1: miglior tempo di quella parte." + (grid && grid.official ? "" : " La griglia con le penalità arriva quando la pubblica la FIA.");
+  return (
+    <section className="sect" aria-labelledby={"ppGridT" + data.sessionKey}><div className="card" data-pole-grid={pen ? "penalita" : "qualifica"}>
+      <h2 className="h2" id={"ppGridT" + data.sessionKey}>Griglia di partenza</h2>
+      {grid && grid.official && <div className="seg" role="tablist" aria-label="Ordine della griglia">
+        <button type="button" role="tab" data-pole-view="pen" aria-selected={view === "pen"} onClick={() => setView("pen")}>Con le penalità</button>
+        <button type="button" role="tab" data-pole-view="quali" aria-selected={view === "quali"} onClick={() => setView("quali")}>Ordine della qualifica</button>
+      </div>}
+      <div className="legend">
+        <span><i style={{ background: "var(--pp-fast)" }} />Pole</span><span><i style={{ background: "var(--pp-q2)" }} />Fuori in Q2</span><span><i style={{ background: "var(--pp-q1)" }} />Fuori in Q1</span>
+        {pen && grid.changed && <span><b className="d up">▲</b><b className="d down">▼</b> posti rispetto alla qualifica</span>}
+      </div>
+      {parts.map((rows, i) => rows.length ? (
+        <React.Fragment key={i}>
+          {i > 0 && <div className="cut" data-pole-cut={i} style={{ "--c": cutColor[i] }}>{cuts[i]}</div>}
+          {pairs(rows, i === 0 ? 0 : i === 1 ? data.n3 : data.n2)}
+        </React.Fragment>
+      ) : null)}
+      <p className="note" data-pole-note="">{note} Dati di OpenF1.</p>
+    </div></section>
+  );
+}
+
+// 6/12 (Edoardo): nella pagina RACE, finita la qualifica, la Pole prende il posto della vecchia "Griglia di partenza"
+// (non più un bottone). Il tasto in alto a destra fa rivedere l'intro a tutto schermo.
+export function PoleSection({ data, grid, onIntro }) {
+  const RM = prefersReduced();
+  return (
+    <div className="pp pp-in" data-pole-section={data.sessionKey} style={{ "--team": data.pole.color, "--team-dark": data.pole.color + "73" }}>
+      <style>{PP_CSS}</style>
+      <div className={RM ? "" : "go"}>
+        <PoleHero data={data} inline onIntro={!RM && data.pole.lap != null ? onIntro : null} />
+        <PoleGrid data={data} grid={grid} />
+      </div>
+    </div>
+  );
+}
+
 // data: src/logic/pole.js poleFromSession; grid: gridWithPenalties; intro: l'intro parte all'apertura della pagina.
 export default function PoleScreen({ data, grid, title = "", intro = false, onBack, onShare, onIntroEnd }) {
   const RM = prefersReduced();
   const P = data.pole, S = P.sectors;
   const canIntro = !RM && P.lap != null;
-  const [view, setView] = useState(grid && grid.official ? "pen" : "quali");
   const [introN, setIntroN] = useState(intro && canIntro ? 1 : 0);   // >0: intro in corso (il numero la fa ripartire)
   const [goN, setGoN] = useState(1);                                   // cambia: l'entrata del pilota riparte
   const run = useRef(0);
   const refs = useRef({});
   const r = k => el => { refs.current[k] = el; };
-  useEffect(() => { if (grid && grid.official) setView("pen"); }, [grid && grid.official]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const finish = () => { run.current++; setIntroN(0); setGoN(n => n + 1); if (onIntroEnd) onIntroEnd(); };
   useEffect(() => {
@@ -207,40 +307,11 @@ export default function PoleScreen({ data, grid, title = "", intro = false, onBa
     return () => { run.current++; cancelAnimationFrame(raf); timers.forEach(clearTimeout); };
   }, [introN]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pen = view === "pen" && grid && grid.official;
-  const list = pen ? grid.rows : data.rows;
-  const parts = gridParts(list, data);
-  const slot = (x, pos) => {
-    const cls = x.pos === 1 ? " pole" : x.stage === 2 ? " out2" : x.stage === 1 ? " out1" : "";
-    const badge = x.pos === 1 ? "POLE" : x.stage === 2 ? "FUORI Q2" : x.stage === 1 ? "FUORI Q1" : "";
-    const time = x.pos === 1 ? fmtLap(P.lap) : x.stage === 3 ? (x.gap != null ? "+" + x.gap.toFixed(3) : "Nessun tempo") : x.time != null ? (x.stage === 2 ? "Q2 " : "Q1 ") + fmtLap(x.time) : "Nessun tempo";
-    const dl = pen ? x.delta : null;
-    const name = [x.first, x.last].filter(Boolean).join(" ");
-    return (
-      <div key={x.number} className={"slot" + cls} data-pole-slot={x.code} data-pole-pos={pos} data-pole-stage={x.stage} data-pole-delta={dl == null ? "" : String(dl)}
-        aria-label={`${pos}°, ${name}${x.team ? ", " + x.team : ""}${badge ? ", " + badge.toLowerCase() : ""}${dl ? (dl > 0 ? ", guadagna " : ", perde ") + Math.abs(dl) + (Math.abs(dl) > 1 ? " posti" : " posto") : ""}`}>
-        {badge && <span className="badge" aria-hidden="true">{badge}</span>}
-        <span className="p" aria-hidden="true">{pos}</span>
-        <Car c={x.color} />
-        <span className="c" aria-hidden="true"><b>{x.code}{dl ? <span className={"d " + (dl > 0 ? "up" : "down")}>{dl > 0 ? "▲" : "▼"}{Math.abs(dl)}</span> : null}</b><small>{time}</small></span>
-      </div>
-    );
-  };
-  const pairs = (rows, start) => {
-    const L = [], R = [];
-    rows.forEach((x, k) => ((start + k) % 2 ? R : L).push(slot(x, pen ? x.grid : x.pos)));
-    return <div className="gr"><div className="col">{L}</div><div className="col r">{R}</div></div>;
-  };
-  const cuts = pen ? [null, `ZONA Q2 · DAL ${data.n3 + 1}°`, `ZONA Q1 · DAL ${data.n2 + 1}°`] : [null, "FUORI IN Q2", "FUORI IN Q1"];
-  const cutColor = ["", "var(--pp-q2)", "var(--pp-q1)"];
-  const note = pen ? (grid.changed ? "Griglia ufficiale della FIA con le penalità. ▲▼ posti rispetto alla qualifica." : "Griglia ufficiale della FIA: uguale all'ordine della qualifica.")
-    : "Q3: distacco dalla pole. Fuori in Q2 e in Q1: miglior tempo di quella parte." + (grid && grid.official ? "" : " La griglia con le penalità arriva quando la pubblica la FIA.");
-  const dark = P.color + "73";
   const sur = String(P.last || P.code).toUpperCase();
   const share = () => { if (onShare) onShare(`Pole position${data.place ? " a " + data.place : ""}: ${[P.first, P.last].filter(Boolean).join(" ")}, ${fmtLap(P.lap)}. Su Sector 4`); };
 
   return (
-    <div className="pp" data-pole={data.sessionKey} style={{ "--team": P.color, "--team-dark": dark }}>
+    <div className="pp" data-pole={data.sessionKey} style={{ "--team": P.color, "--team-dark": P.color + "73" }}>
       <style>{PP_CSS}</style>
       <div className="scroll">
         <header className="top">
@@ -250,43 +321,8 @@ export default function PoleScreen({ data, grid, title = "", intro = false, onBa
           {onShare && <button type="button" className="ib" data-pole-share="" aria-label="Condividi la pole" onClick={share}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13V3M6 6.5L10 3l4 3.5" /><path d="M4 11v4.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V11" /></svg></button>}
         </header>
         <div key={goN} className={RM ? "" : "go"}>
-          <section className="hero" aria-label="Pole position">
-            <div className="slab"><div className="ln"><i /></div></div>
-            <div className="bignum" aria-hidden="true">{P.number}</div>
-            <Helmet number={P.number} />
-            <div className="shade" />
-            <div className="who">
-              <div className="tag"><i /><span>POLE POSITION</span></div>
-              {P.first && <p className="first">{P.first}</p>}
-              <h1 className="sur" aria-label={P.last || P.code} data-pole-driver={P.code}>{[...sur].map((ch, i) => <span key={i} style={{ "--i": i }} aria-hidden="true">{ch}</span>)}</h1>
-              {P.team && <div className="team"><i /><span>{P.team}</span></div>}
-              {P.lap != null && <div className="lap">
-                <span className={"chip num" + (P.fastest ? " fast" : "")} data-pole-lap={P.lap} aria-label={"Tempo del giro " + fmtLap(P.lap)}>{fmtLap(P.lap)}</span>
-                {data.second && <div className="gap"><b className="num">{data.second.gap.toFixed(3)} s</b><span>davanti {ad(data.second.last)}{data.second.last}</span></div>}
-              </div>}
-              {S && <div className="secs" data-pole-sectors={S.map(s => (s.best ? "v" : "-")).join("")}>{S.map((s, i) => (
-                <div key={i} className={"sec" + (s.best ? " best" : "")} style={{ "--i": i }}><i /><span>S{i + 1}<b>{s.t.toFixed(3)}</b></span></div>
-              ))}</div>}
-            </div>
-          </section>
-          <section className="sect" aria-labelledby="ppGridT"><div className="card" data-pole-grid={pen ? "penalita" : "qualifica"}>
-            <h2 className="h2" id="ppGridT">Griglia di partenza</h2>
-            {grid && grid.official && <div className="seg" role="tablist" aria-label="Ordine della griglia">
-              <button type="button" role="tab" data-pole-view="pen" aria-selected={view === "pen"} onClick={() => setView("pen")}>Con le penalità</button>
-              <button type="button" role="tab" data-pole-view="quali" aria-selected={view === "quali"} onClick={() => setView("quali")}>Ordine della qualifica</button>
-            </div>}
-            <div className="legend">
-              <span><i style={{ background: "var(--pp-fast)" }} />Pole</span><span><i style={{ background: "var(--pp-q2)" }} />Fuori in Q2</span><span><i style={{ background: "var(--pp-q1)" }} />Fuori in Q1</span>
-              {pen && grid.changed && <span><b className="d up">▲</b><b className="d down">▼</b> posti rispetto alla qualifica</span>}
-            </div>
-            {parts.map((rows, i) => rows.length ? (
-              <React.Fragment key={i}>
-                {i > 0 && <div className="cut" data-pole-cut={i} style={{ "--c": cutColor[i] }}>{cuts[i]}</div>}
-                {pairs(rows, i === 0 ? 0 : i === 1 ? data.n3 : data.n2)}
-              </React.Fragment>
-            ) : null)}
-            <p className="note" data-pole-note="">{note} Dati di OpenF1.</p>
-          </div></section>
+          <PoleHero data={data} />
+          <PoleGrid data={data} grid={grid} />
           <div className="foot" />
         </div>
       </div>

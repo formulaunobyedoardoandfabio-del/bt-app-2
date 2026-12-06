@@ -109,7 +109,7 @@ const tests = {
   },
   async 'garage: Ghost Lap anche tra le analisi con dati veri'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await goTab(p, 'GARAGE');
-    await tapSel(p, '[data-game="ghost"]'); await tapSel(p, '[data-garage-go]'); await w(p, 400);
+    await tapSel(p, '[data-game="ghost"]'); await w(p, 400);
     const ok = await has(p, '[data-ghost]'); await ctx.close();
     assert(ok, 'dal Garage non si apre il Ghost Lap');
     assert(!errs.length, errs.join(' | '));

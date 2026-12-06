@@ -60,7 +60,7 @@ run({
   "Degrado gomme: scorrendo i giri la gomma passa da lucida a graining e blistering secondo il degrado"(b) {
     return (async () => {
       const { ctx, p, errs } = await open(b); await login(p);
-      await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="deg"]'); await tapSel(p, '[data-garage-go]'); await w(p, 500);
+      await goTab(p, 'GARAGE'); await tapSel(p, '[data-game="deg"]'); await w(p, 500);
       await p.selectOption('#degRace', 'es-2026'); await w(p, 300);
       await tapSel(p, '[data-deg-row][data-cliff="1"]'); await w(p, 300);
       const read = () => p.evaluate(() => {

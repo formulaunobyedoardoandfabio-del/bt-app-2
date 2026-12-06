@@ -63,7 +63,7 @@ async function premiumTrial(p) {
   await tapSel(p, '[data-premium-cta]'); await w(p, 300); await tapSel(p, '[data-confirm-cta]'); await w(p, 1800); await tapSel(p, '[data-premium-close]'); await w(p, 300);   // 8/11: nuovo design del Premium
   await tapSel(p, '[aria-label="Indietro"]'); await w(p, 300);
 }
-const openTool = async (p, id) => { await goTab(p, 'GARAGE'); await tapSel(p, `[data-game="${id}"]`); await tapSel(p, '[data-garage-go]'); await w(p, 400); };
+const openTool = async (p, id) => { await goTab(p, 'GARAGE'); await tapSel(p, `[data-game="${id}"]`); await w(p, 400); };
 const tests = {
   async 'circuito: al posto di "Mostra di più" un grande invito a scoprire la pista'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await goTab(p, 'RACE');

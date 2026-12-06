@@ -56,8 +56,7 @@ run({
     const before = await pos();
     await p.evaluate(() => { const box = document.querySelector('[data-garage-lens]').getBoundingClientRect(); const e = [...document.querySelectorAll('[data-game]')].find(x => { const r = x.getBoundingClientRect(); return r.width > 90 && r.top > box.top && r.left > box.left && r.right < box.right && r.bottom < box.bottom; }); e.click(); });
     await w(p, 700);
-    const mid = await pos();   // la piastrella toccata scivola al centro: la lente è qui quando si apre il gioco
-    await tapSel(p, '[data-garage-go]'); await w(p, 700);
+    const mid = before;   // 6/12: il tocco apre subito il gioco e la lente resta dov'era
     const inGame = await scroller(p);
     await tapSel(p, '[aria-label="Indietro"]'); await w(p, 900);
     const after = await pos();

@@ -59,7 +59,7 @@ const backHome = async p => { await tapSel(p, '[aria-label="Indietro"]'); await 
 async function startLive(p, session) { await openAdmin(p, 'GARA LIVE'); await tapText(p, 'AVVIA ' + session, { exact: true }); await w(p, 300); await backHome(p); }
 const advance = (p, sec) => p.evaluate(s => window.__btLive.advance(s), sec);
 const assert = (c, m) => { if (!c) throw new Error(m); };
-const openTool = async (p, id) => { await goTab(p, 'GARAGE'); await tapSel(p, `[data-game="${id}"]`); await tapSel(p, '[data-garage-go]'); await w(p, 500); };
+const openTool = async (p, id) => { await goTab(p, 'GARAGE'); await tapSel(p, `[data-game="${id}"]`); await w(p, 500); };
 const tests = {
   async 'garage: gruppo Weekend di gara con i cinque strumenti'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await goTab(p, 'GARAGE');

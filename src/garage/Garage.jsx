@@ -8,7 +8,7 @@ import BtLogic from "../logic/bt-logic";
 import BtWk from "../logic/bt-weekend";
 import LiveSim from "../logic/live-sim";
 import CIRCUIT_INFO from "../data/circuit-info.json";
-import GarageLente, { LENS_CSS, Swatch } from "./GarageLente";
+import GarageLente, { LENS_CSS, Swatch, useHold } from "./GarageLente";
 import { AeroCalc, BtWeekend, C, CIRCUIT_IDS, ClashTool, DRIVERS, F_BODY, F_HEAD, GameHeader, GhostLap, GuideTool, Headshot, Icon, LED_RED, OF1_SRC, PitStopGame, SILLY_SEATS, TEAMS, TIMING, TracksideScreen, alpha, driverById, driverCode, fmtDMY, fmtLapMs, fmtRome, fmtSec, ghostForNow, ghostInfo, ghostSessions, isDemoLive, isOf1Live, isRaceType, nowMs, raceStartMs, shortCircuit, sillyName, teamById, useBack, withBtData } from "../App";
 
 const SetupScanner = withBtData(SetupScannerNow);
@@ -599,6 +599,7 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
   const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
   const [pick, setPick] = useState(null);   // 5/12: piastrella toccata, il foglio con la descrizione
   const goRef = useRef(null), lastPick = useRef(null);
+  const rowHold = useHold();   // 6/12: righe dell'elenco, tocco e pressione lunga
   useEffect(() => { if (openGame) { setGame(openGame); if (onGameOpened) onGameOpened(); } }, [openGame]);   // 1/11: sfida al Pit Stop dalla Home
   useEffect(() => { if (pick && goRef.current) { const t = setTimeout(() => goRef.current && goRef.current.focus({ preventScroll: true }), 260); return () => clearTimeout(t); } return undefined; }, [pick]);
   const back = () => setGame(null);
@@ -640,6 +641,8 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
   const pickView = v => { setView(v); local.set("bt-garage-view", v); fx.play("tick"); };
   const choose = t => { lastPick.current = t; fx.play("tick"); fx.buzz("select"); setPick(t); };
   const play = () => { const t = pick; setPick(null); if (t && !t.soon) { fx.play("go"); setGame(t.id); } };
+  // 6/12 (Edoardo): un tocco apre subito il gioco (quelli in arrivo aprono il pannello); tenuto premuto, il pannello.
+  const openTile = t => { if (!t) return; if (t.soon) { choose(t); return; } lastPick.current = t; fx.play("go"); fx.buzz("select"); setGame(t.id); };
   const shown = pick || lastPick.current;   // il foglio scende col contenuto di prima
   const secOf = id => GARAGE_SECTIONS.find(x => x.id === id) || GARAGE_SECTIONS[0];
   return (
@@ -662,7 +665,7 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
             return items.length ? <React.Fragment key={sec.id}>
               <h2>{sec.label}</h2>
               {items.map(t => (
-                <button key={t.id} type="button" className="li" {...(t.soon ? { "data-soon": t.id } : { "data-game": t.id, "data-garage-row": t.sec })} onClick={() => choose(t)}>
+                <button key={t.id} type="button" className="li" {...(t.soon ? { "data-soon": t.id } : { "data-game": t.id, "data-garage-row": t.sec })} {...rowHold.bind(() => openTile(t), () => choose(t))}>
                   <Swatch t={t} />
                   <div style={{ minWidth: 0 }}><b>{t.title}</b><span>{t.soon ? "In arrivo" : secOf(t.sec).label}</span>{t.tag && !t.soon && <span className="tg" style={{ display: "block" }}>{t.tag}</span>}</div>
                 </button>
@@ -674,7 +677,7 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
         <div className="legend" aria-hidden="true">
           {GARAGE_SECTIONS.map(sec => <span key={sec.id}><i style={sec.id === "soon" ? { border: "1px dashed var(--g-faint)" } : { background: `var(--cat-${sec.id})` }} />{sec.label}</span>)}
         </div>
-        <GarageLente items={lens} onPick={choose} />
+        <GarageLente items={lens} onPick={openTile} onPeek={choose} />
       </>}
       <div className={"scrim" + (pick ? " on" : "")} onClick={closeSheet} />
       <section className={"sheet" + (pick ? " on" : "")} data-garage-sheet={pick ? pick.id : undefined} role="dialog" aria-modal="true" aria-hidden={pick ? "false" : "true"} aria-labelledby="garageSheetT">

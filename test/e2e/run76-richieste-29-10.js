@@ -20,7 +20,7 @@ const { BUZZ } = require('../../src/services/fx');
 const FX_SPY = () => { window.__vib = []; navigator.vibrate = x => { window.__vib.push(JSON.stringify(x)); return true; }; };
 const vibs = p => p.evaluate(() => (window.__vib || []).slice());
 const has = (list, k) => list.includes(JSON.stringify(BUZZ[k]));
-const openGame = async (p, id) => { await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 500); await tapSel(p, `[data-game="${id}"]`); await tapSel(p, '[data-garage-go]'); await w(p, 300); };
+const openGame = async (p, id) => { await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 500); await tapSel(p, `[data-game="${id}"]`); await w(p, 300); };
 const phase = p => p.evaluate(() => { const e = document.querySelector('[data-pit-phase]'); return e && e.getAttribute('data-pit-phase'); });
 
 // Telefono finto (APK) con AdMob e gli annunci con premio. reward: 'ok' (guardata fino in fondo) o 'skip' (chiusa prima).
@@ -189,7 +189,7 @@ run({
       return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body });
     } };
     const { ctx, p, errs } = await open(b, { now: WK[lastFp][0], routes }); await login(p); await w(p, 1500);
-    await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 500); await tapSel(p, '[data-game="deg"]'); await tapSel(p, '[data-garage-go]'); await w(p, 600);
+    await tapSel(p, '[data-nav-tab="garage"]'); await w(p, 500); await tapSel(p, '[data-game="deg"]'); await w(p, 600);
     const st = await p.evaluate(() => ({
       src: (document.querySelector('[data-deg-src][aria-pressed="true"]') || {}).getAttribute ? document.querySelector('[data-deg-src][aria-pressed="true"]').getAttribute('data-deg-src') : null,
       fps: [...document.querySelectorAll('[data-deg-fp]')].map(e => e.getAttribute('data-deg-fp') + (e.getAttribute('aria-pressed') === 'true' ? '*' : '')),

@@ -1776,3 +1776,15 @@ quando si tocca la notifica, e la griglia dopo le penalità con la stessa divisi
 - Rosse da prima (non di oggi): run50 "tondo del profilo" (il casco ha preso il posto del tondo), run103 canale
   bt-novita all'avvio, run76 "degrado gomme Messico" (dati del bot), run76 "Pro con una pubblicità" (ballerina).
 - Non fatto: "Avvisami quando arriva" dei giochi in arrivo (c'è una nota al suo posto); APK non rifatto.
+
+## 6/12 mattina: Garage al tocco, RACE nel weekend, Pole al posto della griglia
+Richiesta di Edoardo (con screenshot del foglio "Gioca"): "i giochi del Garage si aprono subito, tenendo premuto esce
+quel pannello; togli Mappa della stagione e Riguarda una gara durante un weekend di gara fin dalle prove libere; la pole
+non un bottone ma al posto della sezione (griglia)". Scelta sua: la Pole al posto della vecchia Griglia di partenza.
+- Garage: useHold (src/garage/GarageLente.jsx): tocco = apre il gioco subito (quelli in arrivo: il foglio), pressione
+  lunga 0,45 s col dito fermo, tasto destro o Maiusc+Invio = il foglio. La lente resta dov'era aprendo un gioco.
+- RACE: raceWeekendOn (dalle prime prove libere a 3 ore dal via, da CIRCUIT_INFO[...].weekend) nasconde Mappa della
+  stagione e Riguarda una gara. Qualifica della gara finita con poleData: PoleSection (src/pole/Pole.jsx) al posto di
+  StartGrid; il tasto in alto a destra della sezione apre l'intro a tutto schermo. Sprint: resta StartGrid.
+- Le schede Classifica/Gomme/Radio restano anche in diretta (senza "Rivedi dall'inizio"): toglierle avrebbe tolto i
+  tempi durante la gara. Podio, Trophies e Pole si vedevano già solo a sessione finita.
