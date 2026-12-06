@@ -68,7 +68,7 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'crediti delle foto in Info su B&T'(b) {
+  async 'Info su B&T: niente crediti di foto che non si vedono'(b) {
     // Le foto piccole (classifiche, carte, loghi) non hanno i crediti accanto: sono tutti in "Info su B&T".
     const { ctx, p, errs } = await open(b, { routes: ROUTES, seed: { addDocs: PHOTOS({ leclerc: 'File:Leclerc Uno.jpg', norris: 'File:Norris NonLibera.jpg' }) } }); await login(p);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
@@ -76,9 +76,8 @@ run({
     const c = await p.evaluate(() => { const e = document.querySelector('[data-photo-credits]'); return e ? e.innerText : null; });
     const t = await text(p);
     await ctx.close();
-    assert(c && /Foto da Wikimedia Commons/.test(c), 'manca la sezione dei crediti delle foto: ' + JSON.stringify(c));
-    assert(c.includes('Charles Leclerc: Autore Leclerc Uno, CC BY-SA 4.0'), 'crediti della foto di Leclerc: ' + c.slice(0, 300));
-    assert(!c.includes('Lando Norris:'), 'una foto con licenza non libera non va nei crediti (non si vede)');
+    // 6/12 (Edoardo): le foto di piloti, monoposto e loghi non si vedono più (3/11), quindi niente crediti di Commons.
+    assert(c === null && !/Foto da Wikimedia Commons|Yu Chu Chin|Leclerc Uno/.test(t), 'niente crediti di foto che non si vedono: ' + JSON.stringify(c));
     assert(t.includes('Icone: Tabler Icons, licenza MIT') && !t.includes('—'), 'gli altri crediti restano, senza lineette lunghe');
     assert(!errs.length, errs.join(' | '));
   },
