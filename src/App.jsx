@@ -85,6 +85,8 @@ import { eventsLeft as champEventsLeft } from "./logic/champ-calc";
 import { TpConfetti } from "./profilo/TrofeiPage";
 import CopertinaGP, { hasCover } from "./ui/CopertinaGP";   // 1/12: copertine dei GP nella prossima gara
 import FantaSeason from "./logic/fanta-season";
+import { createWrappedTrack } from "./services/wrapped-track";
+import { buildWrapped, editionNow } from "./logic/wrapped";
 import { createFantaLeague } from "./services/fantaleague";
 import { createProfiles } from "./services/profiles";
 import PremiumFlow from "./premium/Premium";
@@ -148,6 +150,7 @@ const loadFanta = () => import(/* webpackChunkName: "fanta" */ "./fanta/Fanta");
 const SecondScreen = lazy(loadSecond);
 const ProfiloScreen = lazy(loadProfilo);
 const FantaScreen = lazy(loadFanta);
+const WrappedScreen = lazy(() => import(/* webpackChunkName: "wrapped" */ "./wrapped/Wrapped"));
 const loadGarage = () => import(/* webpackChunkName: "garage" */ "./garage/Garage");
 const loadAvvento = () => import(/* webpackChunkName: "avvento" */ "./feste/Avvento");
 const AvventoScreen = lazy(() => loadAvvento().then(m => ({ default: withBtData(m.default) })));
@@ -594,6 +597,11 @@ const OF1 = createOpenF1({ liveBase: OF1_LIVE_BASE });
 // permesso di Jolpica (HANDOFF.md). false = solo le classifiche dell'admin.
 const JOLPICA_ON = true;
 const Jolpica = createJolpica({ store: local, now: nowMs });
+// 6/12: Wrapped. Quello che si fa nell'app resta su questo telefono (bt-wrapped, src/services/wrapped-track.js): giorni
+// e ore di apertura, notizie lette (parole contate dal testo), profili dei piloti, messaggi in chat, giri seguiti, video
+// con premio. Niente server: a fine stagione (o nella pausa estiva) src/logic/wrapped.js lo unisce ai dati dell'account.
+const WrapTrack = createWrappedTrack({ storage: local, now: nowMs });
+const wrapMemo = (() => { let k = null, v = null; return (key, f) => { if (key !== k) { k = key; try { v = f(); } catch (e) { v = null; } } return v; }; })();
 const FantaL = createFantaLeague({ store: local, now: nowMs });
 const SwipeVotes = createSwipeVotes({ now: nowMs });
 const Duels = createDuels({ now: nowMs });   // 1/11: sfide 1 contro 1 al Pit Stop (fanta/pitswipe-sfide)   // 1/11: voti veri di Pit Swipe (fanta/pitswipe-voti)   // 31/10: leghe FantaF1 vere e risultati veri
@@ -10178,6 +10186,18 @@ function HolidayCard({ id, onOpen, extra = null }) {
     </div>
   );
 }
+// 6/12: in Home, finché non lo si apre la prima volta: il Wrapped di fine stagione o della pausa estiva.
+function WrappedCard({ ed, year, onOpen }) {
+  const st = ed === "st";
+  return (
+    <div data-wrapped-card={ed} style={{ margin: "0 16px 14px", padding: "14px 14px 13px", borderRadius: 18, background: `linear-gradient(150deg, ${alpha(C.red, .26)}, ${C.card} 70%)`, border: `1px solid ${alpha(C.red, .5)}` }}>
+      <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, letterSpacing: 1, color: C.red }}>SECTOR 4 WRAPPED</div>
+      <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 19, color: C.text, marginTop: 2 }}>{st ? `Il tuo ${year} in pista` : "La tua estate in pista"}</div>
+      <p style={{ margin: "4px 0 10px", fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>{st ? "La stagione è finita: ecco com'è andata su Sector 4, coi tuoi dati veri. Da guardare e condividere." : "Pausa estiva: la tua prima metà di stagione su Sector 4, coi tuoi dati veri."}</p>
+      <button className="press" data-wrapped-open="" onClick={onOpen} style={{ padding: "8px 14px", borderRadius: 10, background: C.red, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11.5, color: "#fff" }}>GUARDA IL TUO WRAPPED</button>
+    </div>
+  );
+}
 function PumpkinModal({ step, found, onTreat, onTrick, onWear, onClose }) {
   const btn = (label, attrs, onClick, gold) => <button className="press" {...attrs} onClick={onClick} style={{ flex: 1, padding: "13px 0", borderRadius: 14, background: gold ? "#FF7A1A" : "#2A1A38", border: gold ? "none" : "1.5px solid #B38CFF", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: "#fff" }}>{label}</button>;
   return (
@@ -11591,6 +11611,17 @@ function App() {
   const of1PickRef = useRef(null);
   // Sessione rivista: parte ferma alla fine; "Rivedi dall'inizio" la fa scorrere ×10 (o ×60).
   const [replay, setReplay] = useState({ playing: false, speed: 10 });
+  // 6/12: Wrapped: dati costruiti quando lo si apre; da dove si è entrati (Home o Profilo); visto in Home (per edizione).
+  const [wrapData, setWrapData] = useState(null);
+  const wrapFrom = useRef("tab"), wrapBack = useRef(null);
+  const [wrapSeen, setWrapSeen] = useState(() => { try { return String(local.get("bt-wrapped-seen") || ""); } catch (e) { return ""; } });
+  useEffect(() => {
+    WrapTrack.open();
+    const off = WrapTrack.attach(window);
+    const vis = () => { if (document.visibilityState === "visible") WrapTrack.open(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { off(); document.removeEventListener("visibilitychange", vis); };
+  }, []);
   const replayRef = useRef(replay);
   replayRef.current = replay;
   const [, setLiveTick] = useState(0);
@@ -12730,6 +12761,7 @@ function App() {
     setChatMsgs(x => ({ ...x, [id]: [...(x[id] || []), temp] }));
     return Chat.send(id, text, me, link).then(m => {
       fx.play("radio"); fx.buzz("light");
+      WrapTrack.chat(text, raceWeekendOn && psRace ? psRace.id : null);   // 6/12: Wrapped (messaggi, parola più usata, GP)
       setChatMsgs(x => ({ ...x, [id]: (x[id] || []).map(y => (y.id === temp.id ? m : y)) }));
       setChatTick(n => n + 1);   // 14/11: dopo un invio la chat torna al giro di base (vedi nextPollDelay)
       return true;
@@ -12928,6 +12960,7 @@ function App() {
     setAdBusy(true); adShowing.current = Infinity;
     Ads.showRewarded().then(r => {
       adShowing.current = performance.now() + 2500; setAdBusy(false);
+      if (r === "ok") WrapTrack.reward();   // 6/12: Wrapped, solo i video guardati davvero fino in fondo
       if (r === "ok" || r === "unavailable") { fx.play("done"); fx.buzz("success"); done(r); }
       else showToast("Guarda il video fino in fondo per sbloccare");
     });
@@ -12951,6 +12984,7 @@ function App() {
     avvento: () => setView("tab"),
     lettera: () => setView("tab"),
     pole: () => setView("tab"),
+    wrapped: () => setView(wrapFrom.current === "profilo" ? "profilo" : "tab"),
     adminLock: () => setView("profilo"), hack: () => setView("profilo"), admin: () => setView("profilo"), chatThread: () => goTab("race"), pitswipe: () => setView("tab"),
   };
   const closeLogin = () => { setLoginOpen(false); setLoginReason(null); setLoginMode("login"); };
@@ -13028,6 +13062,7 @@ function App() {
   useBack(shareId != null, () => setShareId(null));
   useBack(termsOpen, () => setTermsOpen(false));
   useBack(feedbackOpen, () => setFeedbackOpen(false));
+  useBack(view === "wrapped", () => { if (wrapBack.current && wrapBack.current()) return; viewBack.wrapped(); });
   const onBackButton = () => {
     if (splash) return;                                   // durante l'avvio non fa niente
     if (!termsAccepted) { leaveApp(); return; }           // Termini del primo avvio: senza accettarli si esce
@@ -13752,6 +13787,34 @@ function App() {
     if (p.addListener) Promise.resolve().then(() => p.addListener("nfcUrl", e => { if (e && e.url && !document.querySelector("[data-nfc-reading]")) got(String(e.url)); })).then(x => { h = x; if (off && h && h.remove) h.remove(); }).catch(() => {});
     return () => { off = true; if (h && h.remove) h.remove(); };
   }, []);
+  // 6/12: Wrapped. Questi ganci stanno qui, prima dei "return" anticipati qui sotto (PC, attesa dell'accesso, login).
+  // Una notizia conta come letta dopo 8 secondi aperta (e sbloccata): parole contate dal suo testo, categoria e piloti
+  // citati. Il profilo di un pilota conta ogni volta che lo si apre. I giri seguiti: wrapLiveRef si riempie più sotto
+  // (serve lo stato della sessione, liveSt) e l'effetto, che gira dopo ogni disegno, li segna (doppioni ignorati).
+  const artNow = view === "article" ? newsAll.find(a => a.id === articleId) : null;
+  const artOpenId = artNow && !(artNow.premium && !(isPaid || adNews.includes(artNow.id))) ? artNow.id : null;
+  useEffect(() => {
+    if (!artOpenId) return undefined;
+    const t = setTimeout(() => {
+      const a = newsAll.find(x => x.id === artOpenId);
+      if (!a) return;
+      const words = String([a.title, a.body || a.excerpt].filter(Boolean).join(" ")).split(/\s+/).filter(x => /[\p{L}\d]/u.test(x)).length;
+      WrapTrack.read(a.id, { words, cat: a.cat || null, drivers: (a.drivers || []).map(id => driverById(id)).filter(Boolean).map(driverCode) });
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [artOpenId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const d = selectedDriver && (selectedDriver.full ? selectedDriver : driverById(selectedDriver.id));
+    if (d) WrapTrack.driverVisit(driverCode(d));
+  }, [selectedDriver]);
+  const wrapLiveRef = useRef(null);
+  wrapLiveRef.current = null;
+  useEffect(() => {
+    const x = wrapLiveRef.current;
+    if (!x) return;
+    if (isRaceType(x.type) && Number.isInteger(x.lap)) WrapTrack.lap(x.key, x.raceId, x.lap);
+    else WrapTrack.session(x.key, x.raceId);
+  });
   if (PAGE.pc) {
     liveShown.current = !!live;   // 5/12: sul PC la diretta è sempre a schermo (il replay deve muoversi)
     const d = pcScr.doc;
@@ -13866,6 +13929,43 @@ function App() {
     return { ...BtElo.btElo([...seen.values()]), bt: !!btLeagueNow };
   })();
   { const r = account && fantaElo.ratings ? fantaElo.ratings[account.aid] : null; eloPubRef.current = r && r.games > 0 ? { rating: Math.round(r.rating), games: r.games } : null; }
+  // 6/12: Wrapped, giri seguiti: la pagina RACE aperta su una sessione vera (OpenF1) in diretta o rivista dall'inizio.
+  // Gare e Sprint contano i giri (quello del primo), prove e qualifiche solo la sessione (serve per "di notte").
+  const wrapLive = liveSt && isOf1Live(live) && live.sessionKey && view === "tab" && tab === "race" && !liveSt.finished && (live.ongoing || replay.started === live.sessionKey) ? liveSt : null;
+  wrapLiveRef.current = wrapLive ? { key: live.sessionKey, raceId: live.raceId, type: wrapLive.type, lap: wrapLive.lap } : null;
+  // 6/12: Wrapped di fine stagione (dopo l'ultima gara) o d'estate (nella pausa di agosto), coi dati veri: quello che resta
+  // su questo telefono (WrapTrack) più l'account (squadra Fanta e punti, ELO B&T, pronostici, trofei, preferiti, chat).
+  // Si vede solo se ha almeno due schermate di dati: con meno non c'è niente da raccontare.
+  const wrapRaces = races.map(r => { const t = raceStartMs(r); return Number.isFinite(t) ? { ...r, date: new Date(t).toISOString() } : r; });   // data senza ora o rovinata: resta com'è (toISOString di una data non valida fa cadere l'app)
+  const wrapEd = editionNow(wrapRaces, nowMs());
+  const wrapTag = wrapEd ? (wrapEd.ed === "st" ? "st-" : "es-") + wrapEd.year : "";
+  const buildWrapNow = () => {
+    if (!wrapEd) return null;
+    const done = (list, ok) => { const a = list.filter(x => ok(x) !== null); return [a.length, a.filter(x => ok(x) === true).length]; };
+    const pr = done(allPredictions.filter(q => q.kind !== "history" && predAnswers[q.id] != null && predAnswers[q.id] !== ""), q => BtLogic.predictionCorrect(q, predAnswers[q.id]));
+    const po = done(allPolls.filter(pl => pl.answer && votes[pl.id] != null), pl => votes[pl.id] === pl.answer);
+    const wx = done(Object.keys(wxResult).filter(k => wxGuess[k]), k => wxGuess[k] === wxResult[k]);
+    const me = account && fantaElo.ratings ? fantaElo.ratings[account.aid] : null, myAid = account ? account.aid : null;
+    return buildWrapped({
+      track: WrapTrack.snapshot(), ed: wrapEd.ed, year: wrapEd.year, until: wrapEd.until, races: wrapRaces,
+      drivers: DRIVERS.map(d => ({ id: d.id, code: driverCode(d), name: d.full, team: (teamById(d.teamId) || {}).name || "", color: teamColorOf(d.id), num: CAR_NUMBERS[d.id] || "" })),
+      favDriver, saved: Array.isArray(saved) ? saved.length : 0, squadLog: account ? squadLog : [],
+      fantaWeekends: fantaSeason.rounds.map(x => { const r = races.find(y => y.round === x.round); return r ? { raceId: r.id, total: x.pts } : null; }).filter(Boolean),
+      elo: me && Array.isArray(me.history) ? me.history : [],
+      preds: { made: pr[0] + po[0] + wx[0], hit: pr[1] + po[1] + wx[1], byType: [["Previsioni", ...pr], ["Sondaggi", ...po], ["Meteo", ...wx]] },
+      trophies: trophyList.map(t => { const at = trophies ? trophies[t.id] : null, on = Number.isFinite(at); return [t.id, t.secret && !on ? SECRET_NAME : t.name, t.secret && !on ? "Da scoprire" : t.how, on ? at : null]; }),
+      chatLoaded: Object.values(chatMsgs || {}).reduce((n, l) => n + (Array.isArray(l) ? l : []).filter(m => m && !String(m.id || "").startsWith("invio-") && (m.mine || (myAid && m.aid === myAid))).length, 0),
+    });
+  };
+  const wrapPeek = wrapEd ? wrapMemo([wrapTag, account ? account.aid : "", squadLog.length, Object.keys(trophies || {}).length, fantaSeason.rounds.length, Object.keys(predAnswers || {}).length, Math.floor(nowMs() / 600000)].join("|"), buildWrapNow) : null;
+  const wrapOk = !!wrapPeek && wrapPeek.order.filter(k => k !== "intro" && k !== "sum").length >= 2;
+  const openWrapped = from => {
+    const w = buildWrapNow();
+    if (!w) return;
+    wrapFrom.current = from; setWrapData(w); setView("wrapped");
+    if (wrapSeen !== wrapTag) { setWrapSeen(wrapTag); try { local.set("bt-wrapped-seen", wrapTag); } catch (e) { /* niente */ } }
+  };
+  const withWrapCard = top => { const wc = wrapOk && wrapSeen !== wrapTag ? <WrappedCard ed={wrapEd.ed} year={wrapEd.year} onOpen={() => openWrapped("tab")} /> : null; return wc || top ? <>{wc}{top}</> : null; };
   const fantaSessions = fantaRace && CIRCUIT_INFO[fantaRace.circuitId] ? CIRCUIT_INFO[fantaRace.circuitId].weekend || [] : [];
   const teamLockInfo = BtLogic.teamLock({ sessions: fantaSessions, now: nowMs() });   // solo l'ora vera: la prova DEMO non blocca (D23)
   // Previsioni sul weekend: si chiudono all'inizio della sessione a cui si riferiscono (o quando l'admin segna la risposta).
@@ -13905,6 +14005,7 @@ function App() {
   else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
+  else if (view === "wrapped" && wrapData) body = <Suspense fallback={<LazyWait />}><WrappedScreen w={wrapData} onClose={viewBack.wrapped} onBuzz={() => fx.buzz("light")} backRef={wrapBack} /></Suspense>;
   else if (view === "pole" && poleData) body = <Suspense fallback={<LazyWait />}><PoleScreen data={poleData} grid={poleGrid} title={poleRace ? poleRace.name : ""} intro={poleIntro} onBack={viewBack.pole} onShare={sharePole} onIntroEnd={() => setPoleIntro(false)} /></Suspense>;
   else if (view === "lettera") body = <Suspense fallback={<LazyWait />}><LetteraScreen onBack={viewBack.lettera} onSend={(text, sign, id) => Lettera.send({ text, sign, id, email: account ? account.email : "", name: account ? (account.nick || account.name || "") : "" })} /></Suspense>;
   else if (view === "avvento") body = <Suspense fallback={<LazyWait />}><AvventoScreen weekend={BtWeekend} races={races} onBack={viewBack.avvento} onAllOpen={() => setAdventDone(true)} /></Suspense>;
@@ -13915,7 +14016,7 @@ function App() {
     mode={swipe.mode || "taste"} onMode={m => { if (!guest && !userDataWait()) setSwipe(s => ({ ...s, mode: m })); }} rain={psRain} onEgg={psEgg} streak={{ n: (swipe.streak || {}).n || 0 }}
     endInfo={psEndInfo} onRemind={!guest && !remAsked && capPlugin("LocalNotifications") ? remindAsk : null} onSaved={() => { setSavedOnly(true); setView("tab"); goTab("home"); }} onShare={psShare} onDuel={!guest ? sendDuel : null} />;
   else if (view === "chats") body = <ChatsView chats={chats} onOpen={openChat} blocked={blocked} onBack={viewBack.chats} unreadOf={(id, ms) => Chat.unread(id, ms)} />;
-  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
+  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen onWrapped={wrapOk ? () => openWrapped("profilo") : null} wrappedLabel={wrapEd ? (wrapEd.ed === "st" ? `Il tuo Wrapped ${wrapEd.year}` : "Il tuo Wrapped d'estate") : null} delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
     onAdPrivacy={Ads.privacyRequired() ? () => Ads.openPrivacy().catch(() => showToast("Le preferenze sulla privacy degli annunci non sono disponibili in questo momento.")) : null}
     sounds={sounds} haptics={haptics} onSounds={v => { if (userDataWait()) return; setSounds(v); fx.setSounds(v); if (v) fx.play("tick"); }} onHaptics={v => { if (userDataWait()) return; setHaptics(v); fx.setHaptics(v); if (v) fx.buzz("light"); }}
     holidays={holidaysOn} onHolidays={v => { if (userDataWait()) return; setHolidaysOn(v); local.set("bt-holidays-on", v); fx.play("tick"); }}
@@ -13940,7 +14041,7 @@ function App() {
   // 7/11: il contenuto di una scheda della barra (anche di quella accanto, che si vede durante lo swipe come su WhatsApp).
   function tabBodyFor(tab) {
     let body = null;
-    if (tab === "home") body = <HomeScreen onNovita={duoOpen} novitaNew={novitaSeen !== NOVITA_VER} onOpenArchive={openArchive} holidayTop={holiday ? <HolidayCard id={holiday} onOpen={holidayOpen(holiday)} extra={holiday === "natale" ? { label: "SCRIVI A BABBO NATALE", onClick: () => { fx.play("bell"); setView("lettera"); } } : null} /> : null}
+    if (tab === "home") body = <HomeScreen onNovita={duoOpen} novitaNew={novitaSeen !== NOVITA_VER} onOpenArchive={openArchive} holidayTop={withWrapCard(holiday ? <HolidayCard id={holiday} onOpen={holidayOpen(holiday)} extra={holiday === "natale" ? { label: "SCRIVI A BABBO NATALE", onClick: () => { fx.play("bell"); setView("lettera"); } } : null} /> : null)}
       social={socialPosts} onOpenSocial={p => { fx.buzz("select"); setSocialOpen(p); }}
       pitSwipe={<>
         {onboardShow && <OnboardCard steps={onboardSteps} onHide={() => setSwipe(s => ({ ...s, onb: "off" }))} />}

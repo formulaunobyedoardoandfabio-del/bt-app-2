@@ -249,7 +249,7 @@ function PfRow({ r, first }) {
     </div>
   );
 }
-function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
+function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
   const favRows = [
@@ -321,6 +321,8 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
       ...(onTrophiesOn ? [{ icon: "trophy", label: "B&T Trophies dopo la sessione", toggle: { on: trophiesOn !== false, onChange: onTrophiesOn }, sub: true }] : []),
     ] : []),
     // 14/11 (Edoardo: "ci sono 2 bottoni admin"): niente più riga per gli admin, si entra solo dal bottone ADMIN qui sotto.
+    // 6/12: il Wrapped coi dati veri (fine stagione o pausa estiva), solo quando c'è (nel gruppo "Il tuo account").
+    ...(onWrapped ? [{ icon: "sparkle", label: wrappedLabel || "Il tuo Wrapped", onClick: onWrapped, chevron: true, wrapped: true }] : []),
     { icon: "help", label: "Assistenza", onClick: onHelp, chevron: true },
     { icon: "chat", label: "Invia feedback", onClick: onFeedback, chevron: true },   // come oggi, ma dal Profilo (niente pulsante fluttuante)
     // "Offrici un caffè" (1/11): Google Play nell'APK, Stripe sul sito; "in arrivo" solo nell'APK senza Google Play.
@@ -341,7 +343,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   const pick = (...ls) => ls.map(l => rows.find(r => r.label === l)).filter(Boolean);
   const igRow = ig && onOpenIg ? [{ icon: "instagram", label: "Seguici su Instagram", value: `@${ig.handle}${ig.followers != null && ig.followers !== "" ? ` · ${fmtK(ig.followers)} follower` : ""}`, onClick: onOpenIg, ig: true, chevron: true }] : [];
   const pfGroups = [
-    { title: "Il tuo account", rows: [...pick("Profilo pubblico", "Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },
+    { title: "Il tuo account", rows: [...pick("Profilo pubblico"), ...rows.filter(r => r.wrapped), ...pick("Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },   // 6/12: il Wrapped subito sotto il Profilo pubblico
     { title: "Collega e sblocca", rows: pick("Collega PC", "Codice promo") },
     { title: "Aiuto e community", rows: [...pick("Assistenza", "Invia feedback"), ...igRow, ...pick("Offrici un caffè")] },
     { title: "Informazioni", rows: pick("Info su B&T", "Privacy Policy", "Preferenze privacy annunci", "Termini e Condizioni") },
