@@ -105,6 +105,6 @@
   const allOpen = opened => Array.isArray(opened) && new Set(opened.filter(n => Number.isInteger(n) && n >= 1 && n <= N)).size === N;
   // Il pacco sotto l'albero: dal 25 dicembre (giorno di Roma).
   function giftReady(now) { const [, m, d] = H.romeParts(now); return m === 12 && d >= 25; }
-  const api = { N, adventFacts, seasonFacts, openableUpTo, allOpen, giftReady, poleOf, winnerOf, DRIVER_BOXES, HELMET_BOX, CODE_BOX, DAYS, FREE, seedOf, giftBoxes, codeBoxes, boxPlan, romeYear };
+  const api = { N, adventFacts, seasonFacts, openableUpTo, allOpen, giftReady, poleOf, winnerOf, podiumOf, DRIVER_BOXES, HELMET_BOX, CODE_BOX, DAYS, FREE, seedOf, giftBoxes, codeBoxes, boxPlan, romeYear };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BtAdvent = api;
 })(typeof window !== "undefined" ? window : this);

@@ -10,9 +10,12 @@ const fs = require('fs');
 const DEC3 = '2026-12-03T10:00:00+01:00';   // helpers.open vuole la data come testo
 async function guest(p) { await tapText(p, 'ENTRA COME OSPITE'); await w(p, 1500); await p.waitForFunction(() => !document.querySelector('[data-splash]'), null, { timeout: 8000 }).catch(() => {}); await skipTour(p); await w(p, 400); }
 
+// Il campione del mondo a tutto schermo (dopo l'ultima gara) qui si dà per già visto.
+const CHAMP_SEEN = new Function("try { localStorage.setItem('bt_bt-fs-champ-2026', 'true'); } catch (e) {}");
+
 run({
   async '3 dicembre: carta Natale col tasto, griglia con 3 caselle apribili e i fatti veri'(b) {
-    const { ctx, p } = await open(b, { now: DEC3 }); await guest(p);
+    const { ctx, p } = await open(b, { init: CHAMP_SEEN, now: DEC3 }); await guest(p);
     const card = await p.evaluate(() => { const c = document.querySelector('[data-holiday-card="natale"]'); return c ? { btn: !!c.querySelector('[data-holiday-open="natale"]'), text: c.innerText } : null; });
     assert(card && card.btn && /APRI LA GRIGLIA DELL'AVVENTO/.test(card.text), 'carta o tasto mancanti: ' + JSON.stringify(card));
     await p.click('[data-holiday-open="natale"]'); await w(p, 900);
@@ -35,7 +38,7 @@ run({
   },
   async '24 dicembre: aprendo tutte le caselle si sblocca "Pole di Natale"'(b) {
     // i trofei sono dell'account: si entra con l'utente di prova (come run13)
-    const { ctx, p } = await open(b, { now: '2026-12-24T10:00:00+01:00' });
+    const { ctx, p } = await open(b, { init: CHAMP_SEEN, now: '2026-12-24T10:00:00+01:00' });
     await p.fill('#authEmail', 'a@b.it'); await p.fill('#authPw', 'x');
     await p.evaluate(() => { const bs = [...document.querySelectorAll('button')].filter(b => b.textContent.replace(/\s+/g, ' ').trim() === 'ACCEDI'); bs[bs.length - 1].click(); });
     await w(p, 2500); await p.waitForFunction(() => !document.querySelector('[data-splash]'), null, { timeout: 8000 }).catch(() => {}); await skipTour(p); await w(p, 400);
@@ -56,7 +59,7 @@ run({
         : body.action === 'riscatta' ? { ok: true, days: 7, kind: 'self' } : { ok: false, reason: 'nessuno' };
       await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(res) });
     } };
-    const { ctx, p, errs } = await open(b, { now: '2026-12-24T10:00:00+01:00', routes, seed: { addDocs: { 'shared/bt-promo': { codes: [] } } } });
+    const { ctx, p, errs } = await open(b, { init: CHAMP_SEEN, now: '2026-12-24T10:00:00+01:00', routes, seed: { addDocs: { 'shared/bt-promo': { codes: [] } } } });
     await p.fill('#authEmail', 'a@b.it'); await p.fill('#authPw', 'x');
     await p.evaluate(() => { const bs = [...document.querySelectorAll('button')].filter(b => b.textContent.replace(/\s+/g, ' ').trim() === 'ACCEDI'); bs[bs.length - 1].click(); });
     await w(p, 2500); await p.waitForFunction(() => !document.querySelector('[data-splash]'), null, { timeout: 8000 }).catch(() => {}); await skipTour(p); await w(p, 400);
@@ -91,7 +94,7 @@ run({
     assert(!errs.length, 'nessun errore: ' + errs.join(' | '));
   },
   async '6/12: da ospite i codici chiedono l\'accesso; le caselle dei fatti sono da 10 secondi'(b) {
-    const { ctx, p } = await open(b, { now: '2026-12-24T10:00:00+01:00' }); await guest(p);
+    const { ctx, p } = await open(b, { init: CHAMP_SEEN, now: '2026-12-24T10:00:00+01:00' }); await guest(p);
     await p.evaluate(() => localStorage.setItem('bt_bt-advent-2026', JSON.stringify(Array.from({ length: 23 }, (_, i) => i + 1))));
     await p.click('[data-holiday-open="natale"]'); await p.waitForSelector('[data-advent]', { timeout: 8000 }); await w(p, 300);
     const plan = A.boxPlan('ospite', 2026), fact = plan.find(x => x.kind === 'fatto'), gift = plan.find(x => x.kind === 'regalo');

@@ -31,7 +31,7 @@ const SUMMER = {
 };
 const TROPHIES = { superlicenza: Date.parse('2026-04-02T10:00:00Z'), casco: Date.parse('2026-05-10T10:00:00Z') };
 const seedOf = store => ({ pro: true, addDocs: { 'users/a@b.it': { name: 'Tester', email: 'a@b.it', about: { birth: null, follow: 2, fan: 'vivo' }, app2: { trophies: TROPHIES } } } });
-const init = store => new Function(`try { if (!localStorage.getItem('bt_bt-wrapped')) localStorage.setItem('bt_bt-wrapped', ${JSON.stringify(JSON.stringify(store))}); } catch (e) {}`);
+const init = store => new Function(`try { localStorage.setItem('bt_bt-fs-champ-2026', 'true'); if (!localStorage.getItem('bt_bt-wrapped')) localStorage.setItem('bt_bt-wrapped', ${JSON.stringify(JSON.stringify(store))}); } catch (e) {}`);
 
 const waitSel = (p, sel, ms = 15000) => p.waitForSelector(sel, { timeout: ms }).then(() => true, () => false);
 const screens = p => p.evaluate(() => [...document.querySelectorAll('[data-wrapped-screen]')].map(s => s.getAttribute('data-wrapped-screen')));

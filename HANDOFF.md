@@ -1850,3 +1850,21 @@ Richiesta di Edoardo: test di sicurezza, giro completo; codice + richieste innoc
   scritture troppo larghe; F1 Pass senza scadenza; limiti di richieste sulle API; variabili mancanti su Vercel
   (FIREBASE_SERVICE_ACCOUNT, STRIPE_WEBHOOK_SECRET: /api/promo, /api/f1pass e /api/stripe-webhook rispondono config).
 
+
+## 6/12 sera: modalità fine stagione (prima parte)
+Richiesta 16:30 (design "Fine stagione" PdSh3h9VJMNVqoADPJxV4a, scelta: prima la modalità fine stagione).
+- `src/logic/offseason.js` (+ `test/unit/offseason.test.js`): `seasonOver` (3 ore dopo il via dell'ultima gara),
+  `champion` (classifica + vittorie/podi/pole dai weekend veri), `finalTable`, `daysTo`. `advent.js` esporta `podiumOf`.
+- `src/stagione/FineStagione.jsx` (pezzo a parte "stagione"): Campione del mondo, Classifiche finali (Piloti/Squadre),
+  La tua stagione (solo dati veri: pilota del cuore, pronostici, ELO, trofei; Fanta ancora null), Pausa invernale
+  (date "da confermare"). Condividi: foglio del telefono, altrimenti copia.
+- App: il campione si apre una volta sola in Home (`bt-fs-champ-<anno>` nel telefono); in Home "Classifica finale";
+  in RACE `SeasonEndCard` al posto della prossima gara con "Nessuna sessione fino ai test · da confermare".
+- Prove: run151-fine-stagione (nuova); run145 e run150 segnano il campione come già visto (CHAMP_SEEN).
+- run146-diretta-pc fallisce ("Baku non arrivata in 60 s") anche SENZA queste modifiche (provato con git stash): da guardare a parte.
+- Da fare (lista di Edoardo): Archivio 2026 nel Replay, calendario chiuso con mini podi e 2027 da confermare, stagione
+  in numeri, niente meteo, chat archiviata + stanza d'inverno, notifiche "partono i test", Fanta finale + bonus campione
+  + Parc fermé, Pronostici mondiale 2027, Garage d'inverno + Silly Season, Pit Swipe. Poi: notifiche vere sul blocco
+  schermo (+ lista da automatizzare), podio ultima gara, pilota/scuderia del giorno votati dai tifosi, pagelle vere,
+  strategia gomme, "Box o fuori".
+Verified: `node test/build-test.js && JOBS=3 bash test/logs/run-some.sh run151-fine-stagione offseason run150-wrapped run145-avvento`
