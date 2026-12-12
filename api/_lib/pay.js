@@ -176,7 +176,59 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
   }
   // Impronta segreta (HMAC con la chiave privata): l'ID del telefono non si salva mai in chiaro.
   const secretHash = (kind, v) => crypto.createHmac("sha256", account().private_key).update(kind + ":" + String(v)).digest("hex");
-  return { token, patchUser, getShared, claim, release, fcm, getDoc, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash };
+  // ── 12/12 Eliminazione dell'account (api/delete-account.js) ──
+  const fsErr = () => Object.assign(new Error("firestore"), { code: "firestore" });
+  // Come val, ma anche elenchi e oggetti (il membro di una lega).
+  const dval = v => (Array.isArray(v) ? { arrayValue: { values: v.map(dval) } }
+    : v && typeof v === "object" ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dval(x)])) } } : val(v));
+  // Documenti di <col> con field == value: [{ id, data }].
+  async function queryDocs(col, field, value, limit = 300) {
+    const r = await fetchImpl(`${base()}:runQuery`, { method: "POST", headers: await auth(), body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: val(value) } }, limit } }) });
+    if (!r.ok) throw fsErr();
+    const j = await r.json();
+    return (Array.isArray(j) ? j : []).filter(x => x && x.document && x.document.name)
+      .map(x => ({ id: String(x.document.name).split("/").pop(), data: Object.fromEntries(Object.entries(x.document.fields || {}).map(([k, v]) => [k, unval(v)])) }));
+  }
+  // Toglie dall'elenco <col>/<id>.<field> gli elementi per cui drop(x) è vero, in una sola scrittura (removeAllFromArray coi
+  // valori esatti appena letti): un elemento aggiunto intanto da un altro telefono resta. drop(x, tutti) riceve anche
+  // l'elenco intero. Quanti ne ha tolti.
+  async function pullFromArray(col, id, field, drop) {
+    const r = await fetchImpl(`${base()}/${col}/${encodeURIComponent(id)}`, { headers: await auth() });
+    if (r.status === 404) return 0;
+    if (!r.ok) throw fsErr();
+    const j = await r.json(), f = j && j.fields && j.fields[field];
+    const raw = (f && f.arrayValue && f.arrayValue.values) || [], all = raw.map(unval);
+    const out = raw.filter((v, i) => { try { return !!drop(all[i], all); } catch (e) { return false; } });
+    if (!out.length) return 0;
+    const w = await fetchImpl(`${base()}:commit`, { method: "POST", headers: await auth(), body: JSON.stringify({ writes: [{ transform: { document: j.name, fieldTransforms: [{ fieldPath: field, removeAllFromArray: { values: out } }] } }] }) });
+    if (!w.ok) throw fsErr();
+    return out.length;
+  }
+  // Cambia solo questi campi (anche percorsi "a.b") di <col>/<id>, se il documento c'è: false se non c'è.
+  async function patchDoc(col, id, data) {
+    const fields = {};
+    for (const [path, v] of Object.entries(data)) {
+      const parts = path.split(".");
+      let at = fields;
+      parts.slice(0, -1).forEach(p => { at[p] = at[p] || { mapValue: { fields: {} } }; at = at[p].mapValue.fields; });
+      at[parts[parts.length - 1]] = dval(v);
+    }
+    const q = Object.keys(data).map(k => "updateMask.fieldPaths=" + encodeURIComponent(k)).join("&") + "&currentDocument.exists=true";
+    const r = await fetchImpl(`${base()}/${col}/${encodeURIComponent(id)}?${q}`, { method: "PATCH", headers: await auth(), body: JSON.stringify({ fields }) });
+    if (r.status === 404) return false;
+    if (!r.ok) throw fsErr();
+    return true;
+  }
+  // Toglie l'account da Authentication (come l'Admin SDK): true anche se non c'era più.
+  async function deleteAuthUser(uid) {
+    const r = await fetchImpl(`https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(account().project_id)}/accounts:delete`, { method: "POST", headers: await auth(), body: JSON.stringify({ localId: String(uid) }) });
+    if (r.ok) return true;
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    if (r.status === 400 && /USER_NOT_FOUND/.test(JSON.stringify(j || {}))) return true;
+    throw Object.assign(new Error("auth-delete"), { code: "auth" });
+  }
+  return { token, patchUser, getShared, claim, release, fcm, getDoc, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash, queryDocs, pullFromArray, patchDoc, deleteAuthUser };
 }
 
 module.exports = { SITE, EMAIL, send, rawBody, jsonBody, form, stripeSigOk, createGoogle, cfgErr };
