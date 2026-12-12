@@ -1936,3 +1936,61 @@ Fatto (dati veri, stile nostro): titolo con stagione, globo + cartello round, sa
 curve | record, giri e km, primo GP), schermo intero senza intestazione né striscia dei GP, X sempre in alto a destra.
 Tempi in `Fly.T`. run147 3 su 3. NON fatti per mancanza di dati: settori, DRS, numeri delle curve sulla pista
 (MultiViewer + allineamento, vedi piano), full throttle, velocità max, dislivello, gomme (dati Pirelli da inserire).
+
+## 12/12 Job 18: "Elimina account" toglie tutto, e con la stessa email si riparte da zero
+Prima l'app cancellava da sé solo profilo, resets, chat, feedback, lettere, leghe e profilo pubblico: restavano codici,
+voti, sfide, collegamenti, Avvento e l'abbonamento Stripe continuava ad addebitare. Ora:
+- `api/delete-account.js` (nuova, POST con `Authorization: Bearer <gettone di Firebase>`): con l'account di servizio
+  toglie tutto quello dell'inventario qui sotto, annulla l'abbonamento Stripe (`DELETE /v1/subscriptions/<id>`) prima di
+  cancellare il profilo, e per ultimo cancella l'account di Authentication (`accounts:delete`). Si può chiamare due
+  volte (ciò che non c'è più si salta). Risposte: `{ ok: true, removed: {...}, stripe: "none" | "cancelled" | "pending" }`,
+  401 senza gettone valido, 503 senza `FIREBASE_SERVICE_ACCOUNT`, 502 se un passo non riesce (Stripe compreso: in quel
+  caso non si cancella niente e si riprova). Aiuti nuovi in `api/_lib/pay.js`: `queryDocs`, `pullFromArray` (toglie
+  da un elenco con `removeAllFromArray`, senza perdere ciò che altri aggiungono intanto), `patchDoc`, `deleteAuthUser`.
+- `src/services/account.js` `deleteAccount`: prima la conferma (password o Google/GitHub, messaggi di sempre), poi il
+  server (`createDeleteServer`, collegato in App.jsx). Se il server non risponde, risponde 503 o non è la funzione
+  (per esempio non ancora pubblicata su Vercel), l'app cancella da sé come prima; se poi Authentication chiede un accesso
+  più recente, riconferma e riprova una volta (prima restava un account senza profilo: "Email già registrata").
+  App.jsx butta i salvataggi in attesa anche prima di cancellare (non ricreano il profilo mentre il server lavora).
+
+Inventario (chiave → cosa si fa):
+| Dove | Chiave | Cosa |
+|---|---|---|
+| users/<email> (profilo, app2: squadra FantaF1, previsioni, leghe, ELO, trofei; campi Stripe) | email | cancellato (per ultimo, dopo le pulizie che lo leggono) |
+| users/<uid> (profilo della 1.0) | uid | cancellato |
+| resets/<email> | email | cancellato |
+| admins/<email> | email | cancellato: chi si iscrive di nuovo con quell'email (non verificata) non è admin |
+| shared/bt-feedback-*, shared/bt-lettera-* con user == email | email | cancellati |
+| shared/bt-promo: codici personali (to = impronta SHA-256 dell'email) | email | tolti: gli usati stavano nel profilo, un account nuovo li riuserebbe |
+| fanta/profilo-<aid> (profilo pubblico, ELO) | aid = impronta dell'email | cancellato |
+| shared/bt-chat-* (5 stanze) e bt-chat: messaggi, reazioni, profili; senza aid col suo nome | aid | tolti |
+| shared/bt-chat-reports: fatte da lui o sui suoi messaggi | aid | tolte |
+| fanta/lega-<codice> (le leghe di app2.leagues) | aid | anonimizzato: posto vuoto (gone, niente nome, squadra, storia), creatore tolto se era lui |
+| fanta/pitswipe-voti | aid | tolti i suoi voti |
+| fanta/pitswipe-sfide | aid | tolte le sfide fatte e ricevute, con le risposte |
+| pair/<codice> (Collega PC) con owner == uid | uid | cancellati |
+| f1pass/<impronta del telefono> con uid | uid | cancellati |
+| promouse/<codice>_<uid> (codici dei nuovi account) | uid | cancellati |
+| avvento/<anno>_<uid>_<casella> | uid | cancellati |
+| advcode/<codice> con uid | uid | "self" cancellato; "regalo" resta valido per l'amico, senza uid |
+| advuse/<codice> con uid | uid | resta "usato" (niente doppio uso), senza uid |
+| Abbonamento Stripe (users/<email>.stripeSubscriptionId) | email | annullato; già finito conta come annullato |
+| Account di Authentication | uid | cancellato per ultimo |
+| Telefono: ultimo account, profilo, bloccati, chat lette, F1 Pass, bt-pubprof-<aid> | | cancellati (come prima, più bt-pubprof) |
+
+Restano, di proposito: shared/bt-chat-banned (sospensioni della moderazione: chi è sospeso non si "pulisce"
+eliminando l'account), promodev (impronta del telefono, non dell'account: un codice resta una volta per telefono),
+pushlog e notifiche (dell'admin), bt-bluff `by` (nome dell'admin che ha scritto il tag). Le notifiche push non salvano
+nessun codice del telefono nel database (tema "novita" di Google). Il cliente Stripe e i pagamenti restano in Stripe
+(ricevute). Un abbonamento di Google Play lo annulla l'utente dal Play Store.
+
+Cosa deve fare Edoardo:
+- Su Vercel ci sono già `FIREBASE_SERVICE_ACCOUNT` e `STRIPE_SECRET_KEY`: niente di nuovo. Se manca `STRIPE_SECRET_KEY`
+  l'eliminazione va lo stesso e risponde `stripe: "pending"`: l'abbonamento va annullato a mano da Stripe (cerca l'email).
+- L'account di servizio deve poter cancellare utenti di Authentication: quello "firebase-adminsdk" scaricato dalla
+  console di Firebase lo può già. Se è un altro, in Google Cloud → IAM gli serve il ruolo "Firebase Authentication Admin".
+- Regole di Firestore: nessun cambio.
+
+Prove: `test/unit/delete-account.test.js` (nuova, 10), `test/unit/account.test.js` (+4). run9 fallisce anche senza
+queste modifiche ("giro completo: manca: RACE"), da guardare a parte.
+Verified: `node test/unit/delete-account.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh account oauth-login delete-account run8 run10 run31-account run32-chat run33-playstore run109-terminale run142-google-github`

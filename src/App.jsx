@@ -43,7 +43,7 @@ import CommonsData from "./data/commons-candidates";
 import F1 from "./data/f1-2026";
 import AppData from "./services/appdata";
 import Compat from "./services/compat";
-import { createAccount, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from "./services/account";
+import { createAccount, createDeleteServer, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from "./services/account";
 import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
 import { createLettera } from "./services/lettera";
@@ -10724,7 +10724,7 @@ const ACCOUNT_CLEANUPS = [];
 const F1Pass = createPass({ plugin: () => (isNativeApp() ? capPlugin("BtIcon") : null) });
 // 30/11 Google e GitHub: nell'APK il plugin nativo FirebaseAuthentication, sul sito il popup di Firebase.
 const OAuth = createOAuth({ plugin: () => (isNativeApp() ? capPlugin("FirebaseAuthentication") : null), native: isNativeApp });
-const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass, social: OAuth });
+const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass, social: OAuth, server: createDeleteServer() });   // 12/12 eliminazione dal server (api/delete-account.js)
 // Chat dei tifosi su Firebase (src/services/chat.js); eliminando l'account si tolgono i suoi messaggi e segnalazioni.
 const Chat = createChat({ now: nowMs });
 ACCOUNT_CLEANUPS.push(u => Chat.cleanupFor(u));
@@ -12883,6 +12883,7 @@ function App() {
   const deleteAccount = async pw => {
     const em = account ? account.email : null;
     await AppData.flushUserData().catch(() => {});
+    if (em) AppData.cancelUserData(em);   // 12/12: nessun salvataggio in attesa mentre il server cancella il profilo
     await Account.deleteAccount(pw);
     if (em) AppData.cancelUserData(em);   // niente salvataggi che ricreino l'account
     setChatMsgs({}); setChatTick(n => n + 1);   // i suoi messaggi li ha già tolti la pulizia della chat: si rilegge

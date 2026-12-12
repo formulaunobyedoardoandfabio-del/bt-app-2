@@ -217,6 +217,97 @@ t('eliminazione: password chiesta prima di cancellare; poi via profilo, resets, 
   await assert.rejects(A.login('f@b.it', 'abcdef12'), e => e.code === 'not-found');
 });
 
+// 12/12 (Job 18): eliminazione dal server (api/delete-account.js), con l'app che fa da sé solo se il server non c'è.
+const mutAuth = fn => { const st = JSON.parse(localStorage.getItem('bt-fake-auth')); fn(st); localStorage.setItem('bt-fake-auth', JSON.stringify(st)); };
+function fakeServer(c, answer = { ok: true, removed: {}, stripe: 'none' }) {
+  const calls = [];
+  return { calls, remove: async tok => {
+    calls.push(tok);
+    if (answer && answer.ok) {   // come il server vero: profilo e Authentication via
+      const all = c.fake.docs(); delete all['users/f@b.it']; delete all['resets/f@b.it']; localStorage.setItem('bt-fake-fs', JSON.stringify(all));
+      mutAuth(st => { delete st.users['f@b.it']; });
+    }
+    return answer;
+  } };
+}
+
+t('eliminazione dal server: prima la password, poi il server col gettone; niente pulizie dell\'app; dati del telefono via', async () => {
+  const c = ctx({ requireRecentLogin: true });
+  const seen = [], S = fakeServer(c);
+  const A = make({ cleanups: [async u => { seen.push(u.email); }], server: S });
+  await A.register({ name: 'Fabio', email: 'f@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true });
+  const aid = A.current().aid;
+  F.local.set('bt-blocked', [{ aid: 'u1', name: 'Marco' }]);
+  F.local.set('bt-pubprof-' + aid, { j: '[]', t: 1 });
+  await assert.rejects(A.deleteAccount('sbagliata'), e => e.code === 'wrong-password');
+  assert.deepStrictEqual(S.calls, [], 'con la password sbagliata il server non si chiama');
+  await A.deleteAccount('abcdef12');
+  assert.strictEqual(S.calls.length, 1);
+  assert.ok(/^fake-id-/.test(S.calls[0]), 'gettone di Authentication');
+  assert.deepStrictEqual(seen, [], 'le pulizie le fa il server');
+  assert.strictEqual(c.fs('users/f@b.it'), undefined);
+  assert.strictEqual(c.auth().users['f@b.it'], undefined);
+  assert.strictEqual(c.auth().current, null, 'sessione del telefono chiusa');
+  assert.strictEqual(F.local.get('bt-blocked'), null);
+  assert.strictEqual(F.local.get('bt-pubprof-' + aid), null, 'profilo pubblico da rimandare con un account nuovo');
+  assert.strictEqual(A.current(), null);
+  // di nuovo con la stessa email: si parte da zero
+  await A.register({ name: 'Fabio2', email: 'f@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true });
+  assert.strictEqual(A.current().name, 'Fabio2');
+});
+
+t('eliminazione dal server: se il server risponde con un errore non si cancella niente; se non c\'è fa l\'app', async () => {
+  const c = ctx();
+  const seen = [];
+  const bad = fakeServer(c, { ok: false, reason: 'firestore' });
+  const A = make({ cleanups: [async u => { seen.push(u.email); }], server: bad });
+  await A.register({ name: 'Fabio', email: 'f@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true });
+  await assert.rejects(A.deleteAccount('abcdef12'), e => e.code === 'delete-failed');
+  assert.strictEqual(bad.calls.length, 1);
+  assert.deepStrictEqual(seen, []);
+  assert.ok(c.fs('users/f@b.it'));
+  assert.ok(c.auth().users['f@b.it']);
+  assert.strictEqual(A.current().email, 'f@b.it');
+  const none = fakeServer(c, null);   // niente rete, 503 o risposta non della funzione
+  const B = make({ cleanups: [async u => { seen.push(u.email); }], server: none });
+  await B.login('f@b.it', 'abcdef12');
+  await B.deleteAccount('abcdef12');
+  assert.strictEqual(none.calls.length, 1);
+  assert.deepStrictEqual(seen, ['f@b.it'], 'pulizie dell\'app come prima');
+  assert.strictEqual(c.fs('users/f@b.it'), undefined);
+  assert.strictEqual(c.auth().users['f@b.it'], undefined);
+});
+
+t('eliminazione dall\'app: se Authentication vuole un accesso più recente dopo il profilo, riconferma e riprova', async () => {
+  const c = ctx({ requireRecentLogin: true });
+  // una pulizia lenta: intanto l'accesso confermato "scade"
+  const A = make({ cleanups: [async () => { mutAuth(st => { st.recent = false; }); }] });
+  await A.register({ name: 'Fabio', email: 'f@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true });
+  await A.deleteAccount('abcdef12');
+  assert.strictEqual(c.fs('users/f@b.it'), undefined);
+  assert.strictEqual(c.auth().users['f@b.it'], undefined, 'non resta un account senza profilo');
+  await A.register({ name: 'Fabio', email: 'f@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true });
+  assert.strictEqual(A.current().email, 'f@b.it', 'la stessa email si iscrive di nuovo');
+});
+
+t('createDeleteServer: POST con Bearer; null senza rete, con 503 o con una risposta che non è della funzione', async () => {
+  const { createDeleteServer, DELETE_API } = require('../../src/services/account');
+  const calls = [];
+  const with_ = (status, body, throws) => createDeleteServer({ fetchImpl: async (url, opt) => { calls.push({ url, opt }); if (throws) throw new Error('rete'); return { status, json: async () => { if (body === 'html') throw new Error('json'); return body; } }; } });
+  assert.deepStrictEqual(await with_(200, { ok: true, removed: { users: 1 }, stripe: 'none' }).remove('tok'), { ok: true, removed: { users: 1 }, stripe: 'none' });
+  assert.strictEqual(calls[0].url, DELETE_API);
+  assert.strictEqual(DELETE_API, 'https://bt-app-2.vercel.app/api/delete-account');
+  assert.strictEqual(calls[0].opt.method, 'POST');
+  assert.strictEqual(calls[0].opt.headers.Authorization, 'Bearer tok');
+  assert.deepStrictEqual(await with_(502, { ok: false, reason: 'stripe' }).remove('tok'), { ok: false, reason: 'stripe' });
+  assert.strictEqual(await with_(503, { ok: false, reason: 'config' }).remove('tok'), null);
+  assert.strictEqual(await with_(404, 'html').remove('tok'), null);
+  assert.strictEqual(await with_(0, null, true).remove('tok'), null);
+  assert.strictEqual(await with_(200, { ok: true }).remove(null), null, 'senza gettone non si chiama');
+  const slow = createDeleteServer({ fetchImpl: () => new Promise(() => {}), timeoutMs: 20 });
+  assert.strictEqual(await slow.remove('tok'), null, 'tempo scaduto');
+});
+
 t('accesso con email e password non acceso nella console di Firebase: lo dice (non "errore di connessione")', async () => {
   ctx();
   const off = Object.assign(new Error('off'), { code: 'auth/operation-not-allowed' });

@@ -78,6 +78,28 @@ function authErr(e) {
   if (BAD_LOGIN.includes(c)) return mkErr("wrong-password");
   return mkErr("offline", c || (e && e.message) || "");
 }
+// 12/12 (Job 18): eliminazione fatta dal server (api/delete-account.js), che toglie anche ciò che l'app non può toccare
+// (abbonamento Stripe, codici, collegamenti) e cancella l'account di Authentication per ultimo. remove(idToken) dà la
+// risposta del server ({ ok, ... }) o null quando il server non c'è: niente rete, tempo scaduto, 503 (manca la
+// configurazione) o una risposta che non viene dalla funzione. Con null l'app cancella da sé, come prima.
+const DELETE_API = "https://bt-app-2.vercel.app/api/delete-account";
+function createDeleteServer({ fetchImpl = (...a) => fetch(...a), url = DELETE_API, timeoutMs = 25000 } = {}) {
+  async function remove(idToken) {
+    if (!idToken) return null;
+    let timer;
+    try {
+      const r = await Promise.race([
+        fetchImpl(url, { method: "POST", headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" }, body: "{}" }),
+        new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), timeoutMs); }),
+      ]);
+      let j = null;
+      try { j = await r.json(); } catch (e) { j = null; }
+      if (!j || typeof j !== "object" || typeof j.ok !== "boolean" || r.status === 503) return null;
+      return j;
+    } catch (e) { return null; } finally { clearTimeout(timer); }
+  }
+  return { remove };
+}
 const randomPw = () => {
   const a = new Uint8Array(18);
   const cr = (typeof window !== "undefined" && window.crypto) || (typeof globalThis !== "undefined" && globalThis.crypto);
@@ -112,6 +134,7 @@ function createAccount({
   storage = () => (typeof window !== "undefined" ? window.localStorage : null),
   pass = null,   // 25/11 F1 Pass (src/services/f1pass.js): null sul sito e nelle prove che non lo usano
   social = null,   // 30/11 accesso con Google e GitHub (src/services/oauth-login.js): null = solo email e password
+  server = null,   // 12/12 eliminazione dal server (createDeleteServer): null = l'app cancella da sé
 } = {}) {
   let current = null, admin = false, started = null, busy = 0;   // busy: accesso, uscita… in corso (li gestiscono loro)
   let adminKnown = false, retrying = null;   // admins/<email> letto davvero; rilettura del profilo in corso
@@ -422,9 +445,11 @@ function createAccount({
     notify();
   }
 
-  // Eliminazione (richiesta da Google Play): prima la password (così Firebase non la chiede a metà), poi le pulizie dei
-  // Task 8 e 9, resets/<email>, users/<email>, l'account Authentication e i dati del telefono. Se un passo fallisce
-  // prima del profilo, il profilo resta.
+  // Eliminazione (richiesta da Google Play): prima la conferma (password, o Google/GitHub), così Firebase non la chiede a
+  // metà e con una conferma sbagliata non si tocca niente. 12/12 (Job 18): poi cancella il server (api/delete-account.js:
+  // tutto, Stripe compreso, e l'account di Authentication per ultimo); se il server non c'è, l'app fa da sé come prima:
+  // pulizie dei Task 8 e 9, resets/<email>, users/<email>, l'account Authentication. Se un passo fallisce prima del
+  // profilo, il profilo resta. Alla fine i dati del telefono.
   async function deleteAccount(pw) {
     const u = current;
     if (!u) throw mkErr("not-found");
@@ -433,26 +458,42 @@ function createAccount({
     if (!fbUser) throw mkErr("offline");
     // 30/11: chi entra solo con Google o GitHub conferma con quello (non ha una password).
     const viaSocial = socialOnlyUser(fbUser);
-    if (viaSocial) {
-      const prov = providersOf(fbUser).find(p => SOCIAL.includes(p));
-      if (!social || !social.reauth) throw mkErr("social-other");
-      try { await social.reauth(auth, fbUser, prov); } catch (e) { throw socialErr(e); }
-    } else {
-      if (!pw) throw mkErr("need-password");
-      try { await fbUser.reauthenticateWithCredential(credential(u.email, pw)); } catch (e) { throw authErr(e); }
+    const prov = viaSocial ? providersOf(fbUser).find(p => SOCIAL.includes(p)) : null;
+    const confirm = async () => {
+      if (viaSocial) {
+        if (!social || !social.reauth) throw mkErr("social-other");
+        try { await social.reauth(auth, fbUser, prov); } catch (e) { throw socialErr(e); }
+      } else {
+        if (!pw) throw mkErr("need-password");
+        try { await fbUser.reauthenticateWithCredential(credential(u.email, pw)); } catch (e) { throw authErr(e); }
+      }
+    };
+    await confirm();
+    let tok = null;
+    if (server) { try { tok = fbUser.getIdToken ? await fbUser.getIdToken() : null; } catch (e) { tok = null; } }
+    const done = tok ? await server.remove(tok) : null;
+    if (done && !done.ok) throw mkErr("delete-failed");   // il server ha risposto ma un passo non è riuscito: si riprova
+    if (done) { try { await auth.signOut(); } catch (e) {} }   // l'account non c'è più: si chiude la sessione del telefono
+    else {
+      try {
+        let timer;
+        await Promise.race([
+          (async () => { for (const c of cleanups) await c(u); await dbDelete("resets", u.email); await dbDelete("users", u.email); })(),
+          new Promise((_, rej) => { timer = setTimeout(() => rej(mkErr("timeout")), 20000); }),
+        ]).finally(() => clearTimeout(timer));
+      } catch (e) { throw mkErr("delete-failed"); }
+      // Il profilo è già cancellato: se Firebase vuole un accesso più recente si conferma di nuovo e si riprova una volta,
+      // così non resta un account senza profilo ("Email già registrata" a chi si iscrive di nuovo).
+      const del = async () => { try { await fbUser.delete(); return null; } catch (e) { return (e && e.code) || "x"; } };
+      let err = await del();
+      if (err === "auth/requires-recent-login") { try { await confirm(); err = await del(); } catch (e) { err = "x"; } }
+      if (err && err !== "auth/user-not-found") throw mkErr("delete-failed");
     }
-    try {
-      let timer;
-      await Promise.race([
-        (async () => { for (const c of cleanups) await c(u); await dbDelete("resets", u.email); await dbDelete("users", u.email); })(),
-        new Promise((_, rej) => { timer = setTimeout(() => rej(mkErr("timeout")), 20000); }),
-      ]).finally(() => clearTimeout(timer));
-    } catch (e) { throw mkErr("delete-failed"); }
-    try { await fbUser.delete(); } catch (e) { throw mkErr("delete-failed"); }
     if (viaSocial && social.signOut) social.signOut().catch(() => {});
     forgetPass();
     local.del("bt-blocked");
     local.del(LAST_KEY); local.del(PROFILE_KEY);
+    if (u.aid) local.del("bt-pubprof-" + u.aid);   // profilo pubblico già mandato: con un account nuovo si rimanda
     const ls = storage();
     if (ls) {
       const keys = [];
@@ -546,4 +587,4 @@ function createAccount({
   };
 }
 
-module.exports = { MIN_AGE, MESSAGES, messageOf, normEmail, createAccount, pwStrength, strongPw };
+module.exports = { MIN_AGE, MESSAGES, messageOf, normEmail, createAccount, createDeleteServer, DELETE_API, pwStrength, strongPw };
