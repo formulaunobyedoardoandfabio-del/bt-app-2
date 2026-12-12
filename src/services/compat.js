@@ -487,6 +487,9 @@ function profileFromStore(doc) {
     // 1/11: il Premium scritto dal server (Stripe sul sito, o dato a mano): quello di app2.premium l'app lo ha già nei
     // dati dell'account, sempre aggiornato (anche quando un abbonamento di Google Play finisce).
     paidPremium: !!doc.isPremium,
+    // 12/12: chi l'ha scritto ("stripe" o "play") e fin quando vale (Google Play: la scadenza data da Google), se ci sono.
+    ...(typeof doc.premiumSource === "string" ? { premiumSource: doc.premiumSource } : {}),
+    ...(Number.isFinite(doc.premiumUntil) ? { premiumUntil: doc.premiumUntil } : {}),
   };
 }
 

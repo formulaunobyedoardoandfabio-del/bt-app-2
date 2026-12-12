@@ -1994,3 +1994,50 @@ Cosa deve fare Edoardo:
 Prove: `test/unit/delete-account.test.js` (nuova, 10), `test/unit/account.test.js` (+4). run9 fallisce anche senza
 queste modifiche ("giro completo: manca: RACE"), da guardare a parte.
 Verified: `node test/unit/delete-account.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh account oauth-login delete-account run8 run10 run31-account run32-chat run33-playstore run109-terminale run142-google-github`
+
+## 12/12 Job 1: pagamenti che reggono (Stripe in ordine, Google Play controllato dal server)
+Problemi trovati: un avviso di Stripe doppio o arrivato in ritardo (un `customer.subscription.deleted` vecchio dopo un
+`updated` più nuovo) poteva spegnere il Premium di chi paga; nell'APK il Premium di Google Play lo dava l'app da sola
+(`app2.premium`, src "play", senza controllo) e un acquisto rimasto a metà (indietro, app chiusa, rete persa) non si
+recuperava mai. Ora:
+- `api/stripe-webhook.js`: la firma si controlla come prima. Ogni avviso applicato si segna in `stripeEvents/<id>` (solo
+  server): lo stesso avviso di nuovo → 200 e niente. Ordine: nell'account `stripeEventAt` (ms, quando Stripe ha creato
+  l'ultimo avviso applicato); un avviso più vecchio si ignora, e uno che toglie il Premium si ignora se è di un altro
+  abbonamento (non quello salvato). La scrittura vale solo se l'account è ancora quello letto (`updateTime`), altrimenti
+  si rilegge (3 volte, poi 500 e Stripe riprova). Scrittura non riuscita → 500 e avviso non segnato.
+- `api/play-verify.js` (nuova, POST `{ idToken, purchaseToken, productId }`): controlla l'acquisto con l'API Google Play
+  Developer (`purchases.subscriptionsv2.get` per `premium_stagione`, `purchases.products.get` per `caffe`; pacchetto
+  `com.bt.formula1` da capacitor.config.json), lo conferma a Google (acknowledge) se non lo era e solo dopo scrive in
+  `users/<email del gettone>`: `isPremium`, `plan` ("stagione"/"mese"), `premiumSource: "play"`, `premiumUntil` (scadenza
+  di Google). Vale con abbonamento attivo, nel periodo di tolleranza o disdetto ma non scaduto. Un acquisto, un account:
+  `playPurchases/<SHA-256 del token>` = { email } (solo server; lo stesso token da un altro account → 409). Il caffè si
+  conferma e basta. 401 senza gettone, 503 senza `FIREBASE_SERVICE_ACCOUNT` o se l'account di servizio non ha i permessi
+  nella Play Console (`play-access`). `api/_lib/pay.js`: pass di Google anche per androidpublisher (`token("play")`),
+  `playApi`, `getDocMeta`, `patchUser(..., { updateTime })`.
+- App: l'acquisto Premium si fa con `autoAcknowledgePurchases: false` (conferma solo dal server: se il server non lo
+  conferma entro 3 giorni Google rimborsa), poi va al server; "Premium attivo" solo col suo sì, dopo aver riletto il
+  profilo (`Account.reload`). Senza risposta: "Pagamento ricevuto da Google Play: il Premium si attiva appena lo
+  confermiamo...". A ogni apertura (solo APK) `Billing.sync` manda al server gli acquisti che Google Play vede sul
+  telefono (così si recuperano quelli rimasti a metà o in attesa) e consuma un caffè rimasto da consumare. Il vecchio
+  `app2.premium` con src "play" non vale più e si spegne all'apertura. Premium di Google Play scaduto (`premiumUntil`
+  passato) non vale finché l'app non lo riconferma. `account.js` non sposta più in app2 un `isPremium` scritto dal server.
+- Regole: `stripeEventAt` tra i campi che scrive solo il server (da incollare nella console di Firebase).
+
+Cosa deve fare Edoardo (l'account Play è sospeso: la prova vera solo dopo la riattivazione, con un tester di licenza):
+1. Google Cloud console, progetto del progetto Firebase dell'app: API e servizi → Libreria → "Google Play Android
+   Developer API" → Abilita.
+2. Play Console → Utenti e autorizzazioni → Invita nuovi utenti → l'email dell'account di servizio (il `client_email`
+   del JSON messo in `FIREBASE_SERVICE_ACCOUNT`) → Autorizzazioni dell'account (o dell'app Sector 4): "Visualizza dati
+   finanziari, ordini e risposte ai sondaggi sulla cancellazione" e "Gestisci ordini e abbonamenti" (serve per la
+   conferma) → Invita. Google può metterci fino a 24-36 ore a far valere i permessi: prima la funzione risponde 503.
+3. Vercel: nessuna variabile nuova. Servono quelle che ci sono già: `FIREBASE_SERVICE_ACCOUNT` (Google Play e
+   Firestore) e, per Stripe, `STRIPE_WEBHOOK_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_PREMIUM`.
+4. Firebase console → Firestore → Regole: incollare `docs/firestore.rules`.
+5. Play Console: i prodotti restano `premium_stagione` (piani base `stagione`, `mese`) e `caffe`.
+
+Prove: `test/unit/play-verify.test.js` (nuova, 9), `test/unit/stripe-webhook-order.test.js` (nuova, 7, falliscono 6
+senza la modifica del webhook), `test/unit/billing.test.js` (+2, 1 aggiornata: ora il Premium solo col sì del server),
+run86 (+1: senza server niente Premium, alla riapertura si recupera; fallisce col codice di prima), run70 e run102 col
+server finto (`fakePlayVerify` in test/e2e/helpers.js), regole +4. run76 "degrado gomme nel weekend del Messico"
+fallisce anche senza queste modifiche: da guardare a parte.
+Verified: `node test/unit/play-verify.test.js && node test/unit/stripe-webhook-order.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh payments-api billing account compat delete-account run86-pro-pagamenti run102-premium run70-sistemazioni run33-playstore run140-f1pass-promo-sconto`

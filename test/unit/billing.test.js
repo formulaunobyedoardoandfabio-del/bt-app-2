@@ -55,14 +55,56 @@ t('7/11 Mensile: solo se nella Play Console c\'è il piano base "mese"; si compr
 });
 
 t('APK: Premium con Google Play, piano base "stagione" (non l\'offerta), token dell\'account mai l\'email', async () => {
-  const P = fakePlay(), api = fakeApi();
+  // 12/12: il Premium solo col sì del server (api/play-verify.js), che conferma l'acquisto a Google (niente conferma dal telefono)
+  const P = fakePlay(), api = fakeApi({ ok: true, premium: true, until: 1790000000000, plan: 'stagione' });
   const B = createBilling({ plugin: () => P, native: () => true, fetchImpl: api.fetchImpl });
   assert.strictEqual(B.where(), 'play');
-  const r = await B.buy('premium', { email: 'a@b.it', token: 'aid-123' });
+  const r = await B.buy('premium', { email: 'a@b.it', token: 'aid-123', idToken: 'id-tok' });
   assert.deepStrictEqual(r, { ok: true, via: 'play', token: 'ptok-1', orderId: 'GPA.1' });
   const buy = P.calls.find(c => c[0] === 'purchaseProduct')[1];
-  assert.deepStrictEqual(buy, { productIdentifier: 'premium_stagione', productType: 'subs', planIdentifier: 'stagione', offerToken: 'tok-base', appAccountToken: 'aid-123' });
-  assert.strictEqual(api.calls.length, 0, 'nell\'APK mai Stripe');
+  assert.deepStrictEqual(buy, { productIdentifier: 'premium_stagione', productType: 'subs', planIdentifier: 'stagione', offerToken: 'tok-base', autoAcknowledgePurchases: false, appAccountToken: 'aid-123' });
+  assert.ok(!api.calls.some(c => /stripe/.test(c.url)), 'nell\'APK mai Stripe');
+  assert.deepStrictEqual(api.calls.map(c => [c.url, c.body]), [['https://bt-app-2.vercel.app/api/play-verify', { idToken: 'id-tok', purchaseToken: 'ptok-1', productId: 'premium_stagione' }]]);
+  assert.ok(!JSON.stringify(api.calls).includes('a@b.it'), 'mai l\'email: il server la prende dal gettone');
+});
+
+t('12/12 APK: pagato ma il server non conferma → niente Premium (verify / owned / failed / pending)', async () => {
+  const buyWith = async (reply, status, extra = {}) => {
+    const api = fakeApi(reply, status);
+    return createBilling({ plugin: () => fakePlay(), native: () => true, fetchImpl: api.fetchImpl }).buy('premium', { token: 'aid', idToken: 'id-tok', ...extra });
+  };
+  assert.deepStrictEqual(await buyWith({ ok: false, reason: 'config' }, 503), { ok: false, reason: 'verify' }, 'server non configurato: si riprova all\'apertura');
+  assert.deepStrictEqual(await buyWith('offline'), { ok: false, reason: 'verify' }, 'senza rete');
+  assert.deepStrictEqual(await buyWith({ ok: true, premium: true }, 200, { idToken: null }), { ok: false, reason: 'verify' }, 'senza gettone dell\'accesso');
+  assert.deepStrictEqual(await buyWith({ ok: false, reason: 'owned' }, 409), { ok: false, reason: 'owned' });
+  assert.deepStrictEqual(await buyWith({ ok: false, reason: 'pending' }, 200), { ok: false, reason: 'pending' });
+  assert.deepStrictEqual(await buyWith({ ok: false, reason: 'expired' }, 200), { ok: false, reason: 'failed' });
+  assert.deepStrictEqual(await buyWith({ ok: true, premium: false }, 200), { ok: false, reason: 'failed' }, 'un sì senza Premium non vale');
+  for (const k of ['verify', 'owned']) assert.ok(BUY_MSG[k] && !BUY_MSG[k].includes('—'), 'manca il messaggio ' + k);
+});
+
+t('12/12 APK all\'apertura: gli acquisti del telefono vanno al server (anche quelli rimasti a metà); il caffè si consuma', async () => {
+  const owned = [
+    { productIdentifier: 'premium_stagione', purchaseState: 'PURCHASED', purchaseToken: 'sub-tok', isAcknowledged: false },
+    { productIdentifier: 'premium_stagione', purchaseState: 'PENDING', purchaseToken: 'attesa-tok' },
+    { productIdentifier: 'premium_stagione', purchaseState: 'PURCHASED' },
+    { productIdentifier: 'altro', purchaseState: 'PURCHASED', purchaseToken: 'x-tok' },
+  ];
+  const coffee = [{ productIdentifier: 'caffe', purchaseState: '1', purchaseToken: 'caffe-tok' }];
+  const P = fakePlay();
+  P.getPurchases = async o => { P.calls.push(['getPurchases', o]); return { purchases: o.productType === 'subs' ? owned : coffee }; };
+  P.consumePurchase = async o => { P.calls.push(['consumePurchase', o]); };
+  const calls = [];
+  const fetchImpl = async (url, opt) => { const b = JSON.parse(opt.body); calls.push(b); return { ok: true, status: 200, json: async () => (b.productId === 'premium_stagione' ? { ok: true, premium: true, until: 1 } : { ok: true, premium: false }) }; };
+  const B = createBilling({ plugin: () => P, native: () => true, fetchImpl });
+  assert.deepStrictEqual(await B.sync('id-tok'), { premium: true, sent: 2 });
+  assert.deepStrictEqual(calls, [{ idToken: 'id-tok', purchaseToken: 'sub-tok', productId: 'premium_stagione' }, { idToken: 'id-tok', purchaseToken: 'caffe-tok', productId: 'caffe' }], 'in attesa, senza token o di altri prodotti: no');
+  assert.deepStrictEqual(P.calls.filter(c => c[0] === 'consumePurchase').map(c => c[1]), [{ purchaseToken: 'caffe-tok' }]);
+  // server spento: niente Premium, nessun errore; senza gettone o sul sito niente chiamate
+  const off = createBilling({ plugin: () => P, native: () => true, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ ok: false, reason: 'config' }) }) });
+  assert.deepStrictEqual(await off.sync('id-tok'), { premium: false, sent: 2 });
+  assert.deepStrictEqual(await B.sync(null), { premium: false, sent: 0 });
+  assert.deepStrictEqual(await createBilling({ plugin: () => null }).sync('id-tok'), { premium: false, sent: 0 });
 });
 
 t('APK: caffè con Google Play, da consumare (si può offrire di nuovo)', async () => {

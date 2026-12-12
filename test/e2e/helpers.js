@@ -213,4 +213,21 @@ async function rivedi(p) {
   return true;
 }
 
-module.exports = { EXE, PAGE, NOW, open, w, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi };
+// 12/12: il server finto degli acquisti di Google Play (api/play-verify.js), da mettere in open(b, { routes }). Come
+// quello vero: per l'abbonamento scrive il Premium nell'account (Firestore finto) e risponde premium: true; il caffè
+// solo ok. calls: le richieste ricevute. reply(body) può cambiare la risposta (es. il server non ancora configurato).
+function fakePlayVerify({ email = 'a@b.it', until = Date.parse('2027-12-31T00:00:00Z'), reply = null } = {}) {
+  const calls = [];
+  const routes = { 'https://bt-app-2.vercel.app/api/play-verify': async r => {
+    const body = JSON.parse(r.request().postData() || '{}'); calls.push(body);
+    const fixed = reply && reply(body);
+    const out = fixed || (body.productId === 'premium_stagione' ? { ok: true, premium: true, until, plan: 'stagione' } : { ok: true, premium: false });
+    if (!fixed && body.productId === 'premium_stagione') {
+      await r.request().frame().page().evaluate(([k, u]) => { const d = window.firebase.__fake.doc(k) || {}; window.firebase.__fake.setDoc(k, { ...d, isPremium: true, plan: 'stagione', premiumSource: 'play', premiumUntil: u }); }, ['users/' + email, until]);
+    }
+    await r.fulfill({ status: fixed && fixed.status ? fixed.status : 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(out) });
+  } };
+  return { calls, routes };
+}
+
+module.exports = { EXE, PAGE, NOW, open, w, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi, fakePlayVerify };

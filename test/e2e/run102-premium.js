@@ -2,7 +2,7 @@
 // pagina a schermo intero con le sue schermate (src/premium/Premium.jsx). La prova dura 14 giorni e finisce da sola
 // (scelta di Edoardo: niente carta, niente addebiti); le schermate della carta del design sono tolte (nell'APK paga
 // Google Play con la sua finestra). Uso: node test/build-test.js && node test/e2e/run102-premium.js [filtro]
-const { open, w, tapSel, text, login, assert, run } = require('./helpers');
+const { open, w, tapSel, text, login, assert, run, fakePlayVerify } = require('./helpers');
 
 // Telefono finto (APK): Google Play (con numero d'ordine vero), notifiche, file e condivisione; tutto registrato.
 const PHONE = ({ orderId = 'GPA.3312-4455-6677-88990' } = {}) => `(() => {
@@ -112,7 +112,8 @@ run({
 
   // 8/11 (Edoardo: "il codice a barre serve come prova vera e univoca; se ci sono problemi manda una mail col PDF allegato")
   async 'APK: abbonamento con Google Play dalla Conferma, ricevuta col codice a barre del numero d\'ordine vero, PDF da salvare e da mandarci'(b) {
-    const { ctx, p, errs } = await open(b, { init: PHONE(), seed: { addDocs: TRIAL_USED } }); await login(p); await w(p, 900);
+    const S = fakePlayVerify();   // 12/12: il Premium lo scrive il server dopo aver controllato l'acquisto (api/play-verify.js)
+    const { ctx, p, errs } = await open(b, { init: PHONE(), seed: { addDocs: TRIAL_USED }, routes: S.routes }); await login(p); await w(p, 900);
     await tapSel(p, '[data-premium-chip="off"]'); await w(p, 500);
     const cta = await p.evaluate(() => document.querySelector('[data-premium-cta]').textContent);
     await tapSel(p, '[data-premium-cta]'); await w(p, 400);
@@ -135,7 +136,8 @@ run({
     assert(done.screen === 'active' && /STAGIONE/.test(done.text), 'Premium attivo: ' + done.text.slice(0, 200));
     assert(rec.screen === 'receipt' && rec.order === 'GPA.3312-4455-6677-88990' && /Non è un documento fiscale/.test(rec.text), 'ricevuta: ' + JSON.stringify(rec).slice(0, 300));
     const pr = user && user.app2 && user.app2.premium;
-    assert(pr && pr.sub && pr.plan === 'season' && pr.receipt && pr.receipt.orderId === 'GPA.3312-4455-6677-88990' && pr.receipt.price === '5,99 €', 'ricevuta nell\'account: ' + JSON.stringify(pr));
+    assert(pr && pr.plan === 'season' && pr.receipt && pr.receipt.orderId === 'GPA.3312-4455-6677-88990' && pr.receipt.price === '5,99 €', 'ricevuta nell\'account: ' + JSON.stringify(pr));
+    assert(user.isPremium === true && user.premiumSource === 'play' && !pr.sub, 'Premium scritto dal server, non dall\'app: ' + JSON.stringify(user));
     assert(rec.code && rec.code.id === 'GPA.3312-4455-6677-88990' && rec.code.bars > 50, 'codice a barre del numero d\'ordine (Code 128; lettura vera: tools/scan-receipt.py): ' + JSON.stringify(rec.code));
     assert(out.files.length === 2 && out.files.every(f => f.head === 'JVBERi0x' && f.dir === 'CACHE'), 'PDF scritto (base64 di %PDF-1): ' + JSON.stringify(out.files));
     assert(out.shares.length === 2 && out.shares.every(s => /BT-Premium-ricevuta-.*\.pdf$/.test(s.url)), 'Condividi col PDF: ' + JSON.stringify(out.shares));

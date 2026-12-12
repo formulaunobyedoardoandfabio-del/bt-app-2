@@ -2,7 +2,7 @@
 // prova), la prova finisce da sola alla fine del GP; icone nuove nel Garage, anche per i giochi "In arrivo";
 // classifiche e meteo in tempo reale da fonti gratuite; pubblicità AdMob solo nell'APK.
 // Uso: node test/build-test.js && node test/e2e/run70-sistemazioni.js [filtro]
-const { open, w, text, norm, has, inner, tapSel, tapText, goTab, login, assert, run } = require('./helpers');
+const { open, w, text, norm, has, inner, tapSel, tapText, goTab, login, assert, run, fakePlayVerify } = require('./helpers');
 const Meteo = require('../../src/services/meteo');
 
 const chip = p => p.evaluate(() => { const e = document.querySelector('[data-premium-chip]'); return e ? e.getAttribute('data-premium-chip') + ':' + e.innerText.replace(/\s+/g, ' ').trim() : null; });
@@ -95,7 +95,8 @@ run({
           getPurchases: () => Promise.resolve({ purchases: owned() ? [{ productIdentifier: 'premium_stagione', purchaseState: 'PURCHASED' }] : [] }),
         } } };
     })();`;
-    const { ctx, p, errs } = await open(b, { init: PLAY }); await login(p);
+    const S = fakePlayVerify();   // 12/12: il Premium lo scrive il server dopo aver controllato l'acquisto (api/play-verify.js)
+    const { ctx, p, errs } = await open(b, { init: PLAY, routes: S.routes }); await login(p);
     await tapSel(p, '[data-premium-chip="off"]'); await w(p, 400);
     await tapSel(p, '[data-premium-buy]'); await w(p, 300); await tapSel(p, '[data-confirm-cta]'); await w(p, 1600);   // 8/11: nuovo design
     await tapSel(p, '[data-premium-close]'); await w(p, 1500);

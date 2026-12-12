@@ -3,7 +3,7 @@
 // a coffee". Poi: un video sblocca tutte le funzioni Pro (non le notizie: una per video); nell'app Google Play, sul sito
 // Stripe.
 // Uso: node test/build-test.js && node test/e2e/run86-pro-pagamenti.js [filtro]
-const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run } = require('./helpers');
+const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, fakePlayVerify } = require('./helpers');
 
 // Telefono finto (APK): AdMob con gli annunci con premio (reward: 'ok', 'skip', 'nofill') e Google Play (NativePurchases)
 // con l'abbonamento attivo o no (owned) e gli acquisti registrati in window.__buys.
@@ -34,7 +34,7 @@ const PHONE = ({ reward = 'ok', owned = false } = {}) => `(() => {
         ? [{ identifier: 'premium_stagione', planIdentifier: 'stagione', offerId: null, offerToken: 'tok-base', priceString: '5,99 €' }]
         : [{ identifier: 'caffe', priceString: '1,99 €' }] }),
       purchaseProduct: o => { window.__buys.push(o); return Promise.resolve({ transactionId: 'GPA.1', purchaseToken: 'ptok', productIdentifier: o.productIdentifier, purchaseState: 'PURCHASED' }); },
-      getPurchases: () => Promise.resolve({ purchases: ${owned ? "[{ productIdentifier: 'premium_stagione', purchaseState: 'PURCHASED' }]" : '[]'} }),
+      getPurchases: o => Promise.resolve({ purchases: ${owned ? "o && o.productType === 'inapp' ? [] : [{ productIdentifier: 'premium_stagione', purchaseState: 'PURCHASED', purchaseToken: 'ptok-owned', isAcknowledged: false }]" : '[]'} }),
       manageSubscriptions: () => Promise.resolve(),
     } } };
 })();`;
@@ -128,25 +128,59 @@ run({
   },
 
   async 'APK: Premium con Google Play (prezzo vero, piano "stagione"), salvato nell\'account; disdetto e scaduto si toglie'(b) {
-    const { ctx, p, errs } = await open(b, { init: PHONE({ owned: false }), seed: { addDocs: TRIAL_USED } }); await login(p); await w(p, 800);
+    // 12/12: il Premium lo scrive il server dopo aver controllato l'acquisto con Google (api/play-verify.js, qui finto)
+    const S = fakePlayVerify();
+    const { ctx, p, errs } = await open(b, { init: PHONE({ owned: false }), seed: { addDocs: TRIAL_USED }, routes: S.routes }); await login(p); await w(p, 800);
     await tapSel(p, '[data-premium-chip="off"]'); await w(p, 500);
     const sheet = await text(p);
     await tapSel(p, '[data-premium-cta]'); await w(p, 300); await tapSel(p, '[data-confirm-cta]'); await w(p, 1500);   // 8/11: nuovo design
     const buys = await p.evaluate(() => window.__buys.slice());
     await w(p, 1200);
     const user = await doc(p, 'users/a@b.it');
+    await tapSel(p, '[data-premium-close]').catch(() => {}); await w(p, 400);
+    const chipOn = await p.evaluate(() => document.querySelector('[data-premium-chip]').getAttribute('data-premium-chip'));
     await ctx.close();
     assert(/5,99 € all'anno/.test(sheet), 'prezzo di Google Play: ' + sheet.slice(0, 500));
     assert(buys.length === 1 && buys[0].productIdentifier === 'premium_stagione' && buys[0].planIdentifier === 'stagione' && buys[0].productType === 'subs', 'acquisto: ' + JSON.stringify(buys));
+    assert(buys[0].autoAcknowledgePurchases === false, 'la conferma a Google la dà il server: ' + JSON.stringify(buys[0]));
     assert(!JSON.stringify(buys).includes('a@b.it'), 'mai l\'email a Google');
+    assert(S.calls.length === 1 && S.calls[0].purchaseToken === 'ptok' && S.calls[0].productId === 'premium_stagione' && /^fake-id-/.test(S.calls[0].idToken), 'acquisto mandato al server col gettone: ' + JSON.stringify(S.calls));
+    assert(user && user.isPremium === true && user.premiumSource === 'play', 'Premium nell\'account (scritto dal server): ' + JSON.stringify(user));
     const pr = user && user.app2 && user.app2.premium;
-    assert(pr && pr.sub === true && pr.src === 'play', 'Premium nell\'account: ' + JSON.stringify(pr));
+    assert(!(pr && pr.sub), 'l\'app non si dà il Premium da sola: ' + JSON.stringify(pr));
+    assert(chipOn === 'on', 'Premium attivo dopo la conferma del server: ' + chipOn);
     // stesso account, Google Play non lo vede più (disdetto e scaduto): all'apertura si toglie
     const again = await open(b, { init: PHONE({ owned: false }), seed: { addDocs: { 'users/a@b.it': { ...TRIAL_USED['users/a@b.it'], app2: { premium: { sub: true, src: 'play', trial: { start: 1, end: 2 } } } } } } });
     await login(again.p); await w(again.p, 2000);
     const u2 = await doc(again.p, 'users/a@b.it'), chip = await again.p.evaluate(() => document.querySelector('[data-premium-chip]').getAttribute('data-premium-chip'));
     await again.ctx.close();
     assert(u2.app2.premium.sub === false && chip === 'off', 'abbonamento finito: ' + JSON.stringify(u2.app2.premium) + ' ' + chip);
+    assert(!errs.length && !again.errs.length, errs.concat(again.errs).join(' | '));
+  },
+
+  // 12/12: pagato su Google Play ma il server non conferma (non configurato, rete persa): niente Premium, l'avviso lo dice;
+  // alla riapertura l'acquisto rimasto a metà va al server e il Premium arriva.
+  async 'APK: senza la conferma del server niente Premium; alla riapertura l\'acquisto rimasto a metà si recupera'(b) {
+    const off = fakePlayVerify({ reply: () => ({ ok: false, reason: 'config', status: 503 }) });
+    const { ctx, p, errs } = await open(b, { init: PHONE({ owned: false }), seed: { addDocs: TRIAL_USED }, routes: off.routes }); await login(p); await w(p, 800);
+    await tapSel(p, '[data-premium-chip="off"]'); await w(p, 500);
+    await tapSel(p, '[data-premium-cta]'); await w(p, 300); await tapSel(p, '[data-confirm-cta]'); await w(p, 1500);
+    const err = await p.evaluate(() => (document.querySelector('[data-premium-error]') || {}).textContent || '');
+    const user = await doc(p, 'users/a@b.it');
+    await tapSel(p, '[data-premium-close]').catch(() => {}); await w(p, 400);
+    const chip1 = await p.evaluate(() => document.querySelector('[data-premium-chip]').getAttribute('data-premium-chip'));
+    await ctx.close();
+    const on = fakePlayVerify();
+    const again = await open(b, { init: PHONE({ owned: true }), seed: { addDocs: TRIAL_USED }, routes: on.routes }); await login(again.p); await w(again.p, 2000);
+    const chip2 = await again.p.evaluate(() => document.querySelector('[data-premium-chip]').getAttribute('data-premium-chip'));
+    const u2 = await doc(again.p, 'users/a@b.it');
+    await again.ctx.close();
+    assert(off.calls.length === 1 && off.calls[0].purchaseToken === 'ptok', 'acquisto mandato al server: ' + JSON.stringify(off.calls));
+    assert(/Pagamento ricevuto da Google Play: il Premium si attiva appena lo confermiamo/.test(err), 'avviso: ' + err);
+    assert(!user.isPremium && !(user.app2 && user.app2.premium && user.app2.premium.sub), 'senza il server niente Premium: ' + JSON.stringify(user));
+    assert(chip1 === 'off', 'Premium spento: ' + chip1);
+    assert(on.calls.some(c => c.purchaseToken === 'ptok-owned' && c.productId === 'premium_stagione' && /^fake-id-/.test(c.idToken)), 'all\'apertura gli acquisti del telefono al server: ' + JSON.stringify(on.calls));
+    assert(u2.isPremium === true && u2.premiumSource === 'play' && chip2 === 'on', 'recuperato: ' + chip2 + ' ' + JSON.stringify(u2));
     assert(!errs.length && !again.errs.length, errs.concat(again.errs).join(' | '));
   },
 

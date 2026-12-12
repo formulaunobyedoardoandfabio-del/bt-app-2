@@ -11460,7 +11460,12 @@ function App() {
   // Finché i dati dell'account non sono arrivati (premLoaded) vale il Premium letto col profilo, così chi è Premium non vede
   // per un attimo i lucchetti; poi vale premium (app2.premium, aggiornato anche quando un abbonamento di Google Play finisce).
   const [premLoaded, setPremLoaded] = useState(null);
-  const accPaid = !!account && (account.paidPremium !== undefined ? account.paidPremium : !!account.isPremium);
+  // 12/12: il Premium di Google Play lo scrive il server (api/play-verify.js) con la scadenza di Google (premiumUntil):
+  // passata, non vale finché l'app non lo riconferma all'apertura (rinnovo). premium.sub con src "play" (scritto dall'app
+  // prima del 12/12) non vale più: solo quello del server.
+  const accPlayOver = !!account && account.premiumSource === "play" && Number.isFinite(account.premiumUntil) && nowMs() > account.premiumUntil;
+  const accPaid = !!account && !accPlayOver && (account.paidPremium !== undefined ? account.paidPremium : !!account.isPremium);
+  const premSub = !!premium.sub && premium.src !== "play";
   const accEcho = !!account && premLoaded !== account.email && !!account.isPremium;
   const [trophies, setTrophies] = useState(USER_INIT.trophies);   // trofei vinti (G31): { id: data in ms }
   // 8/11 (Edoardo: "solo chi ha ottenuto tutti i trofei può avere il premium"): vinti tutti i trofei che si possono vincere
@@ -11471,7 +11476,7 @@ function App() {
   const [unlocks, setUnlocks] = useState(() => SecretCodes.clean(local.get("bt-unlocks")));
   const toggleUnlock = id => setUnlocks(l => { const next = SecretCodes.toggle(l, id); local.set("bt-unlocks", next); return next; });
   const trophyAll = BtTrophyPro.allDone(trophies, trophyDefs(trophyCfg), { skip: trophySkip });
-  const isPaid = accPaid || accEcho || premium.sub || (!!trial && nowMs() < trial.end) || isAdminNow || trophyAll;
+  const isPaid = accPaid || accEcho || premSub || (!!trial && nowMs() < trial.end) || isAdminNow || trophyAll;
   // 14/11: TELEMETRIA nel terminale del box: solo cose vere di questo telefono e di questa sessione.
   const hackTelemetry = () => {
     const sizes = local.get("bt-sc-sizes"), kinds = sizes && typeof sizes === "object" ? Object.keys(sizes) : [];
@@ -11942,18 +11947,19 @@ function App() {
   // FantaF1 vero (31/10): a ogni cambio della squadra (completa, coi dati dell'account arrivati) una voce nella storia,
   // salvata nell'account e mandata alle mie leghe; leghe e risultati veri si rileggono aprendo FANTA.
   const fantaUserReady = !!userEmail && userLoaded === userEmail;
-  // 1/11: pagamenti veri. Nell'APK i prezzi veri di Google Play e, coi dati dell'account arrivati, l'abbonamento di Google
-  // Play attivo sul telefono: c'è → Premium (src "play", vale anche sul sito); non c'è più (disdetto e scaduto) → si
-  // toglie, ma solo quello preso con Google Play.
+  // 1/11: pagamenti veri. Nell'APK i prezzi veri di Google Play. 12/12: coi dati dell'account arrivati, gli acquisti di
+  // Google Play di questo telefono vanno al server (Billing.sync → api/play-verify.js), che li controlla e scrive il
+  // Premium nell'account: un acquisto rimasto a metà si recupera qui. Il Premium che l'app si dava da sola (src "play")
+  // si toglie: vale solo quello scritto dal server.
   const [playPrices, setPlayPrices] = useState({});
   const [payMsg, setPayMsg] = useState(null);   // avviso del ritorno da Stripe, mostrato appena si è dentro l'app
   useEffect(() => {
     if (!fantaUserReady || Billing.where() !== "play") return;
     const em = userEmailRef.current;   // se intanto si esce o entra un altro account, la risposta non vale
-    Billing.playActive().then(on => {
-      if (on === null || userEmailRef.current !== em) return;
-      setPremium(p => (on && !p.sub ? { ...p, sub: true, src: "play", at: nowMs() } : !on && p.sub && p.src === "play" ? { ...p, sub: false } : p));
-    });
+    setPremium(p => (p.sub && p.src === "play" ? { ...p, sub: false } : p));
+    Account.idToken().then(t => Billing.sync(t)).then(r => {
+      if (r && r.premium && userEmailRef.current === em) Account.reload().catch(() => {});
+    }, () => {});
   }, [fantaUserReady]);
   // Ritorno dalla pagina di Stripe (sul sito): ?pagamento=ok&cosa=premium|coffee oppure ?pagamento=annullato. Il Premium
   // lo scrive il server: l'account si rilegge qualche volta nei secondi dopo.
@@ -12907,8 +12913,9 @@ function App() {
     if (feedbackAsk && !feedbackAsk.read) saveAsk({ ...feedbackAsk, read: true });
   };
 
-  // 1/11: abbonamento vero. Nell'APK Google Play: pagato, il Premium si salva subito nell'account (src "play", vale anche sul
-  // sito); sul sito si va alla pagina di Stripe e al ritorno il Premium lo scrive il server (api/stripe-webhook.js).
+  // 1/11: abbonamento vero. Nell'APK Google Play: pagato, il server lo controlla e scrive il Premium nell'account (12/12,
+  // api/play-verify.js; l'app rilegge il profilo prima di dire "attivo"); sul sito si va alla pagina di Stripe e al
+  // ritorno il Premium lo scrive il server (api/stripe-webhook.js).
   // 8/11 (nuovo design): l'esito torna alla schermata "Attivazione" ({ ok, via } oppure { ok: false, message }); con Google
   // Play si salva anche la ricevuta (numero d'ordine vero, data, piano, prezzo) per la schermata "Ricevuta".
   const doSubscribe = () => {
@@ -12919,13 +12926,15 @@ function App() {
     setSubscribing(true);
     const monthly = plan === "month" && !!premPrices.month;   // 7/11: Mensile o Stagione (lo sconto della festa vale solo per la Stagione)
     const paid = monthly ? premPrices.month : premSale ? premSale.price : premPrices.season;
-    return Billing.buy("premium", { email: account && account.email, token: account && account.aid, plan: monthly ? "month" : "season", sale: holidaySale && !monthly ? holidaySale.id : null }).then(r => {
+    const who = { email: account && account.email, token: account && account.aid, plan: monthly ? "month" : "season", sale: holidaySale && !monthly ? holidaySale.id : null };
+    return (Billing.where() === "play" ? Account.idToken() : Promise.resolve(null)).then(idToken => Billing.buy("premium", { ...who, idToken })).then(r => {
       if (!(r.ok && r.via === "stripe")) setSubscribing(false);   // Stripe: la pagina cambia, si resta in attesa
       if (r.ok && r.via === "play") {
         fx.play("done"); fx.buzz("success");
         const at = nowMs(), kind = monthly ? "month" : "season";
-        setPremium(p => ({ ...p, sub: true, src: "play", at, plan: kind, trial: p.trial ? { ...p.trial, converted: true } : null, receipt: r.orderId ? { orderId: r.orderId, at, plan: kind, price: paid } : null }));
-        return r;
+        // il Premium è nell'account (scritto dal server); qui solo il piano e la ricevuta per le schermate
+        setPremium(p => ({ ...p, plan: kind, trial: p.trial ? { ...p.trial, converted: true } : null, receipt: r.orderId ? { orderId: r.orderId, at, plan: kind, price: paid } : null }));
+        return Account.reload().then(() => r, () => r);
       }
       if (r.ok) return r;
       if (r.reason === "failed") setPayFail(true);
@@ -13515,7 +13524,7 @@ function App() {
   const newsOn = notifPrefs.news !== false;
   // 22/11: prima i canali col suono (notizie: avvitatore; inizio e metà gara: fruscio F1), poi l'iscrizione alle novità
   useEffect(() => { Reminders.ensureChannels(capPlugin("LocalNotifications")).then(() => Push.sync(capPlugin("FirebaseMessaging"), newsOn)); }, [newsOn]);
-  const remTrialEnd = trial && !trial.converted && !premium.sub ? trial.end : null;   // 8/11: avviso della prova
+  const remTrialEnd = trial && !trial.converted && !premSub && !accPaid ? trial.end : null;   // 8/11: avviso della prova (12/12: anche col Premium del server)
   const remSig = [psKey, !!(psDoneDeck), psStreak.n, psStreak.danger, notifPrefs.reminders !== false, notifPrefs.halfway !== false, JSON.stringify(notifPrefs.quiet || null), ((swipe.tot || {}).decks || 0) > 0, psRace ? psRace.id : "", psRace && startSeen[psRace.id] ? 1 : 0, remTrialEnd || ""].join("|");
   // 8/11 (Edoardo: "le notifiche chiedile solo prima che servano, non appena installata l'app"): il permesso si chiede
   // solo dopo un gesto che le rende utili in QUESTO avvio (finire un giro di Pit Swipe adesso, oppure accendere
@@ -13969,7 +13978,7 @@ function App() {
   } };
   const trialActive = isPremium && !!trial && !trial.converted;
   // 8/11: dati veri per le schermate del Premium (src/premium/Premium.jsx).
-  const premSource = isAdminNow ? "admin" : premium.sub && premium.src === "play" ? "play" : (accPaid || accEcho || premium.sub) ? "stripe" : trophyAll ? "trophies" : (trial && nowMs() < trial.end) ? "trial" : null;
+  const premSource = isAdminNow ? "admin" : accPaid && account.premiumSource === "play" ? "play" : (accPaid || accEcho || premSub) ? "stripe" : trophyAll ? "trophies" : (trial && nowMs() < trial.end) ? "trial" : null;
   const premGoal = BtTrophyPro.trophyGoal(trophyList, { skip: trophySkip });
   const premTrophies = {
     need: premGoal.length, have: premGoal.filter(id => trophies && trophies[id]).length, won: trophyList.filter(t => trophies && trophies[t.id]).length,

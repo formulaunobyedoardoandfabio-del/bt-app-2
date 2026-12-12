@@ -156,8 +156,9 @@ function createAccount({
   const LEGACY_FIELDS = ["nick", "isPremium", "premium", "plan", "notif"];
   function tidyProfile(email, doc) {
     // Con un abbonamento Stripe dell'app di prima (stripeSubscriptionId) isPremium e plan li scrive il suo server (anche
-    // per togliere il Premium alla disdetta): quelli restano.
-    const stripe = !!doc.stripeSubscriptionId;
+    // per togliere il Premium alla disdetta): quelli restano. 12/12: anche quelli scritti dal server per Stripe o Google
+    // Play (premiumSource, api/play-verify.js): mai spostati in app2.premium, che l'app può scrivere da sola.
+    const stripe = !!doc.stripeSubscriptionId || doc.premiumSource === "stripe" || doc.premiumSource === "play";
     const old = LEGACY_FIELDS.filter(k => doc[k] !== undefined && !(stripe && (k === "isPremium" || k === "plan")));
     if (!old.length) return doc;
     const patch = {}, app2 = doc.app2 && typeof doc.app2 === "object" ? doc.app2 : {};
@@ -263,6 +264,21 @@ function createAccount({
   // questo telefono si toglie. "Esci" ed "Elimina account" lo tolgono sempre; se non c'è rete si riprova all'avvio
   // (PASS_DROP) e intanto l'app non rientra da sola (PASS_NONE).
   const passOk = () => !!(pass && pass.available && pass.available());
+  // 12/12: rilegge il profilo già caricato (users/<email>): dopo un acquisto con Google Play il Premium lo scrive il server
+  // (api/play-verify.js). Senza rete resta quello di prima.
+  async function reload() {
+    const u = current;
+    if (!u || !u.loaded) return u;
+    let doc;
+    try { doc = await dbGet("users", u.email); } catch (e) { return current; }
+    if (!doc || current !== u) return current;
+    doc = tidyProfile(u.email, doc);
+    current = { ...u, ...C.profileFromStore(doc), email: u.email, aid: u.aid, uid: u.uid || doc.uid || null, loaded: true };
+    remember(current);
+    try { local.set(PROFILE_KEY, { email: u.email, name: current.name || "", nick: current.nick || "", about: current.about, isPremium: !!current.isPremium }); } catch (e) {}
+    notify();
+    return current;
+  }
   async function idToken() {
     try { const a = await getAuth(); const u = a && a.currentUser; return u && u.getIdToken ? await u.getIdToken() : null; } catch (e) { return null; }
   }
@@ -570,7 +586,7 @@ function createAccount({
 
   return {
     login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount),
-    start, retry, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
+    start, retry, reload, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
     loginWith: op(loginWith), completeSocial: op(completeSocial), cancelSocial: op(cancelSocial), signInMethod,
     socialAvailable: () => !!(social && social.available && social.available()),
     current: () => current,

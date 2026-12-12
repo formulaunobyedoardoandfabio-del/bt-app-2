@@ -5,10 +5,13 @@
 //   può offrire più volte). Edoardo li crea nella Play Console con questi nomi (vedi HANDOFF.md).
 // - Sul sito Stripe: la nostra funzione su Vercel (api/stripe-checkout.js) apre la pagina di pagamento di Stripe; al
 //   ritorno Stripe avvisa api/stripe-webhook.js, che scrive il Premium nell'account (users/<email>: isPremium).
-// - Nell'APK il Premium di Google Play vale finché il telefono lo vede attivo (playActive all'apertura); l'app lo salva
-//   anche nell'account (app2.premium, src "play") così vale pure sul sito.
+// - 12/12: nell'APK il Premium di Google Play lo scrive il server (api/play-verify.js), mai l'app da sola: dopo l'acquisto
+//   e a ogni apertura (sync) l'app manda a quella funzione gli acquisti che Google Play vede su questo telefono; lei li
+//   controlla con Google, li conferma (acknowledge: senza conferma Google rimborsa entro 3 giorni) e scrive il Premium
+//   nell'account (isPremium, premiumSource "play", premiumUntil). Così un acquisto rimasto a metà (app chiusa, rete persa,
+//   pagamento in attesa) si recupera alla prossima apertura.
 // Nessuna funzione lancia errori: rispondono { ok: false, reason } (cancelled, pending, unsupported, product, config,
-// offline, failed).
+// offline, failed, verify, owned).
 const PRODUCTS = {
   premium: { id: "premium_stagione", plan: "stagione", month: "mese", type: "subs" },   // 7/11: + piano base "mese" (Mensile)
   coffee: { id: "caffe", type: "inapp" },
@@ -49,7 +52,21 @@ function createBilling({ plugin = () => null, native = () => false, fetchImpl = 
     if (co && co.priceString) out.coffee = co.priceString;
     return out;
   }
-  // who: { email, token } (token: identificativo dell'account non leggibile, per Google; mai l'email in chiaro).
+  // 12/12: un acquisto di Google Play al server (api/play-verify.js) col gettone dell'accesso (idToken).
+  // { ok: true, premium, until } se il server l'ha controllato; altrimenti { ok: false, reason } (pending, expired,
+  // invalid, owned...; offline se il server non risponde o non è ancora configurato: si riprova alla prossima apertura).
+  async function verify(purchaseToken, productId, idToken) {
+    if (!idToken || !purchaseToken) return { ok: false, reason: "offline" };
+    try {
+      const r = await fetchImpl(api + "play-verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken, purchaseToken, productId }) });
+      let j = null;
+      try { j = await r.json(); } catch (e) { j = null; }
+      if (j && j.ok) return { ok: true, premium: !!j.premium, until: j.until || null };
+      return { ok: false, reason: (r.status >= 500 || !j) ? "offline" : (j.reason || "failed") };
+    } catch (e) { return { ok: false, reason: "offline" }; }
+  }
+  // who: { email, token, idToken } (token: identificativo dell'account non leggibile, per Google; mai l'email in chiaro;
+  // idToken: gettone dell'accesso, per il server che controlla l'acquisto).
   async function buy(kind, who = {}) {
     const k = PRODUCTS[kind];
     if (!k) return { ok: false, reason: "kind" };
@@ -61,14 +78,20 @@ function createBilling({ plugin = () => null, native = () => false, fetchImpl = 
         const month = who.plan === "month";
         const list = await products("premium"), p = month ? monthPlan(list) : saleOffer(list, who.sale) || basePlan(list);
         if (!p) return { ok: false, reason: "product" };
-        extra = { planIdentifier: month ? k.month : k.plan, ...(p.offerToken ? { offerToken: p.offerToken } : {}) };
+        // 12/12: la conferma a Google Play la dà il server dopo averlo controllato (autoAcknowledgePurchases: false).
+        extra = { planIdentifier: month ? k.month : k.plan, ...(p.offerToken ? { offerToken: p.offerToken } : {}), autoAcknowledgePurchases: false };
       }
       try {
         const tx = await A.purchaseProduct({ productIdentifier: k.id, productType: k.type, ...extra, ...(who.token ? { appAccountToken: String(who.token).slice(0, 64) } : {}) });
         const st = tx && tx.purchaseState;
         if (st === "PENDING" || st === "2" || st === 2) return { ok: false, reason: "pending" };
         if (!tx || !(tx.purchaseToken || tx.transactionId)) return { ok: false, reason: "failed" };
-        return { ok: true, via: "play", token: tx.purchaseToken || null, orderId: tx.orderId || null };
+        const done = { ok: true, via: "play", token: tx.purchaseToken || null, orderId: tx.orderId || null };
+        if (kind !== "premium") return done;   // il caffè non dà niente: lo consuma il plugin
+        // Premium solo col sì del server; se non risponde il pagamento resta da confermare e si riprova all'apertura.
+        const v = await verify(tx.purchaseToken, k.id, who.idToken);
+        if (v.ok && v.premium) return done;
+        return { ok: false, reason: v.reason === "pending" || v.reason === "owned" ? v.reason : v.reason === "offline" ? "verify" : "failed" };
       } catch (e) {
         const m = String((e && (e.code || e.message)) || "");
         return { ok: false, reason: /cancel/i.test(m) ? "cancelled" : /not.?found|unavailable|item/i.test(m) ? "product" : "failed" };
@@ -94,13 +117,33 @@ function createBilling({ plugin = () => null, native = () => false, fetchImpl = 
       return list.some(t => t && t.productIdentifier === PRODUCTS.premium.id && PURCHASED.includes(t.purchaseState));
     } catch (e) { return null; }
   }
+  // 12/12: all'apertura (solo APK) gli acquisti che Google Play vede su questo telefono vanno al server, che li controlla,
+  // li conferma e scrive il Premium: si recupera così un acquisto rimasto a metà. Il caffè rimasto da consumare si
+  // conferma e si consuma (si può offrire di nuovo). { premium: true } se il server ha scritto il Premium, sent = quanti.
+  async function sync(idToken) {
+    const A = P();
+    if (!A || !idToken) return { premium: false, sent: 0 };
+    let premium = false, sent = 0;
+    for (const k of [PRODUCTS.premium, PRODUCTS.coffee]) {
+      let list = [];
+      try { const r = await A.getPurchases({ productType: k.type }); list = (r && Array.isArray(r.purchases)) ? r.purchases : []; } catch (e) { list = []; }
+      for (const t of list) {
+        if (!t || t.productIdentifier !== k.id || !t.purchaseToken || !PURCHASED.includes(t.purchaseState)) continue;   // in attesa: alla prossima
+        const v = await verify(t.purchaseToken, k.id, idToken);
+        sent++;
+        if (v.ok && v.premium) premium = true;
+        if (k === PRODUCTS.coffee && A.consumePurchase) { try { await A.consumePurchase({ purchaseToken: t.purchaseToken }); } catch (e) {} }
+      }
+    }
+    return { premium, sent };
+  }
   // Disdetta: la pagina degli abbonamenti di Google Play.
   async function manage() {
     const A = P();
     if (!A) return false;
     try { await A.manageSubscriptions(); return true; } catch (e) { return false; }
   }
-  return { where, supported, prices, buy, playActive, manage };
+  return { where, supported, prices, buy, playActive, sync, manage };
 }
 
 // Messaggi per chi paga (in italiano, senza dettagli tecnici).
@@ -113,6 +156,8 @@ const BUY_MSG = {
   offline: "Nessuna connessione: riprova",
   email: "Per il Premium serve un account con l'email",
   failed: "Pagamento non riuscito: riprova",
+  verify: "Pagamento ricevuto da Google Play: il Premium si attiva appena lo confermiamo. Se non succede, riapri l'app tra poco",
+  owned: "Questo abbonamento di Google Play è già legato a un altro account",
 };
 
 module.exports = { createBilling, PRODUCTS, BUY_MSG };

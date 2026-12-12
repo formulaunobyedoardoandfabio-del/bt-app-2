@@ -34,6 +34,11 @@ const CASES = [
   ['l\'admin legge un profilo', ADM, db => getDoc(doc(db, 'users', VIC.email)), 'si'],
   ['un utente legge i codici dell\'Avvento (advcode, solo server)', ATT, db => getDoc(doc(db, 'advcode', '123456')), 'no'],
   ['un utente legge il legame F1 Pass (f1pass, solo server)', ATT, db => getDoc(doc(db, 'f1pass', 'x')), 'no'],
+  // 12/12: ordine degli avvisi di Stripe e acquisti di Google Play, solo server
+  ['stripeEventAt lo scrive solo il server (un utente non blocca gli avvisi di Stripe)', VIC, db => updateDoc(doc(db, 'users', VIC.email), { stripeEventAt: 4102444800000 }), 'no', 'seed-stripe'],
+  ['un utente non si dà il Premium di Google Play', VIC, db => setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'play', premiumUntil: 4102444800000 }, { merge: true }), 'no'],
+  ['un utente non scrive gli avvisi di Stripe già applicati (stripeEvents)', ATT, db => setDoc(doc(db, 'stripeEvents', 'evt_1'), { type: 'x' }), 'no'],
+  ['un utente non si prende un acquisto di Google Play (playPurchases)', ATT, db => setDoc(doc(db, 'playPurchases', 'x'), { email: ATT.email }), 'no'],
   ['noto: un utente riscrive tutta la chat generale', ATT, db => setDoc(doc(db, 'shared', 'bt-chat-generale'), { __arr: [] }), 'si', null, true],
   ['noto: un utente cambia la lega Fanta di altri', ATT, db => setDoc(doc(db, 'fanta', 'lega-altrui'), { members: {} }, { merge: true }), 'si', null, true],
 ];
