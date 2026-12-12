@@ -5,7 +5,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const { createCheckout } = require('../../api/stripe-checkout');
 const { createWebhook } = require('../../api/stripe-webhook');
-const { form, stripeSigOk, createGoogle } = require('../../api/_lib/pay');
+const { form, stripeSigOk, createGoogle, premiumOf } = require('../../api/_lib/pay');
 
 const fakeRes = () => { const r = { statusCode: 0, headers: {}, body: '' }; r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; }; r.end = s => { r.body = s || ''; r.done = true; }; r.json = () => JSON.parse(r.body || '{}'); return r; };
 const SECRET = 'whsec_prova';
@@ -128,15 +128,36 @@ t('webhook: abbonamento pagato → Premium nell\'account (solo i campi del serve
   const res = fakeRes();
   await h({ method: 'POST', headers: { 'stripe-signature': sign(body) }, rawBody: body }, res);
   assert.strictEqual(res.statusCode, 200, res.body);
-  const fs = g.calls.find(c => c.url.startsWith('https://firestore'));
-  assert.ok(fs && fs.method === 'PATCH' && fs.auth === 'Bearer tok-google');
+  // revisione A: prima si legge l'account (per ricalcolare il Premium da tutte le fonti), poi si scrive
+  const fs = g.calls.find(c => c.url.startsWith('https://firestore') && c.method === 'PATCH');
+  assert.ok(fs && fs.auth === 'Bearer tok-google');
   assert.ok(fs.url.includes('/projects/bt-app-50703/databases/(default)/documents/users/edo%40esempio.it?'), fs.url);
   assert.ok(fs.url.includes('currentDocument.exists=true'), 'mai account nuovi');
   const mask = new URL(fs.url).searchParams.getAll('updateMask.fieldPaths').sort();
-  assert.deepStrictEqual(mask, ['isPremium', 'plan', 'premiumSource', 'stripeCustomerId', 'stripeSubscriptionId']);
+  assert.deepStrictEqual(mask, ['isPremium', 'plan', 'premiumSource', 'premiumUntil', 'stripe', 'stripeCustomerId', 'stripeSubscriptionId']);
   const f = JSON.parse(fs.body).fields;
   assert.deepStrictEqual(f.isPremium, { booleanValue: true });
   assert.deepStrictEqual(f.premiumSource, { stringValue: 'stripe' });
+  assert.strictEqual(f.stripe.mapValue.fields.subs.mapValue.fields.sub_1.mapValue.fields.status.stringValue, 'active', 'stato di Stripe nel suo campo');
+});
+
+t('revisione A, patchUser: solo FAILED_PRECONDITION vuol dire "documento cambiato"; un altro 400 è un errore', async () => {
+  let reply = null;
+  const fetchImpl = async url => (url.includes('oauth2') ? { ok: true, status: 200, json: async () => ({ access_token: 't', expires_in: 3600 }) } : reply);
+  const G = createGoogle({ fetchImpl, env: { FIREBASE_SERVICE_ACCOUNT: SA }, now: () => NOW });
+  reply = { ok: false, status: 400, json: async () => ({ error: { status: 'FAILED_PRECONDITION' } }) };
+  assert.strictEqual((await G.patchUser('a@b.it', { isPremium: true }, { updateTime: 'x' })).reason, 'changed');
+  reply = { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT' } }) };
+  assert.deepStrictEqual(await G.patchUser('a@b.it', { isPremium: true }, { updateTime: 'x' }), { ok: false, reason: 'error', status: 400 });
+});
+
+t('revisione A, premiumOf: Premium se almeno una fonte è attiva, premiumUntil la scadenza più lontana', () => {
+  const now = NOW, d = 864e5;
+  const stripe = st => ({ subs: { sub_1: { status: st, until: now + 5 * d, plan: 'stagione', at: 1 } } });
+  assert.deepStrictEqual(premiumOf({ stripe: stripe('canceled'), play: { status: 'active', until: now + 9 * d, plan: 'mese' } }, now), { isPremium: true, premiumSource: 'play', premiumUntil: now + 9 * d, plan: 'mese' });
+  assert.deepStrictEqual(premiumOf({ stripe: stripe('active'), play: { status: 'inactive', until: now - d, plan: 'mese' } }, now), { isPremium: true, premiumSource: 'stripe', premiumUntil: now + 5 * d, plan: 'stagione' });
+  assert.strictEqual(premiumOf({ stripe: stripe('canceled'), play: { status: 'active', until: now - 1, plan: 'mese' } }, now).isPremium, false, 'Google Play scaduto');
+  assert.strictEqual(premiumOf({}, now).isPremium, false);
 });
 
 t('webhook: disdetta → Premium tolto; firma sbagliata → 400 e niente scritto; caffè → niente scritto', async () => {
@@ -144,7 +165,7 @@ t('webhook: disdetta → Premium tolto; firma sbagliata → 400 e niente scritto
   const h = createWebhook({ fetchImpl: g.fetchImpl, env: { STRIPE_WEBHOOK_SECRET: SECRET, FIREBASE_SERVICE_ACCOUNT: SA }, now: () => NOW });
   const del = JSON.stringify({ type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', status: 'canceled', metadata: { email: 'edo@esempio.it' }, items: { data: [{ current_period_end: 1790000000 }] } } } });
   let res = fakeRes(); await h({ method: 'POST', headers: { 'stripe-signature': sign(del) }, rawBody: del }, res);
-  const f = JSON.parse(g.calls.find(c => c.url.startsWith('https://firestore')).body).fields;
+  const f = JSON.parse(g.calls.find(c => c.url.startsWith('https://firestore') && c.method === 'PATCH').body).fields;
   assert.deepStrictEqual(f.isPremium, { booleanValue: false });
   assert.deepStrictEqual(f.premiumUntil, { integerValue: '1790000000000' });
   const n = g.calls.length;

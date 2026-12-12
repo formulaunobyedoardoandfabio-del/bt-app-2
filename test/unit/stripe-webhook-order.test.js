@@ -15,20 +15,28 @@ const EMAIL = 'edo@esempio.it';
 
 // Firestore finto: docs[path] = { fields (valori normali), ver }. beforePatch(n): si chiama prima della n-esima scrittura
 // di users/ (per far cambiare il documento "intanto", come un altro avviso arrivato insieme).
-function fakeStore({ user = { name: 'Edo' }, failPatch = false, beforePatch = null } = {}) {
-  const S = { docs: {}, patches: 0, calls: [] };
+// Revisione A: + oggetti (campi stripe e play), date (expireAt), Stripe finto (stripe: id → abbonamento di adesso, o un
+// numero = stato HTTP), patch400 (Firestore risponde 400 INVALID_ARGUMENT).
+function fakeStore({ user = { name: 'Edo' }, failPatch = false, beforePatch = null, stripe = {}, patch400 = false } = {}) {
+  const S = { docs: {}, patches: 0, calls: [], stripe: { ...stripe } };
   let ver = 1;
   const put = (path, fields) => { S.docs[path] = { fields, ver: ++ver }; };
   if (user) put('users/' + EMAIL, { ...user });
-  const enc = v => (typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : v === null ? { nullValue: null } : { stringValue: String(v) });
-  const dec = v => ('booleanValue' in v ? v.booleanValue : 'integerValue' in v ? Number(v.integerValue) : 'nullValue' in v ? null : v.stringValue);
+  const enc = v => (typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : v === null ? { nullValue: null }
+    : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } } : { stringValue: String(v) });
+  const dec = v => ('booleanValue' in v ? v.booleanValue : 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? v.doubleValue : 'nullValue' in v ? null
+    : 'timestampValue' in v ? v.timestampValue : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, dec(x)])) : v.stringValue);
   const ut = n => `2026-12-12T10:00:00.${String(n).padStart(6, '0')}Z`;
   const out = (status, j) => ({ ok: status >= 200 && status < 300, status, json: async () => j });
   S.write = (path, fields) => put(path, { ...(S.docs[path] || { fields: {} }).fields, ...fields });   // un altro avviso, scritto "intanto"
   S.fetchImpl = async (url, opt = {}) => {
     const method = opt.method || 'GET';
-    S.calls.push({ url, method });
+    S.calls.push({ url, method, auth: opt.headers && opt.headers.Authorization });
     if (url === 'https://oauth2.googleapis.com/token') return out(200, { access_token: 'tok', expires_in: 3600 });
+    if (url.startsWith('https://api.stripe.com/v1/subscriptions/')) {
+      const s = S.stripe[decodeURIComponent(url.split('/').pop())];
+      return s === undefined ? out(404, { error: { code: 'resource_missing' } }) : typeof s === 'number' ? out(s, {}) : out(200, s);
+    }
     const u = new URL(url), rest = decodeURIComponent(u.pathname.split('/documents/')[1]);
     if (method === 'POST') {   // createDoc: <col>?documentId=<id>
       const path = rest + '/' + u.searchParams.get('documentId');
@@ -44,6 +52,7 @@ function fakeStore({ user = { name: 'Edo' }, failPatch = false, beforePatch = nu
       S.patches++;
       if (beforePatch) beforePatch(S.patches, S);
       if (failPatch) return out(500, {});
+      if (patch400) return out(400, { error: { status: 'INVALID_ARGUMENT' } });
       const d = S.docs[rest];
       if (!d) return out(404, {});
       const want = u.searchParams.get('currentDocument.updateTime');
@@ -56,7 +65,8 @@ function fakeStore({ user = { name: 'Edo' }, failPatch = false, beforePatch = nu
   S.user = () => S.docs['users/' + EMAIL].fields;
   return S;
 }
-const hook = S => createWebhook({ fetchImpl: S.fetchImpl, env: { STRIPE_WEBHOOK_SECRET: SECRET, FIREBASE_SERVICE_ACCOUNT: SA }, now: () => NOW });
+// key: STRIPE_SECRET_KEY (con la chiave lo stato si chiede a Stripe). Gli avvisi nel log finiscono in S.logs.
+const hook = (S, key = '') => createWebhook({ fetchImpl: S.fetchImpl, env: { STRIPE_WEBHOOK_SECRET: SECRET, FIREBASE_SERVICE_ACCOUNT: SA, ...(key ? { STRIPE_SECRET_KEY: key } : {}) }, now: () => NOW, log: { warn: m => (S.logs = S.logs || []).push(m) } });
 const T1 = 1790000000, T2 = T1 + 3600;   // created di Stripe (secondi)
 const updated = (id, created, status = 'active', subId = 'sub_1') => ({ id, created, type: 'customer.subscription.updated', data: { object: { id: subId, status, metadata: { email: EMAIL }, items: { data: [{ current_period_end: T2 + 86400 * 30 }] } } } });
 const deleted = (id, created, subId = 'sub_1') => ({ id, created, type: 'customer.subscription.deleted', data: { object: { id: subId, status: 'canceled', metadata: { email: EMAIL } } } });
@@ -105,10 +115,14 @@ t('in ordine: l\'avviso più nuovo si applica (attivo, poi disdetto) e stripeEve
 });
 
 t('un "deleted" di un altro abbonamento (non quello salvato) non toglie il Premium', async () => {
+  // revisione A: l'abbonamento vecchio si segna come disdetto in stripe.subs, ma quello salvato (account di prima della
+  // revisione, solo campi piatti) resta attivo e il Premium resta.
   const S = fakeStore({ user: { name: 'Edo', isPremium: true, stripeSubscriptionId: 'sub_nuovo', stripeEventAt: T1 * 1000 } }), h = hook(S);
   const r = await deliver(h, deleted('evt_x', T2, 'sub_vecchio'));
-  assert.strictEqual(r.json().ignored, 'other-subscription');
+  assert.strictEqual(r.json().user, 'updated');
   assert.strictEqual(S.user().isPremium, true);
+  assert.strictEqual(S.user().stripeSubscriptionId, 'sub_nuovo', 'resta quello attivo (lo annulla api/delete-account.js)');
+  assert.strictEqual(S.user().stripe.subs.sub_vecchio.status, 'canceled');
   await deliver(h, deleted('evt_y', T2, 'sub_nuovo'));
   assert.strictEqual(S.user().isPremium, false, 'quello salvato sì');
 });
@@ -141,6 +155,91 @@ t('account che non c\'è: 200 (Stripe non riprova), niente account nuovi', async
   assert.deepStrictEqual([r.statusCode, r.json()], [200, { ok: true, user: 'missing' }]);
   assert.strictEqual(S.patches, 0);
   assert.ok(!S.docs['users/' + EMAIL]);
+  // revisione A: l'avviso NON si segna, così un "Resend" da Stripe dopo che l'account c'è vale
+  assert.ok(!S.docs['stripeEvents/evt_m'], 'avviso per un account che non c\'è non segnato come applicato');
+  S.write('users/' + EMAIL, { name: 'Edo' });
+  const again = await deliver(hook(S), updated('evt_m', T1));
+  assert.deepStrictEqual(again.json(), { ok: true, user: 'updated' });
+  assert.strictEqual(S.user().isPremium, true);
+});
+
+// ── Revisione A ──
+const future = NOW + 20 * 864e5;
+const playOn = { status: 'active', until: future, plan: 'mese', productId: 'premium_stagione', key: 'k1', checkedAt: NOW };
+const stripeSubNow = (id, status, end = T2 + 86400 * 30) => ({ id, object: 'subscription', status, metadata: { email: EMAIL }, items: { data: [{ current_period_end: end, price: { id: 'price_x' } }] } });
+
+t('Stripe e Google Play insieme: un "deleted" di Stripe non toglie il Premium di Google Play attivo', async () => {
+  const S = fakeStore({ user: { name: 'Edo', play: playOn, isPremium: true, premiumSource: 'play', premiumUntil: future } }), h = hook(S);
+  await deliver(h, updated('evt_s1', T1, 'active'));
+  assert.strictEqual(S.user().isPremium, true);
+  const r = await deliver(h, deleted('evt_s2', T2));
+  assert.strictEqual(r.json().user, 'updated');
+  assert.strictEqual(S.user().stripe.subs.sub_1.status, 'canceled', 'Stripe disdetto nel suo campo');
+  assert.strictEqual(S.user().isPremium, true, 'Google Play attivo: Premium resta');
+  assert.strictEqual(S.user().premiumSource, 'play');
+  assert.strictEqual(S.user().premiumUntil, future);
+  assert.deepStrictEqual(S.user().play, playOn, 'il campo di Google Play non si tocca');
+});
+
+t('due abbonamenti Stripe: il "deleted" del vecchio arrivato dopo non spegne il nuovo attivo', async () => {
+  const S = fakeStore({ stripe: { sub_vecchio: stripeSubNow('sub_vecchio', 'canceled', T1 + 86400), sub_nuovo: stripeSubNow('sub_nuovo', 'active') } }), h = hook(S, 'sk_test_x');
+  await deliver(h, updated('evt_n', T2, 'active', 'sub_nuovo'));
+  const r = await deliver(h, deleted('evt_v', T2 + 60, 'sub_vecchio'));
+  assert.strictEqual(r.json().user, 'updated');
+  assert.strictEqual(S.user().isPremium, true, 'il nuovo è attivo');
+  assert.strictEqual(S.user().premiumSource, 'stripe');
+  assert.strictEqual(S.user().stripeSubscriptionId, 'sub_nuovo');
+  assert.strictEqual(S.user().premiumUntil, (T2 + 86400 * 30) * 1000);
+});
+
+t('avvisi dello stesso secondo in ordine inverso: vale lo stato di adesso chiesto a Stripe', async () => {
+  // Su Stripe l'abbonamento è stato attivato e disdetto nello stesso secondo: adesso è "canceled". Arrivano al contrario:
+  // prima il "deleted", poi l'"updated" attivo (stesso created). Con lo stato dall'avviso finirebbe attivo.
+  const S = fakeStore({ stripe: { sub_1: stripeSubNow('sub_1', 'canceled') } }), h = hook(S, 'sk_test_x');
+  await deliver(h, deleted('evt_del', T1));
+  const r = await deliver(h, updated('evt_upd', T1, 'active'));
+  assert.deepStrictEqual(r.json(), { ok: true, user: 'updated' });
+  assert.strictEqual(S.user().isPremium, false, 'stato di adesso: disdetto');
+  assert.strictEqual(S.user().stripe.subs.sub_1.status, 'canceled');
+  const get = S.calls.filter(c => c.url.startsWith('https://api.stripe.com/'));
+  assert.strictEqual(get.length, 2);
+  assert.ok(get.every(c => c.method === 'GET' && c.url === 'https://api.stripe.com/v1/subscriptions/sub_1' && c.auth === 'Bearer sk_test_x'));
+  // e al contrario (adesso attivo): finisce attivo anche se l'ultimo arrivato è un "deleted"
+  const S2 = fakeStore({ stripe: { sub_1: stripeSubNow('sub_1', 'active') } }), h2 = hook(S2, 'sk_test_x');
+  await deliver(h2, updated('evt_a', T1, 'active'));
+  await deliver(h2, updated('evt_b', T1, 'canceled'));
+  assert.strictEqual(S2.user().isPremium, true);
+});
+
+t('Stripe non risponde: 500 e avviso non segnato (Stripe riprova)', async () => {
+  const S = fakeStore({ stripe: { sub_1: 503 } });
+  const r = await deliver(hook(S, 'sk_test_x'), updated('evt_f', T1));
+  assert.strictEqual(r.statusCode, 500);
+  assert.ok(!S.docs['stripeEvents/evt_f']);
+  assert.strictEqual(S.patches, 0);
+});
+
+t('senza STRIPE_SECRET_KEY: stato dell\'avviso, nessuna chiamata a Stripe, avviso nel log', async () => {
+  const S = fakeStore();
+  await deliver(hook(S), updated('evt_k', T1));
+  assert.strictEqual(S.user().isPremium, true);
+  assert.ok(!S.calls.some(c => c.url.startsWith('https://api.stripe.com/')));
+  assert.ok(S.logs && /STRIPE_SECRET_KEY/.test(S.logs[0]), 'nel log');
+});
+
+t('Firestore risponde 400 che non è FAILED_PRECONDITION: errore (500), non si riprova', async () => {
+  const S = fakeStore({ patch400: true });
+  const r = await deliver(hook(S), updated('evt_400', T1));
+  assert.strictEqual(r.statusCode, 500);
+  assert.strictEqual(S.patches, 1, 'una sola scrittura, niente giri di rilettura');
+  assert.ok(!S.docs['stripeEvents/evt_400']);
+});
+
+t('stripeEvents/<id> ha expireAt (fra 90 giorni) per la regola TTL', async () => {
+  const S = fakeStore();
+  await deliver(hook(S), updated('evt_ttl', T1));
+  const d = S.docs['stripeEvents/evt_ttl'].fields;
+  assert.strictEqual(d.expireAt, new Date(NOW + 90 * 864e5).toISOString());
 });
 
 (async () => {

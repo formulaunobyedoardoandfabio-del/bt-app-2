@@ -93,21 +93,27 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
     return j.access_token;
   }
   const val = v => (v === null || v === undefined ? { nullValue: null }
+    : v instanceof Date ? { timestampValue: v.toISOString() }   // 12/12 revisione A: stripeEvents.expireAt (TTL)
     : typeof v === "boolean" ? { booleanValue: v }
     : typeof v === "number" ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v })
     : { stringValue: String(v) });
   // Cambia solo questi campi di users/<email>, e solo se l'account c'è: un pagamento non crea mai account nuovi.
   // 12/12: con updateTime (letto con getDocMeta) scrive solo se il documento è ancora quello letto; se intanto è cambiato
   // { ok: false, reason: "changed" } e si rilegge (avvisi di Stripe in ordine, api/stripe-webhook.js).
+  // 12/12 revisione A: "changed" solo se Firestore risponde FAILED_PRECONDITION; ogni altro errore è { reason: "error" }.
+  // I valori possono essere anche oggetti (i campi stripe e play).
   async function patchUser(email, fields, { updateTime = null } = {}) {
     const a = account(), keys = Object.keys(fields);
     const pre = updateTime ? "currentDocument.updateTime=" + encodeURIComponent(updateTime) : "currentDocument.exists=true";
     const q = keys.map(k => "updateMask.fieldPaths=" + encodeURIComponent(k)).join("&") + "&" + pre;
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(a.project_id)}/databases/(default)/documents/users/${encodeURIComponent(email)}?${q}`;
-    const r = await fetchImpl(url, { method: "PATCH", headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" }, body: JSON.stringify({ fields: Object.fromEntries(keys.map(k => [k, val(fields[k])])) }) });
+    const r = await fetchImpl(url, { method: "PATCH", headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" }, body: JSON.stringify({ fields: Object.fromEntries(keys.map(k => [k, dval(fields[k])])) }) });
     if (r.status === 404) return { ok: false, reason: "no-user" };
-    if (updateTime && [400, 409, 412].includes(r.status)) return { ok: false, reason: "changed", status: r.status };   // FAILED_PRECONDITION
-    return { ok: !!r.ok, status: r.status };
+    if (r.ok) return { ok: true, status: r.status };
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    if (updateTime && j && j.error && j.error.status === "FAILED_PRECONDITION") return { ok: false, reason: "changed", status: r.status };
+    return { ok: false, reason: "error", status: r.status };
   }
   // ── Notifiche push (13/11, api/push.js) ──
   const base = () => `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(account().project_id)}/databases/(default)/documents`;
@@ -115,7 +121,7 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
   // Valore di Firestore → valore normale (bastano testi, numeri, sì/no, elenchi e oggetti).
   const unval = v => (!v || typeof v !== "object" ? null
     : "stringValue" in v ? v.stringValue : "integerValue" in v ? Number(v.integerValue) : "doubleValue" in v ? v.doubleValue
-    : "booleanValue" in v ? v.booleanValue : "arrayValue" in v ? ((v.arrayValue && v.arrayValue.values) || []).map(unval)
+    : "booleanValue" in v ? v.booleanValue : "timestampValue" in v ? v.timestampValue : "arrayValue" in v ? ((v.arrayValue && v.arrayValue.values) || []).map(unval)
     : "mapValue" in v ? Object.fromEntries(Object.entries((v.mapValue && v.mapValue.fields) || {}).map(([k, x]) => [k, unval(x)])) : null);
   // L'elenco di shared/<doc> (campo __arr, come lo scrive l'app con arrayUnion).
   async function getShared(doc) {
@@ -254,4 +260,51 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
   return { token, patchUser, getShared, claim, release, fcm, getDoc, getDocMeta, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash, queryDocs, pullFromArray, patchDoc, deleteAuthUser, playApi };
 }
 
-module.exports = { SITE, EMAIL, send, rawBody, jsonBody, form, stripeSigOk, createGoogle, cfgErr };
+// ── 12/12 revisione A: il Premium da più fonti ──
+// Stripe (sito) e Google Play (APK) hanno ciascuno i suoi campi in users/<email>, scritti solo dal server:
+//   stripe: { subs: { <id abbonamento>: { status, until, plan, at } }, customerId }   (at = created dell'ultimo avviso, ms)
+//   play:   { status: "active" | "inactive", until, plan, productId, key, checkedAt }   (riassunto di playPurchases/<key>)
+// isPremium, premiumSource, premiumUntil e plan (quelli che legge l'app) si ricalcolano da tutte le fonti a ogni
+// scrittura del server: Premium se almeno una fonte è attiva; premiumUntil = la scadenza più lontana.
+const STRIPE_ON = ["active", "trialing", "past_due"];   // past_due: Stripe sta ancora riprovando la carta
+const PLANS = ["stagione", "mese"];
+// Account scritti prima della revisione (solo i campi piatti): si leggono come una fonte sola.
+function stripeOf(d) {
+  const s = d && d.stripe;
+  if (s && typeof s === "object" && s.subs && typeof s.subs === "object") return { subs: s.subs, customerId: s.customerId || null };
+  const subs = {};
+  if (d && d.stripeSubscriptionId) subs[d.stripeSubscriptionId] = { status: d.isPremium === true && d.premiumSource !== "play" ? "active" : "canceled", until: (d.premiumSource === "stripe" && Number(d.premiumUntil)) || null, plan: d.plan || "stagione", at: Number(d.stripeEventAt) || 0 };
+  return { subs, customerId: (d && d.stripeCustomerId) || null };
+}
+function playOf(d, now) {
+  if (d && d.play && typeof d.play === "object") return d.play;
+  if (d && d.premiumSource === "play") return { status: d.isPremium === true && Number(d.premiumUntil) > now ? "active" : "inactive", until: Number(d.premiumUntil) || null, plan: d.plan || "stagione" };
+  return null;
+}
+function premiumOf(d, now) {
+  const srcs = Object.values(stripeOf(d).subs).filter(s => s && typeof s === "object")
+    .map(s => ({ source: "stripe", on: STRIPE_ON.includes(s.status), until: Number(s.until) || null, plan: s.plan }));
+  const p = playOf(d, now);
+  if (p) srcs.push({ source: "play", on: p.status === "active" && Number(p.until) > now, until: Number(p.until) || null, plan: p.plan });
+  const on = srcs.filter(s => s.on), pool = on.length ? on : srcs;
+  const best = pool.slice().sort((a, b) => (b.until || 0) - (a.until || 0))[0] || null;
+  const untils = pool.map(s => s.until).filter(Boolean);
+  return { isPremium: on.length > 0, premiumSource: best ? best.source : null, premiumUntil: untils.length ? Math.max(...untils) : null, plan: best && PLANS.includes(best.plan) ? best.plan : "stagione" };
+}
+// Legge users/<email>, change(dati) → { fields } (i campi della propria fonte) o { skip }, e scrive quei campi più quelli
+// ricalcolati, solo se l'account è ancora quello letto (updateTime); se intanto è cambiato rilegge (3 volte, poi "busy").
+// change si richiama a ogni giro, così quello che chiede fuori (Stripe, Google Play) è sempre dopo l'ultima lettura.
+async function writePremium(G, email, change, now = () => Date.now()) {
+  for (let i = 0; i < 3; i++) {
+    const d = await G.getDocMeta("users", email);
+    if (!d) return { ok: false, reason: "no-user" };
+    const c = await change(d.data);
+    if (!c || c.skip) return { ok: false, skip: (c && c.skip) || "none" };
+    const fields = { ...c.fields, ...premiumOf({ ...d.data, ...c.fields }, now()) };
+    const r = await G.patchUser(email, fields, { updateTime: d.updateTime });
+    if (r.reason !== "changed") return { ...r, fields };
+  }
+  return { ok: false, reason: "busy" };
+}
+
+module.exports = { SITE, EMAIL, send, rawBody, jsonBody, form, stripeSigOk, createGoogle, cfgErr, STRIPE_ON, PLANS, stripeOf, premiumOf, writePremium };

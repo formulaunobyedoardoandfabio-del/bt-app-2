@@ -2069,3 +2069,48 @@ run86 (+1: senza server niente Premium, alla riapertura si recupera; fallisce co
 server finto (`fakePlayVerify` in test/e2e/helpers.js), regole +4. run76 "degrado gomme nel weekend del Messico"
 fallisce anche senza queste modifiche: da guardare a parte.
 Verified: `node test/unit/play-verify.test.js && node test/unit/stripe-webhook-order.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh payments-api billing account compat delete-account run86-pro-pagamenti run102-premium run70-sistemazioni run33-playstore run140-f1pass-promo-sconto`
+
+## 12/12 Job 1, revisione A (server)
+Problemi trovati dalla revisione di feb600d: Stripe e Google Play scrivevano gli stessi campi (isPremium, premiumSource,
+premiumUntil) e si cancellavano a vicenda (un `deleted` di Stripe spegneva il Premium di Google Play, e il "deleted"
+in ritardo di un abbonamento vecchio quello nuovo); due avvisi di Stripe dello stesso secondo valevano nell'ordine di
+arrivo; un avviso per un account che non c'è si segnava come applicato (un "Resend" poi non valeva); ogni 400 di
+Firestore si leggeva come "documento cambiato"; Google Play: scaduto o rimborsato non toglieva mai il Premium, nessun
+modo di ricontrollare dal sito, acquisto non legato all'account, conferma a Google prima di sapere se l'account c'è.
+Ora (solo server: api/_lib/pay.js, api/stripe-webhook.js, api/play-verify.js):
+- Campi nuovi in `users/<email>`, scritti solo dal server:
+  `stripe: { subs: { <id abbonamento>: { status, until, plan, at } }, customerId }` (al massimo 5 abbonamenti) e
+  `play: { status: "active"|"inactive", until, plan, productId, key, checkedAt }` (riassunto di tutti i suoi
+  `playPurchases`). `isPremium`, `premiumSource`, `premiumUntil`, `plan` (quelli che legge l'app) si ricalcolano da
+  tutte le fonti a ogni scrittura del server (`writePremium`/`premiumOf` in pay.js): Premium se almeno una fonte è
+  attiva, `premiumUntil` la scadenza più lontana. Restano `stripeSubscriptionId` (l'abbonamento attivo più lungo, se no
+  l'ultimo: lo usa api/delete-account.js), `stripeCustomerId`, `stripeEventAt`. Gli account scritti prima si leggono dai
+  campi di prima.
+- Stripe: con `STRIPE_SECRET_KEY` il webhook chiede a Stripe lo stato di adesso dell'abbonamento
+  (GET /v1/subscriptions/<id>) e scrive quello, così l'ordine di arrivo non conta; se Stripe non risponde 500 e
+  l'avviso non si segna (Stripe riprova). Restano `stripeEvents/<id>` (doppioni) e il filtro sugli avvisi più vecchi,
+  ora per abbonamento. `stripeEvents/<id>` ha `expireAt` (fra 90 giorni). Account che non c'è: 200 ma avviso non segnato.
+  Mensile riconosciuto dal prezzo `STRIPE_PRICE_PREMIUM_MONTH` (o dal metadata della sessione di checkout).
+- `patchUser`: rilegge solo con FAILED_PRECONDITION; ogni altro errore → 500 (Stripe riprova).
+- Google Play: prima si guarda che l'account esista (se no 404, niente conferma a Google); se Google dà
+  `obfuscatedExternalAccountId` (l'`appAccountToken` dell'app = aid) deve essere l'aid dell'email del gettone, se no
+  409 `owned` ("il primo che lo manda" solo per gli acquisti senza). Attivo = ACTIVE, IN_GRACE_PERIOD o CANCELED con
+  scadenza futura; scaduto, sospeso, in pausa, rimborsato → `play.status: "inactive"` e Premium ricalcolato (resta se
+  Stripe è attivo). `playPurchases/<SHA-256 del token>` ora tiene anche `productId`, `token` (serve per ricontrollare;
+  solo server), `status`, `state`, `until`, `plan`, `checkedAt`. Conferma che non riesce ma Google dice già confermato
+  (o Premium di quell'acquisto già scritto) → va bene. Nuovo: POST /api/play-verify `{ idToken, refresh: true }`
+  ricontrolla con Google tutti gli acquisti dell'email e riscrive i campi (per il sito dopo un rinnovo).
+
+Cosa deve fare Edoardo:
+1. Vercel: `STRIPE_SECRET_KEY` adesso serve anche al webhook (c'è già per il checkout: controllare che sia la chiave
+   dello stesso modo, test o live, del segreto del webhook). Se manca il webhook usa lo stato scritto nell'avviso, con
+   il filtro sugli avvisi vecchi, come prima, e scrive "manca STRIPE_SECRET_KEY" nei log di Vercel.
+2. Facoltativo: Firebase console → Firestore → TTL → regola sulla raccolta `stripeEvents`, campo `expireAt`: gli avvisi
+   vecchi di 90 giorni si cancellano da soli.
+3. Regole: i campi `stripe` e `play` vanno protetti come gli altri del server; lo fa il prossimo job (regole + app).
+
+Prove: stripe-webhook-order (+7: Stripe e Google Play insieme, due abbonamenti, stesso secondo, Stripe che non
+risponde, senza chiave, 400 non FAILED_PRECONDITION, expireAt; account che non c'è non segnato), play-verify (+6:
+tolleranza, scaduto → isPremium false, scaduto con Stripe attivo, refresh, legame di Google 409, conferma già fatta;
+account che non c'è: niente conferma), payments-api (+2). Le tre prove "insieme" falliscono col server di prima.
+Verified: `node test/unit/stripe-webhook-order.test.js && node test/unit/play-verify.test.js && node test/unit/payments-api.test.js && node test/unit/delete-account.test.js`
