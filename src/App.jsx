@@ -9904,7 +9904,7 @@ function AdminChatTab({ chats, reports, banned, onDeleteMsg, onSuspend, onUnsusp
 // Impronta di un valore: le schede con la bozza (classifiche, prezzi FantaF1, Instagram) si rifanno da capo quando i
 // dati sotto cambiano (riletti da Firebase o appena salvati), così SALVA non riscrive valori vecchi (revisione Fase B, C2).
 const versionOf = v => { const s = JSON.stringify(v) || ""; let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "." + s.length; };
-function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, saleCfg = null, onSale = null, termCodes = [], onTermCodes = null, histAuto = [], hiddenQs = [], onHideQ = null, flags = null, onFlags = null, takes = [], onTakes = null, photos, setPhotos, silly = {}, onSilly, highlights = [], setHighlights, onBack, onPublish, articles, setArticles, fantaStats, fantaLatestRound = null, setFantaStats, standings, setStandings, races, setRaces, extraRaces = [], setExtraRaces, ig, setIg, sentNotifs, onSendNotif, onDeleteNotif, onToast, tab, setTab, chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnoreReport, liveProps = {}, polls = [], votes = {}, onPollAnswer, predictions = [], setPredictions, predAnswers = {}, holidayCfg = null, onHolidays = null, holiday = null }) {
+function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, onMigrateLegacy = null,saleCfg = null, onSale = null, termCodes = [], onTermCodes = null, histAuto = [], hiddenQs = [], onHideQ = null, flags = null, onFlags = null, takes = [], onTakes = null, photos, setPhotos, silly = {}, onSilly, highlights = [], setHighlights, onBack, onPublish, articles, setArticles, fantaStats, fantaLatestRound = null, setFantaStats, standings, setStandings, races, setRaces, extraRaces = [], setExtraRaces, ig, setIg, sentNotifs, onSendNotif, onDeleteNotif, onToast, tab, setTab, chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnoreReport, liveProps = {}, polls = [], votes = {}, onPollAnswer, predictions = [], setPredictions, predAnswers = {}, holidayCfg = null, onHolidays = null, holiday = null }) {
   return (
     <div className="scrollcol" style={{ height: "100%" }}>
       <SubHeader title="PANNELLO ADMIN" onBack={onBack} />
@@ -9916,7 +9916,7 @@ function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, saleCfg
         {tab === "SONDAGGI" && <AdminPollsTab polls={polls} votes={votes} onAnswer={onPollAnswer} />}
         {tab === "FANTA F1" && <AdminFantaTab key={"fs:" + versionOf(fantaStats)} fantaStats={fantaStats} setFantaStats={setFantaStats} onToast={onToast} latestRound={fantaLatestRound} />}
         {tab === "FUNZIONI" && <AdminFlagsTab flags={flags} onSave={onFlags} />}
-        {tab === "PROMO" && <><AdminSaleBox cfg={saleCfg} onSave={onSale} /><AdminPromoTab doc={promo} onLoad={onPromoLoad} onSave={onPromo} /></>}
+        {tab === "PROMO" && <><AdminSaleBox cfg={saleCfg} onSave={onSale} /><AdminLegacyPremiumBox onMigrate={onMigrateLegacy} /><AdminPromoTab doc={promo} onLoad={onPromoLoad} onSave={onPromo} /></>}
         {tab === "TERMINALE" && <AdminTerminalTab codes={termCodes} />}
         {tab === "TEMI" && <AdminHolidaysTab cfg={holidayCfg} active={holiday} onSave={v => onHolidays && onHolidays(v)} />}
         {tab === "OPINIONI" && <AdminTakesTab takes={takes} onSave={v => onTakes && onTakes(v)} />}
@@ -10780,8 +10780,14 @@ const cleanPremium = v => {
   const rec = ReceiptPdf.cleanReceipt(v && v.receipt);
   return { sub: !!(v && v.sub), ...src, ...plan, ...(rec ? { receipt: rec } : {}), trial: ok ? { start: +t.start, end: +t.end, ...(t.converted ? { converted: true } : {}) } : null };
 };
+// 12/12 revisione B. Vecchio Premium di Google Play (src "play", scritto dall'app prima del 12/12): vale finché il server
+// non dà una risposta certa (Billing.sync, decided), al massimo 7 giorni dal primo tentativo, salvato sul telefono in
+// LEGACY_PLAY_KEY ({ em, at }). Premium di Google Play scritto dal server: 3 giorni di tolleranza dopo premiumUntil (il
+// rinnovo si scrive quando il server lo ricontrolla).
+const LEGACY_PLAY_KEY = "bt-legacy-play", LEGACY_PLAY_MS = 7 * 864e5, PLAY_GRACE_MS = 3 * 864e5;
+const legacyPlayOk = (s, em, now) => !(s && s.em === em && Number.isFinite(s.at)) || now < s.at + LEGACY_PLAY_MS;
 // Dati dell'account che restano anche sul telefono: uscendo dall'account non tornano quelli di serie.
-const PHONE_KEYS = ["theme", "sounds", "haptics", "look"];
+const PHONE_KEYS =["theme", "sounds", "haptics", "look"];
 const NOT_SAVED = "Non salvato: controlla la connessione e riprova.";
 const USER_WAIT = "I tuoi dati non sono ancora arrivati: controlla la connessione e riprova tra poco.";
 const DATA_CHANGED = "Non salvato: nel frattempo i dati sono stati cambiati. Ora vedi quelli aggiornati: rifai la modifica e salva di nuovo.";
@@ -11115,6 +11121,37 @@ function AdminSaleBox({ cfg = null, onSave = null }) {
         {on && <button className="press" data-sale-off="" disabled={busy} onClick={() => save(false)} style={{ flex: 1, height: 44, borderRadius: 22, background: "rgba(255,255,255,.08)", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text }}>SPEGNI</button>}
       </div>
       {msg && <p role="status" data-sale-msg={msg.ok ? "ok" : "no"} style={{ margin: "10px 2px 0", fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.5, color: msg.ok ? "#2BD9A0" : "#FF8A8D" }}>{msg.text}</p>}
+    </div>
+  );
+}
+
+// 12/12 revisione B dei pagamenti: il Premium della 1.0 (app2.premium.sub, che l'utente può scrivere da solo) l'app non lo
+// legge più. Questo tasto lo fa scrivere al server per chi lo aveva (api/premium-migrate.js, solo admin): una volta dopo
+// aver pubblicato l'aggiornamento; si può ripremere (chi è già spostato si salta).
+const LEGACY_MIGRATE_MSG = {
+  auth: "Accesso scaduto: esci e rientra, poi riprova.",
+  "not-admin": "Solo gli admin possono spostare i Premium.",
+  config: "Il server non è ancora configurato (FIREBASE_SERVICE_ACCOUNT su Vercel).",
+  offline: "Il server non risponde: controlla la connessione e riprova.",
+};
+function AdminLegacyPremiumBox({ onMigrate = null }) {
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState(null);
+  const go = () => {
+    if (!onMigrate || busy) return;
+    setBusy(true); setMsg(null);
+    const fail = r => { setBusy(false); setMsg({ ok: false, text: LEGACY_MIGRATE_MSG[r && r.reason] || "Non riuscito: riprova tra poco." }); };
+    Promise.resolve(onMigrate()).then(r => {
+      if (!r || !r.ok) { fail(r); return; }
+      setBusy(false);
+      setMsg({ ok: true, text: !r.found ? "Nessun Premium vecchio da spostare." : `Spostati ${r.migrated} su ${r.found}.` + (r.left ? ` Ne restano ${r.left}: premi di nuovo.` : "") });
+    }, () => fail(null));
+  };
+  return (
+    <div data-admin-legacy="" style={{ padding: 14, marginBottom: 18, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
+      <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>PREMIUM DELLA 1.0</div>
+      <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "6px 0 0" }}>Chi aveva il Premium della versione 1.0 lo tiene solo se lo scrive il server. Premi una volta dopo aver pubblicato l'aggiornamento; si può ripetere senza problemi.</p>
+      <button className="press" data-legacy-migrate="" disabled={busy} onClick={go} style={{ width: "100%", height: 44, marginTop: 14, borderRadius: 22, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: "#fff", opacity: busy ? .5 : 1 }}>{busy ? "SPOSTO..." : "Sposta i Premium vecchi"}</button>
+      {msg && <p role="status" data-legacy-msg={msg.ok ? "ok" : "no"} style={{ margin: "10px 2px 0", fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.5, color: msg.ok ? "#2BD9A0" : "#FF8A8D" }}>{msg.text}</p>}
     </div>
   );
 }
@@ -11465,11 +11502,15 @@ function App() {
   const [premLoaded, setPremLoaded] = useState(null);
   // 12/12: il Premium di Google Play lo scrive il server (api/play-verify.js) con la scadenza di Google (premiumUntil):
   // passata, non vale finché l'app non lo riconferma all'apertura (rinnovo). premium.sub con src "play" (scritto dall'app
-  // prima del 12/12) non vale più: solo quello del server.
-  const accPlayOver = !!account && account.premiumSource === "play" && Number.isFinite(account.premiumUntil) && nowMs() > account.premiumUntil;
+  // prima del 12/12) non vale più: solo quello del server. Revisione B: 3 giorni di tolleranza (PLAY_GRACE_MS); il vecchio
+  // src "play" vale finché il server non risponde, al massimo 7 giorni (legacyPlay). app2.premium.sub senza src (Premium
+  // della 1.0) non vale più: lo può scrivere l'utente da solo; lo sposta sul server l'admin ("Sposta i Premium vecchi",
+  // api/premium-migrate.js).
+  const accPlayOver = !!account && account.premiumSource === "play" && Number.isFinite(account.premiumUntil) && nowMs() > account.premiumUntil + PLAY_GRACE_MS;
   const accPaid = !!account && !accPlayOver && (account.paidPremium !== undefined ? account.paidPremium : !!account.isPremium);
-  const premSub = !!premium.sub && premium.src !== "play";
-  const accEcho = !!account && premLoaded !== account.email && !!account.isPremium;
+  const [legacyPlayAt, setLegacyPlayAt] = useState(() => local.get(LEGACY_PLAY_KEY));
+  const legacyPlay = !!account && !!premium.sub && premium.src === "play" && Billing.where() === "play" && legacyPlayOk(legacyPlayAt, account.email, nowMs());
+  const accEcho = !!account && premLoaded !== account.email && !!(account.paidPremium !== undefined ? account.paidPremium : account.isPremium);
   const [trophies, setTrophies] = useState(USER_INIT.trophies);   // trofei vinti (G31): { id: data in ms }
   // 8/11 (Edoardo: "solo chi ha ottenuto tutti i trofei può avere il premium"): vinti tutti i trofei che si possono vincere
   // adesso (senza Pit Swipe acceso non contano i suoi), l'app dà il Premium (src/logic/trophypro.js).
@@ -11479,7 +11520,7 @@ function App() {
   const [unlocks, setUnlocks] = useState(() => SecretCodes.clean(local.get("bt-unlocks")));
   const toggleUnlock = id => setUnlocks(l => { const next = SecretCodes.toggle(l, id); local.set("bt-unlocks", next); return next; });
   const trophyAll = BtTrophyPro.allDone(trophies, trophyDefs(trophyCfg), { skip: trophySkip });
-  const isPaid = accPaid || accEcho || premSub || (!!trial && nowMs() < trial.end) || isAdminNow || trophyAll;
+  const isPaid = accPaid || accEcho || legacyPlay || (!!trial && nowMs() < trial.end) || isAdminNow || trophyAll;
   // 14/11: TELEMETRIA nel terminale del box: solo cose vere di questo telefono e di questa sessione.
   const hackTelemetry = () => {
     const sizes = local.get("bt-sc-sizes"), kinds = sizes && typeof sizes === "object" ? Object.keys(sizes) : [];
@@ -11957,14 +11998,42 @@ function App() {
   // si toglie: vale solo quello scritto dal server.
   const [playPrices, setPlayPrices] = useState({});
   const [payMsg, setPayMsg] = useState(null);   // avviso del ritorno da Stripe, mostrato appena si è dentro l'app
-  useEffect(() => {
+  // Revisione B: il vecchio src "play" si toglie solo con una risposta certa (r.decided: attivo, scaduto, non valido),
+  // mai senza rete, con 503 o a tempo scaduto; fino ad allora vale (legacyPlay, al massimo 7 giorni dal primo tentativo).
+  // La sync riparte anche quando l'app torna davanti (appStateChange): così arriva un acquisto che si completa con l'app
+  // aperta (il plugin non ha un avviso degli acquisti su Android). Billing tiene acquisto e sync uno alla volta.
+  const premRef = useRef(premium);
+  premRef.current = premium;
+  const playSyncAt = useRef(0), playSyncRef = useRef(() => {});
+  playSyncRef.current = () => {
     if (!fantaUserReady || Billing.where() !== "play") return;
     const em = userEmailRef.current;   // se intanto si esce o entra un altro account, la risposta non vale
-    setPremium(p => (p.sub && p.src === "play" ? { ...p, sub: false } : p));
+    playSyncAt.current = nowMs();
+    const s = local.get(LEGACY_PLAY_KEY);
+    if (premRef.current.sub && premRef.current.src === "play" && !(s && s.em === em && Number.isFinite(s.at))) {
+      const v = { em, at: nowMs() };
+      local.set(LEGACY_PLAY_KEY, v); setLegacyPlayAt(v);
+    }
+    const clearLegacy = () => { if (userEmailRef.current === em) setPremium(p => (p.sub && p.src === "play" ? { ...p, sub: false } : p)); };
     Account.idToken().then(t => Billing.sync(t)).then(r => {
-      if (r && r.premium && userEmailRef.current === em) Account.reload().catch(() => {});
+      if (!r || userEmailRef.current !== em) return;
+      if (r.premium) Account.reload().catch(() => {}).then(() => { if (r.decided) clearLegacy(); });
+      else if (r.decided) clearLegacy();
     }, () => {});
-  }, [fantaUserReady]);
+  };
+  useEffect(() => { playSyncRef.current(); }, [fantaUserReady]);
+  // Revisione B: Premium di Google Play scaduto secondo l'account (anche sul sito): una volta per sessione il server lo
+  // ricontrolla con Google (rinnovo, api/play-verify.js refresh), poi si rilegge il profilo.
+  const playRefreshFor = useRef(null);
+  const accPlayEnd = account && account.premiumSource === "play" && Number.isFinite(account.premiumUntil) ? account.premiumUntil : null;
+  useEffect(() => {
+    const em = account && account.email;
+    if (!em || accPlayEnd === null || nowMs() <= accPlayEnd || playRefreshFor.current === em) return;
+    playRefreshFor.current = em;
+    Account.idToken().then(t => Billing.refresh(t)).then(r => {
+      if (r && r.ok && userEmailRef.current === em) Account.reload().catch(() => {});
+    }, () => {});
+  }, [account && account.email, accPlayEnd]);
   // Ritorno dalla pagina di Stripe (sul sito): ?pagamento=ok&cosa=premium|coffee oppure ?pagamento=annullato. Il Premium
   // lo scrive il server: l'account si rilegge qualche volta nei secondi dopo.
   useEffect(() => {
@@ -13160,6 +13229,7 @@ function App() {
         if (!st.isActive) { local.set(OPENS_KEY, { ...(local.get(OPENS_KEY) || {}), away: Date.now() }); return; }
         hideStatusBar();
         reconnectRef.current();   // di ritorno nell'app: si rilegge quello che manca
+        if (nowMs() - playSyncAt.current >= 60000) playSyncRef.current();   // 12/12 revisione B: acquisti di Google Play completati intanto
         const o = local.get(OPENS_KEY) || {};
         if (o.away && Date.now() - o.away >= NEW_VISIT_AWAY_MS) { const ask = countVisit(); if (ask) setFeedbackAsk(ask); }
         else if (o.away) local.set(OPENS_KEY, { ...o, away: null });
@@ -13532,7 +13602,7 @@ function App() {
   const newsOn = notifPrefs.news !== false;
   // 22/11: prima i canali col suono (notizie: avvitatore; inizio e metà gara: fruscio F1), poi l'iscrizione alle novità
   useEffect(() => { Reminders.ensureChannels(capPlugin("LocalNotifications")).then(() => Push.sync(capPlugin("FirebaseMessaging"), newsOn)); }, [newsOn]);
-  const remTrialEnd = trial && !trial.converted && !premSub && !accPaid ? trial.end : null;   // 8/11: avviso della prova (12/12: anche col Premium del server)
+  const remTrialEnd = trial && !trial.converted && !legacyPlay && !accPaid ? trial.end : null;   // 8/11: avviso della prova (12/12: anche col Premium del server)
   const remSig = [psKey, !!(psDoneDeck), psStreak.n, psStreak.danger, notifPrefs.reminders !== false, notifPrefs.halfway !== false, JSON.stringify(notifPrefs.quiet || null), ((swipe.tot || {}).decks || 0) > 0, psRace ? psRace.id : "", psRace && startSeen[psRace.id] ? 1 : 0, remTrialEnd || ""].join("|");
   // 8/11 (Edoardo: "le notifiche chiedile solo prima che servano, non appena installata l'app"): il permesso si chiede
   // solo dopo un gesto che le rende utili in QUESTO avvio (finire un giro di Pit Swipe adesso, oppure accendere
@@ -13986,7 +14056,7 @@ function App() {
   } };
   const trialActive = isPremium && !!trial && !trial.converted;
   // 8/11: dati veri per le schermate del Premium (src/premium/Premium.jsx).
-  const premSource = isAdminNow ? "admin" : accPaid && account.premiumSource === "play" ? "play" : (accPaid || accEcho || premSub) ? "stripe" : trophyAll ? "trophies" : (trial && nowMs() < trial.end) ? "trial" : null;
+  const premSource = isAdminNow ? "admin" : (accPaid && account.premiumSource === "play") || legacyPlay ? "play" : (accPaid || accEcho) ? "stripe" : trophyAll ? "trophies" : (trial && nowMs() < trial.end) ? "trial" : null;
   const premGoal = BtTrophyPro.trophyGoal(trophyList, { skip: trophySkip });
   const premTrophies = {
     need: premGoal.length, have: premGoal.filter(id => trophies && trophies[id]).length, won: trophyList.filter(t => trophies && trophies[t.id]).length,
@@ -14121,7 +14191,7 @@ function App() {
   if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} />;
   else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} onMap={(id, title) => setMapSheet({ mode: "circuito", circuitId: id, title })} />;
   else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => openInstagram(ig && ig.handle)} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
-  else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
+  else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} onMigrateLegacy={() => Account.idToken().then(t => Billing.migrateLegacy(t))} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
   else if (view === "oscar" && osOver && fsData && leagueRows.some(l => l.code === oscarCode)) body = <Suspense fallback={<LazyWait full />}><FantaOscarScreen year={fsData.year} league={leagueRows.find(l => l.code === oscarCode)} rounds={fantaRounds} lockOf={fantaLockOf} meAid={account ? account.aid : null} igHandle={ig && ig.handle} onClose={() => setView("tab")} onChat={shareToChat} onToast={showToast} /></Suspense>;

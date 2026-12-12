@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const mod = n => require(process.env.EMU ? path.join(process.env.EMU, n) : n);
 const { initializeTestEnvironment, assertSucceeds, assertFails } = mod('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteField } = mod('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField } = mod('firebase/firestore');
 
 const NEW = fs.readFileSync(process.env.RULES_NEW || path.join(__dirname, '../../docs/firestore.rules'), 'utf8');   // RULES_NEW: un'altra versione da provare
 const OLD = process.env.RULES_OLD ? fs.readFileSync(process.env.RULES_OLD, 'utf8') : null;
@@ -28,7 +28,8 @@ const CASES = [
   ['un utente legge il proprio profilo', VIC, db => getDoc(doc(db, 'users', VIC.email)), 'si'],
   ['un utente salva i propri dati dell\'app (app2)', VIC, db => setDoc(doc(db, 'users', VIC.email), { app2: { helmet: { base: '#fff' } } }, { merge: true }), 'si'],
   ['isPremium lo scrive solo il server', VIC, db => setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumUntil: 4102444800000 }, { merge: true }), 'no'],
-  ['un utente toglie il vecchio isPremium della 1.0', VIC, db => updateDoc(doc(db, 'users', VIC.email), { isPremium: deleteField() }), 'si', 'seed-legacy'],
+  // 12/12 revisione B: i campi del server non si tolgono più (prima sì: l'app toglieva quelli della 1.0)
+  ['un utente non toglie il vecchio isPremium della 1.0', VIC, db => updateDoc(doc(db, 'users', VIC.email), { isPremium: deleteField() }), 'no', 'seed-legacy'],
   ['un utente cambia il nome lasciando com\'erano i campi del server', VIC, db => updateDoc(doc(db, 'users', VIC.email), { name: 'Vittima 2' }), 'si', 'seed-stripe'],
   ['l\'admin vero (admins/<email>) scrive shared/bt-promo', ADM, db => setDoc(doc(db, 'shared', 'bt-promo'), { codes: [] }), 'si'],
   ['l\'admin legge un profilo', ADM, db => getDoc(doc(db, 'users', VIC.email)), 'si'],
@@ -39,6 +40,16 @@ const CASES = [
   ['un utente non si dà il Premium di Google Play', VIC, db => setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'play', premiumUntil: 4102444800000 }, { merge: true }), 'no'],
   ['un utente non scrive gli avvisi di Stripe già applicati (stripeEvents)', ATT, db => setDoc(doc(db, 'stripeEvents', 'evt_1'), { type: 'x' }), 'no'],
   ['un utente non si prende un acquisto di Google Play (playPurchases)', ATT, db => setDoc(doc(db, 'playPurchases', 'x'), { email: ATT.email }), 'no'],
+  // 12/12 revisione B: togliere scadenza e fonte lasciava isPremium: true per sempre; stripe e play solo dal server
+  ['un utente non toglie premiumUntil (Premium senza scadenza)', VIC, db => updateDoc(doc(db, 'users', VIC.email), { premiumUntil: deleteField() }), 'no', 'seed-play'],
+  ['un utente non toglie premiumSource', VIC, db => updateDoc(doc(db, 'users', VIC.email), { premiumSource: deleteField() }), 'no', 'seed-play'],
+  ['un utente non scrive stripe (abbonamenti)', VIC, db => setDoc(doc(db, 'users', VIC.email), { stripe: { subs: { sub_x: { status: 'active', until: 4102444800000 } } } }, { merge: true }), 'no'],
+  ['un utente non scrive play', VIC, db => setDoc(doc(db, 'users', VIC.email), { play: { status: 'active', until: 4102444800000 } }, { merge: true }), 'no'],
+  ['un utente non si dà il Premium della 1.0 (legacyPremium)', VIC, db => setDoc(doc(db, 'users', VIC.email), { legacyPremium: { at: 1 } }, { merge: true }), 'no'],
+  ['un utente non crea il profilo con stripe', ATT, db => setDoc(doc(db, 'users', ATT.email), { name: 'A', stripe: { subs: {} } }), 'no'],
+  ['un utente non legge gli acquisti di Google Play (playPurchases)', VIC, db => getDoc(doc(db, 'playPurchases', 'x')), 'no', 'seed-purchase'],
+  ['un utente cambia il nome con Google Play attivo (campi del server com\'erano)', VIC, db => updateDoc(doc(db, 'users', VIC.email), { name: 'Vittima 3' }), 'si', 'seed-play'],
+  ['un utente cancella tutto il proprio profilo (Elimina account)', VIC, db => deleteDoc(doc(db, 'users', VIC.email)), 'si', 'seed-play'],
   ['noto: un utente riscrive tutta la chat generale', ATT, db => setDoc(doc(db, 'shared', 'bt-chat-generale'), { __arr: [] }), 'si', null, true],
   ['noto: un utente cambia la lega Fanta di altri', ATT, db => setDoc(doc(db, 'fanta', 'lega-altrui'), { members: {} }, { merge: true }), 'si', null, true],
 ];
@@ -51,6 +62,8 @@ async function seed(env, kind) {
     if (kind === 'seed-isadmin') await setDoc(doc(db, 'users', ATT.uid), { isAdmin: true });   // come se fosse riuscito il passo prima
     if (kind === 'seed-legacy') await setDoc(doc(db, 'users', VIC.email), { name: 'Vittima', isPremium: true }, { merge: true });
     if (kind === 'seed-stripe') await setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'stripe', stripeSubscriptionId: 'sub_1' }, { merge: true });
+    if (kind === 'seed-play') await setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'play', premiumUntil: 1800000000000, plan: 'stagione', play: { status: 'active', until: 1800000000000 } }, { merge: true });
+    if (kind === 'seed-purchase') await setDoc(doc(db, 'playPurchases', 'x'), { email: VIC.email, token: 'tok' });
   });
 }
 async function runAll(rules, label) {

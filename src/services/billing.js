@@ -18,11 +18,32 @@ const PRODUCTS = {
 };
 const API = "https://bt-app-2.vercel.app/api/";
 const PURCHASED = ["PURCHASED", "1", 1];
+// 12/12 revisione B: risposte certe del server su un abbonamento (le altre, come offline, si riprovano).
+const SURE = ["expired", "invalid", "owned"];
 
 // plugin: () => NativePurchases (o null); native: () => true nell'APK (lì mai Stripe, anche senza plugin);
 // go: url => apre la pagina di Stripe (sul sito: la stessa scheda).
-function createBilling({ plugin = () => null, native = () => false, fetchImpl = (...a) => fetch(...a), api = API, go = url => { window.location.assign(url); } } = {}) {
+// 12/12 revisione B: una chiamata al server senza risposta entro timeoutMs vale come "offline" (si riprova).
+function createBilling({ plugin = () => null, native = () => false, fetchImpl = (...a) => fetch(...a), api = API, go = url => { window.location.assign(url); }, timeoutMs = 15000 } = {}) {
   const P = () => { try { return plugin() || null; } catch (e) { return null; } };
+  // 12/12 revisione B: acquisto e sync uno alla volta (sync parte anche quando l'app torna davanti, cioè anche alla fine
+  // dell'acquisto): mai due giri con Google Play e col server insieme.
+  let lane = Promise.resolve();
+  const serial = fn => { const p = lane.then(fn); lane = p.catch(() => {}); return p; };
+  // POST alla nostra funzione: { status, json } (json null se non è JSON); lancia senza rete o dopo timeoutMs.
+  async function post(path, body) {
+    const ac = typeof AbortController === "function" ? new AbortController() : null;
+    let timer = null;
+    const late = new Promise((_, no) => { timer = setTimeout(() => { if (ac) ac.abort(); no(new Error("timeout")); }, timeoutMs); });
+    try {
+      return await Promise.race([late, (async () => {
+        const r = await fetchImpl(api + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(ac ? { signal: ac.signal } : {}) });
+        let j = null;
+        try { j = await r.json(); } catch (e) { j = null; }
+        return { status: r.status, json: j };
+      })()]);
+    } finally { clearTimeout(timer); }
+  }
   const isNative = () => { try { return !!native(); } catch (e) { return false; } };
   const where = () => (P() ? "play" : isNative() ? null : "stripe");
   async function supported() {
@@ -57,17 +78,21 @@ function createBilling({ plugin = () => null, native = () => false, fetchImpl = 
   // invalid, owned...; offline se il server non risponde o non è ancora configurato: si riprova alla prossima apertura).
   async function verify(purchaseToken, productId, idToken) {
     if (!idToken || !purchaseToken) return { ok: false, reason: "offline" };
+    return ask("play-verify", { idToken, purchaseToken, productId });
+  }
+  // Risposta della nostra funzione: { ok: true, ...json } o { ok: false, reason } (offline: senza rete, tempo scaduto,
+  // errore 5xx o risposta non JSON: si riprova).
+  async function ask(path, body) {
     try {
-      const r = await fetchImpl(api + "play-verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken, purchaseToken, productId }) });
-      let j = null;
-      try { j = await r.json(); } catch (e) { j = null; }
-      if (j && j.ok) return { ok: true, premium: !!j.premium, until: j.until || null };
-      return { ok: false, reason: (r.status >= 500 || !j) ? "offline" : (j.reason || "failed") };
+      const { status, json: j } = await post(path, body);
+      if (j && j.ok) return { ...j, ok: true, ...(path === "play-verify" ? { premium: !!j.premium, until: j.until || null } : {}) };
+      return { ok: false, reason: (status >= 500 || !j) ? "offline" : (j.reason || "failed") };
     } catch (e) { return { ok: false, reason: "offline" }; }
   }
   // who: { email, token, idToken } (token: identificativo dell'account non leggibile, per Google; mai l'email in chiaro;
   // idToken: gettone dell'accesso, per il server che controlla l'acquisto).
-  async function buy(kind, who = {}) {
+  const buy = (kind, who = {}) => serial(() => buyNow(kind, who));
+  async function buyNow(kind, who) {
     const k = PRODUCTS[kind];
     if (!k) return { ok: false, reason: "kind" };
     const A = P();
@@ -120,30 +145,43 @@ function createBilling({ plugin = () => null, native = () => false, fetchImpl = 
   // 12/12: all'apertura (solo APK) gli acquisti che Google Play vede su questo telefono vanno al server, che li controlla,
   // li conferma e scrive il Premium: si recupera così un acquisto rimasto a metà. Il caffè rimasto da consumare si
   // conferma e si consuma (si può offrire di nuovo). { premium: true } se il server ha scritto il Premium, sent = quanti.
-  async function sync(idToken) {
+  // 12/12 revisione B: decided = risposta certa sull'abbonamento (Google Play non ne vede nessuno, oppure il server li ha
+  // controllati tutti: attivo, scaduto, non valido o di un altro account); false se Google Play o il server non hanno
+  // risposto (senza rete, 503, tempo scaduto) o se un acquisto è ancora in attesa. Uno alla volta con buy.
+  const sync = idToken => serial(() => syncNow(idToken));
+  async function syncNow(idToken) {
     const A = P();
-    if (!A || !idToken) return { premium: false, sent: 0 };
-    let premium = false, sent = 0;
+    if (!A || !idToken) return { premium: false, sent: 0, decided: false };
+    let premium = false, sent = 0, decided = true;
     for (const k of [PRODUCTS.premium, PRODUCTS.coffee]) {
+      const sub = k === PRODUCTS.premium;
       let list = [];
-      try { const r = await A.getPurchases({ productType: k.type }); list = (r && Array.isArray(r.purchases)) ? r.purchases : []; } catch (e) { list = []; }
+      try { const r = await A.getPurchases({ productType: k.type }); list = (r && Array.isArray(r.purchases)) ? r.purchases : []; } catch (e) { list = []; if (sub) decided = false; }
       for (const t of list) {
-        if (!t || t.productIdentifier !== k.id || !t.purchaseToken || !PURCHASED.includes(t.purchaseState)) continue;   // in attesa: alla prossima
+        if (!t || t.productIdentifier !== k.id) continue;
+        if (!t.purchaseToken || !PURCHASED.includes(t.purchaseState)) { if (sub) decided = false; continue; }   // in attesa: alla prossima
         const v = await verify(t.purchaseToken, k.id, idToken);
         sent++;
         if (v.ok && v.premium) premium = true;
+        if (sub && !v.ok && !SURE.includes(v.reason)) decided = false;
         if (k === PRODUCTS.coffee && A.consumePurchase) { try { await A.consumePurchase({ purchaseToken: t.purchaseToken }); } catch (e) {} }
       }
     }
-    return { premium, sent };
+    return { premium, sent, decided };
   }
+  // 12/12 revisione B: rinnovo di Google Play (anche sul sito): il server ricontrolla con Google gli acquisti dell'account
+  // (api/play-verify.js, refresh) e riscrive il Premium. { ok: true, premium, until, source } o { ok: false, reason }.
+  const refresh = idToken => (idToken ? serial(() => ask("play-verify", { idToken, refresh: true })) : Promise.resolve({ ok: false, reason: "offline" }));
+  // 12/12 revisione B: Pannello Admin, "Sposta i Premium vecchi" (api/premium-migrate.js, solo admin):
+  // { ok: true, found, migrated, left } o { ok: false, reason } (auth, not-admin, config, offline, failed).
+  const migrateLegacy = idToken => (idToken ? ask("premium-migrate", { idToken }) : Promise.resolve({ ok: false, reason: "auth" }));
   // Disdetta: la pagina degli abbonamenti di Google Play.
   async function manage() {
     const A = P();
     if (!A) return false;
     try { await A.manageSubscriptions(); return true; } catch (e) { return false; }
   }
-  return { where, supported, prices, buy, playActive, sync, manage };
+  return { where, supported, prices, buy, playActive, sync, refresh, migrateLegacy, manage };
 }
 
 // Messaggi per chi paga (in italiano, senza dettagli tecnici).

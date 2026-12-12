@@ -111,7 +111,9 @@ t('profilo coi campi doppi: entrando restano name, email, app2 (Premium in app2.
   const u = await A.login('p@b.it', 'abcdef12');
   await new Promise(r => setTimeout(r, 30));
   const doc = c.fs('users/p@b.it');
-  for (const k of ['nick', 'isPremium', 'premium', 'plan', 'notif']) assert.strictEqual(doc[k], undefined, 'campo doppio rimasto: ' + k);
+  for (const k of ['nick', 'premium', 'notif']) assert.strictEqual(doc[k], undefined, 'campo doppio rimasto: ' + k);
+  // 12/12 revisione B: isPremium e plan li scrive solo il server (le regole non lasciano toglierli): restano
+  assert.strictEqual(doc.isPremium, true); assert.strictEqual(doc.plan, 'premium');
   assert.strictEqual(doc.name, 'Paolo');
   assert.strictEqual(doc.app2.favTeam, 'ferrari', 'i dati dell\'app restano');
   assert.strictEqual(doc.app2.premium.sub, true, 'il Premium dato a mano passa in app2.premium');

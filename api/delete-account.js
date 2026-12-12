@@ -8,7 +8,7 @@
 // account (vedi sotto) · 503 senza FIREBASE_SERVICE_ACCOUNT (l'app allora cancella da sé, come prima) · 502 se un passo
 // non riesce (si riprova). Cosa si toglie e perché: HANDOFF.md, "Job 18".
 // Segreti: FIREBASE_SERVICE_ACCOUNT e STRIPE_SECRET_KEY nelle variabili di Vercel, mai nell'app né su GitHub.
-const { send, createGoogle } = require("./_lib/pay");
+const { send, createGoogle, stripeOf } = require("./_lib/pay");
 const { fetchT } = require("./_lib/net");
 const { authorId } = require("../src/services/compat");
 const PR = require("../src/logic/promo");
@@ -49,6 +49,14 @@ async function stopStripe(subId, env, fetchImpl) {
   throw fail("stripe");
 }
 
+// Abbonamenti Stripe da annullare: stripeSubscriptionId (sempre, come prima) e quelli di stripe.subs non finiti.
+function subIdsOf(profile) {
+  const ids = new Set();
+  if (profile && profile.stripeSubscriptionId) ids.add(String(profile.stripeSubscriptionId));
+  for (const [id, s] of Object.entries(stripeOf(profile).subs)) if (s && !ENDED.includes(s.status)) ids.add(id);
+  return [...ids];
+}
+
 // email: solo se users/<email> è di questo account (controllato dal chiamante), altrimenti null e si tocca solo ciò che
 // è legato all'uid. profile: users/<email> già letto.
 async function wipe(G, { uid, email }, profile, env, fetchImpl) {
@@ -62,11 +70,16 @@ async function wipe(G, { uid, email }, profile, env, fetchImpl) {
     return 1;
   };
   const app2 = (profile && isObj(profile.app2) && profile.app2) || {};
-  // 1. Prima di cancellare il profilo (che tiene l'ID dell'abbonamento): Stripe.
-  const subId = profile && profile.stripeSubscriptionId;
-  const stripe = await stopStripe(subId, env, fetchImpl);
-  // Solo l'ID dell'abbonamento (non è un segreto): con questo Edoardo lo trova e lo annulla da Stripe.
-  if (stripe === "pending") console.warn("delete-account: abbonamento Stripe da annullare a mano: " + String(subId));
+  // 1. Prima di cancellare il profilo (che tiene gli ID degli abbonamenti): Stripe. 12/12 revisione B: tutti quelli di
+  // stripe.subs non ancora finiti (possono essere più di uno), più stripeSubscriptionId dei profili di prima.
+  // "pending" se almeno uno è da annullare a mano.
+  let stripe = "none";
+  for (const subId of subIdsOf(profile)) {
+    const s = await stopStripe(subId, env, fetchImpl);
+    // Solo l'ID dell'abbonamento (non è un segreto): con questo Edoardo lo trova e lo annulla da Stripe.
+    if (s === "pending") console.warn("delete-account: abbonamento Stripe da annullare a mano: " + String(subId));
+    if (s === "pending" || stripe === "none") stripe = s;
+  }
 
   const jobs = [];
   if (email) {

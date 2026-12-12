@@ -3,7 +3,7 @@
 // a coffee". Poi: un video sblocca tutte le funzioni Pro (non le notizie: una per video); nell'app Google Play, sul sito
 // Stripe.
 // Uso: node test/build-test.js && node test/e2e/run86-pro-pagamenti.js [filtro]
-const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, fakePlayVerify } = require('./helpers');
+const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, fakePlayVerify, NOW } = require('./helpers');
 
 // Telefono finto (APK): AdMob con gli annunci con premio (reward: 'ok', 'skip', 'nofill') e Google Play (NativePurchases)
 // con l'abbonamento attivo o no (owned) e gli acquisti registrati in window.__buys.
@@ -45,6 +45,7 @@ const TRIAL_USED = { 'users/a@b.it': { name: 'Tester', email: 'a@b.it', about: {
 const ss = p => p.evaluate(() => ({ open: !!document.querySelector('[data-ss]'), gate: (document.querySelector('[data-pro-gate]') || { getAttribute: () => null }).getAttribute('data-pro-gate'), video: !!document.querySelector('[data-pro-ad]') }));
 const openSS = async p => { await goTab(p, 'RACE'); await w(p, 400); await tapText(p, 'Modalità Second Screen'); await w(p, 600); };
 const doc = (p, k) => p.evaluate(k => window.firebase.__fake.doc(k), k);
+const chip = p => p.evaluate(() => { const c = document.querySelector('[data-premium-chip]'); return c ? c.getAttribute('data-premium-chip') : null; });
 
 run({
   async 'APK senza Premium: il Second Screen chiede un video; guardato fino in fondo si apre e le funzioni Pro restano sbloccate'(b) {
@@ -211,5 +212,77 @@ run({
     assert(url.startsWith('https://checkout.stripe.com/'), 'sul sito si va alla pagina di Stripe: ' + url);
     assert(/Grazie per il caffè/.test(msg), 'tornando da Stripe: ' + msg.slice(0, 200));
     assert(!apk.errs.length && !back.errs.length, apk.errs.concat(back.errs).join(' | '));
+  },
+
+  // 12/12 revisione B: app2.premium.sub lo può scrivere l'utente da solo: senza il Premium del server non vale.
+  async 'revisione B: app2.premium.sub (scrivibile dall\'utente) non dà il Premium, né sul sito né nell\'APK'(b) {
+    const seed = { addDocs: { 'users/a@b.it': { ...TRIAL_USED['users/a@b.it'], app2: { premium: { sub: true, trial: { start: 1, end: 2 } } } } } };
+    const web = await open(b, { seed }); await login(web.p); await w(web.p, 800);
+    const c1 = await chip(web.p);
+    await web.ctx.close();
+    const apk = await open(b, { init: PHONE({ owned: false }), seed }); await login(apk.p); await w(apk.p, 1500);
+    const c2 = await chip(apk.p);
+    await apk.ctx.close();
+    assert(c1 === 'off' && c2 === 'off', 'Premium dato da app2.premium.sub: ' + c1 + ' ' + c2);
+    assert(!web.errs.length && !apk.errs.length, web.errs.concat(apk.errs).join(' | '));
+  },
+
+  // 12/12 revisione B: il vecchio Premium di Google Play (src "play") si toglie solo con una risposta certa del server;
+  // col server che non risponde vale ancora, al massimo 7 giorni dal primo tentativo (salvato sul telefono).
+  async 'revisione B: vecchio src "play" col server che non risponde: resta (7 giorni al massimo), non si toglie'(b) {
+    const seed = { addDocs: { 'users/a@b.it': { ...TRIAL_USED['users/a@b.it'], app2: { premium: { sub: true, src: 'play', trial: { start: 1, end: 2 } } } } } };
+    const off = fakePlayVerify({ reply: () => ({ ok: false, reason: 'config', status: 503 }) });
+    const one = await open(b, { init: PHONE({ owned: true }), seed, routes: off.routes }); await login(one.p); await w(one.p, 2000);
+    const c1 = await chip(one.p), u1 = await doc(one.p, 'users/a@b.it');
+    const stamp = await one.p.evaluate(() => JSON.parse(localStorage.getItem('bt_bt-legacy-play') || 'null'));
+    await one.ctx.close();
+    const old = `localStorage.setItem('bt_bt-legacy-play', JSON.stringify({ em: 'a@b.it', at: ${Date.parse(NOW) - 8 * 864e5} }));`;
+    const two = await open(b, { init: PHONE({ owned: true }) + '\n' + old, seed, routes: fakePlayVerify({ reply: () => ({ ok: false, reason: 'config', status: 503 }) }).routes }); await login(two.p); await w(two.p, 2000);
+    const c2 = await chip(two.p), u2 = await doc(two.p, 'users/a@b.it');
+    await two.ctx.close();
+    assert(off.calls.length >= 1 && off.calls[0].purchaseToken === 'ptok-owned', 'acquisto mandato al server: ' + JSON.stringify(off.calls));
+    assert(c1 === 'on' && u1.app2.premium.sub === true, 'server senza risposta: il Premium vecchio resta: ' + c1 + ' ' + JSON.stringify(u1.app2.premium));
+    assert(stamp && stamp.em === 'a@b.it' && Math.abs(stamp.at - Date.parse(NOW)) < 864e5, 'primo tentativo salvato sul telefono: ' + JSON.stringify(stamp));
+    assert(c2 === 'off' && u2.app2.premium.sub === true, 'dopo 7 giorni non vale più, ma non si toglie senza risposta: ' + c2 + ' ' + JSON.stringify(u2.app2.premium));
+    assert(!one.errs.length && !two.errs.length, one.errs.concat(two.errs).join(' | '));
+  },
+
+  // 12/12 revisione B: Premium di Google Play scaduto secondo l'account: 3 giorni di tolleranza, e all'apertura (anche sul
+  // sito) il server lo ricontrolla con Google una volta (refresh), poi si rilegge il profilo.
+  async 'revisione B: Google Play scaduto: 3 giorni di tolleranza; all\'apertura il server lo ricontrolla (rinnovo)'(b) {
+    const D = 864e5, now = Date.parse(NOW), until = now + 30 * D;
+    const user = end => ({ 'users/a@b.it': { ...TRIAL_USED['users/a@b.it'], isPremium: true, plan: 'stagione', premiumSource: 'play', premiumUntil: end } });
+    const S = fakePlayVerify({ reply: body => (body.refresh ? { ok: true, refreshed: 1, premium: true, until, plan: 'stagione', source: 'play' } : null) });
+    const renew = S.routes['https://bt-app-2.vercel.app/api/play-verify'];
+    S.routes['https://bt-app-2.vercel.app/api/play-verify'] = async r => {
+      await r.request().frame().page().evaluate(u => { const d = window.firebase.__fake.doc('users/a@b.it') || {}; window.firebase.__fake.setDoc('users/a@b.it', { ...d, premiumUntil: u }); }, until);
+      return renew(r);
+    };
+    const web = await open(b, { seed: { addDocs: user(now - D) }, routes: S.routes }); await login(web.p); await w(web.p, 1500);
+    const c1 = await chip(web.p), u1 = await doc(web.p, 'users/a@b.it');
+    await web.ctx.close();
+    const late = await open(b, { seed: { addDocs: user(now - 4 * D) } }); await login(late.p); await w(late.p, 1500);
+    const c2 = await chip(late.p);
+    await late.ctx.close();
+    assert(S.calls.length === 1 && S.calls[0].refresh === true && /^fake-id-/.test(S.calls[0].idToken) && !S.calls[0].purchaseToken, 'una richiesta di rinnovo col gettone: ' + JSON.stringify(S.calls));
+    assert(c1 === 'on' && u1.premiumUntil === until, 'rinnovato: ' + c1 + ' ' + u1.premiumUntil);
+    assert(c2 === 'off', 'scaduto da più di 3 giorni (server senza risposta): ' + c2);
+    assert(!web.errs.length && !late.errs.length, web.errs.concat(late.errs).join(' | '));
+  },
+
+  async 'revisione B: Pannello Admin, "Sposta i Premium vecchi" chiama il server col gettone e dice quanti'(b) {
+    const asked = [];
+    const { ctx, p, errs } = await open(b, { routes: { 'https://bt-app-2.vercel.app/api/premium-migrate': r => {
+      asked.push(JSON.parse(r.request().postData() || '{}'));
+      return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, found: 3, migrated: 2, left: 1 }) });
+    } } });
+    await login(p);
+    await openAdmin(p, 'PROMO');
+    await tapSel(p, '[data-legacy-migrate]'); await w(p, 800);
+    const msg = await p.evaluate(() => (document.querySelector('[data-legacy-msg]') || {}).textContent || '');
+    await ctx.close();
+    assert(asked.length === 1 && /^fake-id-/.test(asked[0].idToken), 'richiesta al server: ' + JSON.stringify(asked));
+    assert(msg === 'Spostati 2 su 3. Ne restano 1: premi di nuovo.', 'messaggio: ' + msg);
+    assert(!errs.length, errs.join(' | '));
   },
 });

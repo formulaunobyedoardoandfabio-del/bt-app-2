@@ -278,6 +278,34 @@ t('Stripe: con abbonamento e chiave si annulla prima di cancellare il profilo', 
   assert.deepStrictEqual(S.calls[0], { url: 'https://api.stripe.com/v1/subscriptions/sub_123', method: 'DELETE', auth: 'Bearer sk_test_x' });
 });
 
+// 12/12 revisione B: gli abbonamenti stanno in stripe.subs (possono essere più di uno): si annullano tutti quelli non finiti.
+t('Stripe: tutti gli abbonamenti non finiti di stripe.subs si annullano, non solo stripeSubscriptionId', async () => {
+  const s = seed();
+  s.users[EMAIL].stripe = { customerId: 'cus_1', subs: { sub_123: { status: 'active' }, sub_due: { status: 'past_due' }, sub_nuovo: { status: 'trialing' }, sub_fine: { status: 'canceled' }, sub_scad: { status: 'incomplete_expired' } } };
+  const G = fakeGoogle({ seed: s }), S = stripeFake();
+  const r = await call(H({ google: G, fetchImpl: S.fetchImpl }));
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.strictEqual(r.body.stripe, 'cancelled');
+  assert.deepStrictEqual(S.calls.filter(c => c.method === 'DELETE').map(c => c.url.split('/').pop()).sort(), ['sub_123', 'sub_due', 'sub_nuovo']);
+  assert.strictEqual(G.db.users[EMAIL], undefined);
+  // senza stripeSubscriptionId (profili di dopo la revisione A) si annullano lo stesso
+  const s2 = seed(); delete s2.users[EMAIL].stripeSubscriptionId;
+  s2.users[EMAIL].stripe = { subs: { sub_solo: { status: 'active' } } };
+  const S2 = stripeFake();
+  assert.strictEqual((await call(H({ google: fakeGoogle({ seed: s2 }), fetchImpl: S2.fetchImpl }))).body.stripe, 'cancelled');
+  assert.deepStrictEqual(S2.calls.map(c => [c.method, c.url.split('/').pop()]), [['DELETE', 'sub_solo']]);
+  // uno annullato e uno che Stripe non conosce: "pending" con l'ID di quello nel log
+  const s3 = seed(); delete s3.users[EMAIL].stripeSubscriptionId;
+  s3.users[EMAIL].stripe = { subs: { sub_ok: { status: 'active' }, sub_ignoto: { status: 'active' } } };
+  const S3 = stripeFake();
+  const f3 = S3.fetchImpl;
+  S3.fetchImpl = async (url, opt = {}) => (url.endsWith('sub_ignoto') ? (S3.calls.push({ url, method: opt.method || 'GET' }), { ok: false, status: 404, json: async () => ({ error: { code: 'resource_missing' } }) }) : f3(url, opt));
+  let r3;
+  const w = await warns(async () => { r3 = await call(H({ google: fakeGoogle({ seed: s3 }), fetchImpl: S3.fetchImpl })); });
+  assert.strictEqual(r3.body.stripe, 'pending');
+  assert.ok(w.some(x => x.includes('sub_ignoto')) && !w.some(x => x.includes('sub_ok')), JSON.stringify(w));
+});
+
 t('Stripe: senza chiave non blocca, "pending" (ID nel log); senza abbonamento "none"', async () => {
   const G = fakeGoogle({ seed: seed() }), S = stripeFake();
   let r;

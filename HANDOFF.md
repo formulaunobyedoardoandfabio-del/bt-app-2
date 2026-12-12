@@ -2136,3 +2136,32 @@ niente cambi, nome bloccato). Ospiti e chi non ha una lega: niente di nuovo (sol
   condivisione del browser o download. Gli aiuti di condivisione sono passati da Wrapped.jsx a `src/ui/share-image.js`.
 Cosa deve fare Edoardo: niente (nessuna chiave, nessuna console). In fondo alla storia c'è il profilo Instagram di Admin.
 Verified: `node test/unit/fantaoscar.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run153-fanta-oscar run151-fine-stagione run150-wrapped run63-fanta run110-lega-bt run74-chat-link`
+
+## 12/12 Job 1, revisione B (regole e app)
+Il Premium vale solo se lo scrive il server; l'utente non può più darselo da solo.
+- Regole (`docs/firestore.rules`): l'utente non mette, non cambia e non TOGLIE i campi del server (isPremium, plan,
+  premiumSource, premiumUntil, stripe, play, legacyPremium, stripeSubscriptionId, stripeCustomerId, stripeEventAt,
+  isAdmin). Prima poteva toglierli: togliendo premiumSource e premiumUntil restava isPremium senza scadenza (Premium per
+  sempre). Cancellare tutto il profilo (Elimina account) resta permesso; stripeEvents e playPurchases restano chiuse.
+  Per questo entrando l'app non toglie più isPremium e plan dei profili della 1.0 (`src/services/account.js`): il
+  salvataggio sarebbe fallito tutto.
+- App (`src/App.jsx`): `app2.premium.sub` (scrivibile dall'utente) non dà più il Premium. La prova gratuita resta com'era.
+  Il vecchio Premium di Google Play (src "play", scritto dall'app prima del 12/12) si toglie solo con una risposta certa
+  (abbonamento attivo, scaduto, non valido, di un altro account, o Google Play non ne vede nessuno); senza rete, con 503
+  o a tempo scaduto (15 s) resta, al massimo 7 giorni dal primo tentativo (salvato sul telefono, `bt-legacy-play`).
+- Rinnovi: Premium di Google Play con 3 giorni di tolleranza dopo premiumUntil; all'apertura (anche sul sito), se è
+  scaduto, una volta per sessione `play-verify` con `refresh: true`, poi si rilegge il profilo.
+- Acquisto con l'app aperta: il plugin (@capgo/native-purchases 8.9.6) ha l'avviso degli acquisti solo su iOS, quindi la
+  sync riparte quando l'app torna davanti (al massimo una volta al minuto). Acquisto e sync uno alla volta
+  (`src/services/billing.js`).
+- Premium della 1.0: `api/premium-migrate.js` (solo admin, admins/<email>): chi ha app2.premium.sub (non Google Play) o
+  isPremium senza fonte e senza Premium del server riceve legacyPremium e premiumSource "legacy", isPremium true,
+  premiumUntil null (senza scadenza; `premiumOf` in `api/_lib/pay.js`). Tasto "Sposta i Premium vecchi" nel Pannello
+  Admin, scheda PROMO; si può ripremere (chi è già spostato si salta; se dice "Ne restano", premere di nuovo).
+- Elimina account (`api/delete-account.js`): annulla tutti gli abbonamenti di `stripe.subs` non finiti, non solo
+  stripeSubscriptionId.
+Cosa deve fare Edoardo: 1) incollare `docs/firestore.rules` nella console di Firebase (Firestore, Regole, Pubblica);
+2) dopo aver pubblicato su Vercel e aggiornato l'app, aprire il Pannello Admin, PROMO, e premere una volta "Sposta i
+Premium vecchi" (subito: finché non lo premi chi aveva il Premium della 1.0 non lo vede). Serve FIREBASE_SERVICE_ACCOUNT
+su Vercel (c'è già per i pagamenti).
+Verified: `node test/unit/billing.test.js && node test/unit/play-verify.test.js && node test/unit/delete-account.test.js && node test/unit/payments-api.test.js && node test/unit/premium-migrate.test.js && node test/unit/account.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run86-pro-pagamenti run102-premium run70-sistemazioni run33-playstore run153-fanta-oscar run31-account` e le regole con l'emulatore (COMMON: RULES_OLD = regole del commit 8e9e1a3)

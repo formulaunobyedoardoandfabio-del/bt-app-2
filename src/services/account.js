@@ -176,8 +176,11 @@ function createAccount({
     // Con un abbonamento Stripe dell'app di prima (stripeSubscriptionId) isPremium e plan li scrive il suo server (anche
     // per togliere il Premium alla disdetta): quelli restano. 12/12: anche quelli scritti dal server per Stripe o Google
     // Play (premiumSource, api/play-verify.js): mai spostati in app2.premium, che l'app può scrivere da sola.
+    // 12/12 revisione B: isPremium e plan li scrive solo il server (docs/firestore.rules: l'app non li può più togliere, e
+    // un salvataggio che li toglie fallirebbe tutto): restano sempre; il Premium della 1.0 lo sposta l'admin
+    // (api/premium-migrate.js).
     const stripe = !!doc.stripeSubscriptionId || doc.premiumSource === "stripe" || doc.premiumSource === "play";
-    const old = LEGACY_FIELDS.filter(k => doc[k] !== undefined && !(stripe && (k === "isPremium" || k === "plan")));
+    const old = LEGACY_FIELDS.filter(k => doc[k] !== undefined && k !== "isPremium" && k !== "plan");
     if (!old.length) return doc;
     const patch = {}, app2 = doc.app2 && typeof doc.app2 === "object" ? doc.app2 : {};
     if (!doc.name && typeof doc.nick === "string" && doc.nick.trim()) patch.name = doc.nick.trim();

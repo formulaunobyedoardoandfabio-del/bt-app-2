@@ -160,6 +160,19 @@ t('revisione A, premiumOf: Premium se almeno una fonte è attiva, premiumUntil l
   assert.strictEqual(premiumOf({}, now).isPremium, false);
 });
 
+// 12/12 revisione B: il Premium della 1.0 spostato dall'admin (api/premium-migrate.js) vale senza scadenza, anche se
+// intanto un'altra fonte finisce; uno Stripe vecchio (campi piatti) non diventa attivo per via di isPremium.
+t('revisione B, premiumOf: fonte "legacy" attiva e senza scadenza, vince sulle altre', () => {
+  const now = NOW, d = 864e5;
+  const legacy = { isPremium: true, premiumSource: 'legacy', premiumUntil: null, plan: 'stagione' };
+  assert.deepStrictEqual(premiumOf({ legacyPremium: { at: 1 } }, now), legacy);
+  assert.deepStrictEqual(premiumOf({ legacyPremium: { at: 1 }, play: { status: 'inactive', until: now - d, plan: 'mese' }, stripe: { subs: { sub_1: { status: 'canceled', until: now - d } } } }, now), legacy);
+  assert.deepStrictEqual(premiumOf({ legacyPremium: { at: 1 }, play: { status: 'active', until: now + 9 * d, plan: 'mese' } }, now + 400 * d), legacy, 'anni dopo vale ancora');
+  assert.deepStrictEqual(premiumOf({ premiumSource: 'legacy', isPremium: true }, now), legacy);
+  assert.strictEqual(premiumOf({ legacyPremium: 'sì' }, now).isPremium, false, 'solo l\'oggetto scritto dal server');
+  assert.strictEqual(premiumOf({ isPremium: true, premiumSource: 'legacy', stripeSubscriptionId: 'sub_9' }, now).premiumSource, 'legacy');
+});
+
 t('webhook: disdetta → Premium tolto; firma sbagliata → 400 e niente scritto; caffè → niente scritto', async () => {
   const g = fakeGoogle();
   const h = createWebhook({ fetchImpl: g.fetchImpl, env: { STRIPE_WEBHOOK_SECRET: SECRET, FIREBASE_SERVICE_ACCOUNT: SA }, now: () => NOW });

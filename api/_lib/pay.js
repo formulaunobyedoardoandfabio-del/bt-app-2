@@ -273,7 +273,7 @@ function stripeOf(d) {
   const s = d && d.stripe;
   if (s && typeof s === "object" && s.subs && typeof s.subs === "object") return { subs: s.subs, customerId: s.customerId || null };
   const subs = {};
-  if (d && d.stripeSubscriptionId) subs[d.stripeSubscriptionId] = { status: d.isPremium === true && d.premiumSource !== "play" ? "active" : "canceled", until: (d.premiumSource === "stripe" && Number(d.premiumUntil)) || null, plan: d.plan || "stagione", at: Number(d.stripeEventAt) || 0 };
+  if (d && d.stripeSubscriptionId) subs[d.stripeSubscriptionId] = { status: d.isPremium === true && d.premiumSource !== "play" && d.premiumSource !== "legacy" ? "active" : "canceled", until: (d.premiumSource === "stripe" && Number(d.premiumUntil)) || null, plan: d.plan || "stagione", at: Number(d.stripeEventAt) || 0 };
   return { subs, customerId: (d && d.stripeCustomerId) || null };
 }
 function playOf(d, now) {
@@ -281,7 +281,10 @@ function playOf(d, now) {
   if (d && d.premiumSource === "play") return { status: d.isPremium === true && Number(d.premiumUntil) > now ? "active" : "inactive", until: Number(d.premiumUntil) || null, plan: d.plan || "stagione" };
   return null;
 }
+// 12/12 revisione B: Premium della 1.0 spostato dall'admin (api/premium-migrate.js): legacyPremium: { at }, attivo e
+// senza scadenza (premiumSource "legacy", premiumUntil null), e vince sulle altre fonti.
 function premiumOf(d, now) {
+  if (d && ((d.legacyPremium && typeof d.legacyPremium === "object") || d.premiumSource === "legacy")) return { isPremium: true, premiumSource: "legacy", premiumUntil: null, plan: PLANS.includes(d.plan) ? d.plan : "stagione" };
   const srcs = Object.values(stripeOf(d).subs).filter(s => s && typeof s === "object")
     .map(s => ({ source: "stripe", on: STRIPE_ON.includes(s.status), until: Number(s.until) || null, plan: s.plan }));
   const p = playOf(d, now);

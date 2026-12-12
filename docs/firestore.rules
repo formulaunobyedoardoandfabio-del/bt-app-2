@@ -21,17 +21,18 @@ service cloud.firestore {
     function isMe(userId) {
       return isAuthenticated() && (request.auth.uid == userId || (hasEmail() && myEmail() == userId));
     }
-    // Campi che scrive solo il server (pagamenti: Stripe con api/stripe-webhook.js, Google Play con api/play-verify.js) o
-    // l'admin: l'utente può lasciarli come sono o toglierli (l'app toglie i campi vecchi della 1.0), non metterli né
-    // cambiarli. 12/12: + stripeEventAt (ordine degli avvisi di Stripe). Le raccolte stripeEvents e playPurchases non hanno
-    // regole: le usa solo il server.
-    function keeps(k) {
-      return !(k in request.resource.data) ||
-        (resource != null && k in resource.data && request.resource.data[k] == resource.data[k]);
+    // Campi che scrive solo il server (pagamenti: Stripe con api/stripe-webhook.js, Google Play con api/play-verify.js,
+    // Premium della 1.0 con api/premium-migrate.js) o l'admin: l'utente non li mette, non li cambia e non li toglie.
+    // 12/12 revisione B: prima l'utente poteva toglierli, e togliendo premiumSource e premiumUntil restava isPremium senza
+    // scadenza (Premium per sempre). Cancellare tutto il profilo (Elimina account) resta permesso. Le raccolte
+    // stripeEvents e playPurchases non hanno regole: le usa solo il server.
+    function serverKeys() {
+      return ['isAdmin', 'isPremium', 'plan', 'premiumSource', 'premiumUntil', 'stripe', 'play', 'legacyPremium',
+        'stripeSubscriptionId', 'stripeCustomerId', 'stripeEventAt'];
     }
     function serverFieldsKept() {
-      return keeps('isAdmin') && keeps('isPremium') && keeps('plan') && keeps('premiumSource') &&
-        keeps('premiumUntil') && keeps('stripeSubscriptionId') && keeps('stripeCustomerId') && keeps('stripeEventAt');
+      return resource == null ? !request.resource.data.keys().hasAny(serverKeys())
+        : !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverKeys());
     }
 
     // 1. ADMINS: ognuno legge il proprio documento; il resto solo gli admin
