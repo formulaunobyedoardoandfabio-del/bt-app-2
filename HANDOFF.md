@@ -1963,18 +1963,19 @@ Inventario (chiave → cosa si fa):
 | shared/bt-feedback-*, shared/bt-lettera-* con user == email | email | cancellati |
 | shared/bt-promo: codici personali (to = impronta SHA-256 dell'email) | email | tolti: gli usati stavano nel profilo, un account nuovo li riuserebbe |
 | fanta/profilo-<aid> (profilo pubblico, ELO) | aid = impronta dell'email | cancellato |
-| shared/bt-chat-* (5 stanze) e bt-chat: messaggi, reazioni, profili; senza aid col suo nome | aid | tolti |
+| shared/bt-chat-* (5 stanze) e bt-chat: messaggi, reazioni, profili col suo aid | aid | tolti (i vecchi senza aid restano: col solo nome potrebbero essere di un altro) |
 | shared/bt-chat-reports: fatte da lui o sui suoi messaggi | aid | tolte |
-| fanta/lega-<codice> (le leghe di app2.leagues) | aid | anonimizzato: posto vuoto (gone, niente nome, squadra, storia), creatore tolto se era lui |
+| fanta/lega-<codice> (quelle di app2.leagues e quelle dove ha ancora un posto, anche lasciate prima: query `members.<aid>.gone` IN [true, false]) | aid | anonimizzato: posto vuoto (gone, niente nome, squadra, storia) solo dove il posto c'era, creatore tolto se era lui |
 | fanta/pitswipe-voti | aid | tolti i suoi voti |
 | fanta/pitswipe-sfide | aid | tolte le sfide fatte e ricevute, con le risposte |
 | pair/<codice> (Collega PC) con owner == uid | uid | cancellati |
 | f1pass/<impronta del telefono> con uid | uid | cancellati |
-| promouse/<codice>_<uid> (codici dei nuovi account) | uid | cancellati |
+| promouse/<codice>_<uid> (codici dei nuovi account): con `uid` nel documento (api/promo.js lo scrive dal 12/12) o di un codice ancora in bt-promo | uid | cancellati |
+| playPurchases/<impronta del token di Google Play> con email == la sua | email | cancellati |
 | avvento/<anno>_<uid>_<casella> | uid | cancellati |
 | advcode/<codice> con uid | uid | "self" cancellato; "regalo" resta valido per l'amico, senza uid |
 | advuse/<codice> con uid | uid | resta "usato" (niente doppio uso), senza uid |
-| Abbonamento Stripe (users/<email>.stripeSubscriptionId) | email | annullato; già finito conta come annullato |
+| Abbonamento Stripe (users/<email>.stripeSubscriptionId) | email | annullato; già finito conta come annullato; senza chiave o sconosciuto a Stripe (404) "pending" con l'ID nel log di Vercel |
 | Account di Authentication | uid | cancellato per ultimo |
 | Telefono: ultimo account, profilo, bloccati, chat lette, F1 Pass, bt-pubprof-<aid> | | cancellati (come prima, più bt-pubprof) |
 
@@ -1986,14 +1987,41 @@ nessun codice del telefono nel database (tema "novita" di Google). Il cliente St
 
 Cosa deve fare Edoardo:
 - Su Vercel ci sono già `FIREBASE_SERVICE_ACCOUNT` e `STRIPE_SECRET_KEY`: niente di nuovo. Se manca `STRIPE_SECRET_KEY`
-  l'eliminazione va lo stesso e risponde `stripe: "pending"`: l'abbonamento va annullato a mano da Stripe (cerca l'email).
+  l'eliminazione va lo stesso e risponde `stripe: "pending"`: l'abbonamento va annullato a mano da Stripe. L'ID
+  (`sub_...`) è nei log della funzione su Vercel: "delete-account: abbonamento Stripe da annullare a mano: sub_...".
 - L'account di servizio deve poter cancellare utenti di Authentication: quello "firebase-adminsdk" scaricato dalla
   console di Firebase lo può già. Se è un altro, in Google Cloud → IAM gli serve il ruolo "Firebase Authentication Admin".
 - Regole di Firestore: nessun cambio.
 
 Prove: `test/unit/delete-account.test.js` (nuova, 10), `test/unit/account.test.js` (+4). run9 fallisce anche senza
 queste modifiche ("giro completo: manca: RACE"), da guardare a parte.
-Verified: `node test/unit/delete-account.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh account oauth-login delete-account run8 run10 run31-account run32-chat run33-playstore run109-terminale run142-google-github`
+
+Revisione (12/12, dopo la rilettura del Job 18):
+- Email non verificata: il gettone prova solo l'uid, e chiunque può creare un account di Authentication con l'email di un
+  altro. Il server tocca i dati dell'email e dell'aid solo se users/<email> ha `uid` uguale a quello del gettone e non
+  ha più `pw`; profilo di un altro uid, senza uid o con pw: 403 `not-owner` e niente cancellato (l'app scrive "Questo
+  profilo non risulta collegato al tuo accesso..."). Profilo che non c'è: solo dati dell'uid e Authentication.
+- Accesso recente anche sul server: `auth_time` del gettone entro 5 minuti, altrimenti 401 `recent-login` (l'app conferma
+  la password, o Google/GitHub, subito prima).
+- Il profilo non si ricrea più durante l'eliminazione: `AppData.freezeUserData(email)` (src/services/appdata.js) butta i
+  salvataggi in attesa, i nuovi e quelli di `flushUserData` (timer della rete, nuova conferma), e aspetta quello già
+  partito; lo toglie `resetUser` in App.jsx o l'eliminazione non riuscita.
+- Eliminazione fatta dall'app (server assente) con `stripeSubscriptionId` nel profilo: si ferma prima di cancellare
+  ("Hai un abbonamento attivo: riprova più tardi, il server non risponde"), perché solo il server annulla Stripe.
+- `createDeleteServer`: i 25 secondi valgono anche per leggere la risposta; scaduti, la richiesta si interrompe
+  (AbortController) e l'app NON cancella da sé (il server potrebbe star ancora lavorando): "riprova". Cancella da sé solo
+  se la richiesta non parte (niente rete), con 503 o con una risposta che non è della funzione.
+- Leghe: anche quelle lasciate prima (trovate per membro), mai un posto "uscito" creato dove non c'era; `FantaL.leaveLeague`
+  ora toglie anche nome, squadra e storia. Chat: niente più pulizia "per nome" dei messaggi senza aid. Stripe 404 =
+  "pending" (non "annullato"). Inventario: + playPurchases; promouse anche per uid (api/promo.js scrive ora `uid`).
+- Lacune note: (1) promouse/<codice>_<uid> scritti prima di oggi per codici già tolti da bt-promo non hanno l'uid nel
+  documento: si trovano solo leggendo tutta la raccolta, non lo fa (contengono solo l'ora d'uso). (2) La vecchia raccolta
+  `chat/**` (regola ancora in docs/firestore.rules) non la scrive nessuna versione dell'app di oggi né della 2.0: forma dei
+  documenti sconosciuta, non si tocca; se Edoardo vede documenti lì dentro nella console, vanno guardati a mano.
+  (3) Le regole di Firestore permettono ancora a chi ha un account con l'email di un altro di leggere e cancellare
+  users/<quell'email> dal telefono (non controllano `email_verified`): da sistemare a parte.
+- Edoardo: niente di nuovo da configurare.
+Verified: `node test/unit/delete-account.test.js && node test/unit/account.test.js && node test/unit/play-verify.test.js && node test/unit/appdata.test.js && node test/unit/fantaleague.test.js && node test/build-test.js && JOBS=2 timeout 590 bash test/logs/run-some.sh run31-account run32-chat run33-playstore run142-google-github run10 run8`
 
 ## 12/12 Job 1: pagamenti che reggono (Stripe in ordine, Google Play controllato dal server)
 Problemi trovati: un avviso di Stripe doppio o arrivato in ritardo (un `customer.subscription.deleted` vecchio dopo un

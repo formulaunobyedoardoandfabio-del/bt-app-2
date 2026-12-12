@@ -304,8 +304,66 @@ t('createDeleteServer: POST con Bearer; null senza rete, con 503 o con una rispo
   assert.strictEqual(await with_(404, 'html').remove('tok'), null);
   assert.strictEqual(await with_(0, null, true).remove('tok'), null);
   assert.strictEqual(await with_(200, { ok: true }).remove(null), null, 'senza gettone non si chiama');
-  const slow = createDeleteServer({ fetchImpl: () => new Promise(() => {}), timeoutMs: 20 });
-  assert.strictEqual(await slow.remove('tok'), null, 'tempo scaduto');
+  // 12/12 revisione: tempo scaduto = il server potrebbe star ancora lavorando: niente eliminazione dall'app (non null)
+  const slow = createDeleteServer({ fetchImpl: () => new Promise(() => {}), timeoutMs: 20, graceMs: 20 });
+  assert.deepStrictEqual(await slow.remove('tok'), { ok: false, reason: 'timeout' }, 'tempo scaduto');
+});
+
+// Promessa che non si risolve entro ms: la prova fallisce invece di restare ferma.
+const within = (p, ms = 2000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('ferma oltre ' + ms + ' ms')), ms))]);
+
+t('createDeleteServer: il tempo massimo vale anche per leggere la risposta; scaduto si interrompe la richiesta e non si cancella dall\'app', async () => {
+  const { createDeleteServer } = require('../../src/services/account');
+  // risposta arrivata ma il corpo non arriva mai
+  const body = createDeleteServer({ fetchImpl: async () => ({ status: 200, json: () => new Promise(() => {}) }), timeoutMs: 20, graceMs: 20 });
+  assert.deepStrictEqual(await within(body.remove('tok')), { ok: false, reason: 'timeout' });
+  // la richiesta si interrompe con AbortController
+  let sig = null;
+  const abortable = createDeleteServer({ timeoutMs: 20, graceMs: 200, fetchImpl: (url, opt) => new Promise((_, rej) => { sig = opt.signal; opt.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))); }) });
+  assert.deepStrictEqual(await within(abortable.remove('tok')), { ok: false, reason: 'timeout' });
+  assert.ok(sig && sig.aborted, 'richiesta interrotta');
+  // una risposta della funzione che arriva mentre si chiude la richiesta vale
+  const lateOk = createDeleteServer({ timeoutMs: 20, graceMs: 200, fetchImpl: () => new Promise(res => setTimeout(() => res({ status: 200, json: async () => ({ ok: true, removed: {}, stripe: 'none' }) }), 40)) });
+  assert.deepStrictEqual(await within(lateOk.remove('tok')), { ok: true, removed: {}, stripe: 'none' });
+  // senza rete (la richiesta non parte) resta null: l'app cancella da sé
+  const offline = createDeleteServer({ timeoutMs: 1000, fetchImpl: async () => { throw new TypeError('Failed to fetch'); } });
+  assert.strictEqual(await within(offline.remove('tok')), null);
+});
+
+t('eliminazione: server che non risponde in tempo → "delete-failed" e nessuna pulizia dell\'app (il server potrebbe star cancellando)', async () => {
+  const c = ctx();
+  const seen = [];
+  const late = { calls: [], remove: async tok => { late.calls.push(tok); return { ok: false, reason: 'timeout' }; } };
+  const A = make({ cleanups: [async u => { seen.push(u.email); }], server: late });
+  await A.register({ name: 'Fabio', email: 'f@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true });
+  await assert.rejects(A.deleteAccount('abcdef12'), e => e.code === 'delete-failed');
+  assert.strictEqual(late.calls.length, 1);
+  assert.deepStrictEqual(seen, []);
+  assert.ok(c.fs('users/f@b.it') && c.auth().users['f@b.it'], 'niente cancellato dall\'app');
+  // profilo non di questo accesso (403 del server): lo dice
+  const owner = make({ server: { remove: async () => ({ ok: false, reason: 'not-owner' }) } });
+  await owner.login('f@b.it', 'abcdef12');
+  const err = await owner.deleteAccount('abcdef12').then(() => null, e => e);
+  assert.strictEqual(err && err.code, 'delete-owner');
+  assert.strictEqual(messageOf(err), MESSAGES['delete-owner']);
+  assert.ok(c.fs('users/f@b.it'));
+});
+
+t('eliminazione dall\'app (server assente) con un abbonamento Stripe: si ferma prima di cancellare, con il suo messaggio', async () => {
+  const c = ctx();
+  const seen = [];
+  const A = make({ cleanups: [async u => { seen.push(u.email); }], server: fakeServer(c, null) });
+  await A.register({ name: 'Fabio', email: 'f@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true });
+  c.fake.setDoc('users/f@b.it', { ...c.fs('users/f@b.it'), stripeSubscriptionId: 'sub_123' });
+  c.fake.setDoc('resets/f@b.it', { code: '123456', exp: 1 });
+  const err = await A.deleteAccount('abcdef12').then(() => null, e => e);
+  assert.strictEqual(err && err.code, 'stripe-active');
+  assert.strictEqual(messageOf(err), 'Hai un abbonamento attivo: riprova più tardi, il server non risponde');
+  assert.deepStrictEqual(seen, [], 'nessuna pulizia');
+  assert.strictEqual(c.fs('users/f@b.it').stripeSubscriptionId, 'sub_123', 'il profilo con l\'abbonamento resta');
+  assert.ok(c.fs('resets/f@b.it'));
+  assert.ok(c.auth().users['f@b.it']);
+  assert.strictEqual(A.current().email, 'f@b.it');
 });
 
 t('accesso con email e password non acceso nella console di Firebase: lo dice (non "errore di connessione")', async () => {

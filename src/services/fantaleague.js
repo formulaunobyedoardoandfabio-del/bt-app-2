@@ -87,7 +87,8 @@ function createFantaLeague({ fetch: f = (...a) => fetch(...a), now = () => Date.
       await dbSet("fanta", docId(c), { members: { [me.aid]: { name: me.name, team: me.team || "", log: FS.cleanLog(log).slice(-LOG_MAX), bonus: bonusOk(me.bonus), gone: false } } }).catch(() => {});
     }
   }
-  const leaveLeague = (code, aid) => (codeOk(code) ? dbSet("fanta", docId(code), { members: { [aid]: { gone: true } } }) : Promise.resolve());
+  // 12/12: chi esce non lascia nella lega nome, squadra e storia (come cleanupFor); se rientra joinLeague li riscrive.
+  const leaveLeague = (code, aid) => (codeOk(code) ? dbSet("fanta", docId(code), { members: { [aid]: { gone: true, name: "", team: "", log: [], bonus: 0 } } }) : Promise.resolve());
   const renameLeague = (code, name) => { const n = String(name || "").trim().slice(0, 40); return n && codeOk(code) ? dbSet("fanta", docId(code), { name: n }) : Promise.resolve(); };
 
   // Classifica di una lega: punti veri di ogni membro (dalla sua storia e dai risultati), dal primo all'ultimo.

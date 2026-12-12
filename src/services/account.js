@@ -21,6 +21,10 @@ const MESSAGES = {
   "too-many": "Troppi tentativi: aspetta qualche minuto e riprova.",
   "need-password": "Per eliminare l'account scrivi la tua password.",
   "delete-failed": "Eliminazione non riuscita, controlla la connessione e riprova.",
+  // 12/12 (revisione del Job 18): senza il server l'app non può annullare Stripe; il server non tocca un profilo che non
+  // risulta di questo accesso (api/delete-account.js, 403 "not-owner").
+  "stripe-active": "Hai un abbonamento attivo: riprova più tardi, il server non risponde",
+  "delete-owner": "Questo profilo non risulta collegato al tuo accesso. Per eliminarlo scrivi a bt.formula1@gmail.com.",
   "reset-sent": "Ti abbiamo mandato un'email per scegliere una nuova password. Controlla anche lo spam.",
   "not-enabled": "L'accesso con email e password non è ancora attivo su Firebase (Authentication → Metodo di accesso).",
   "need-age": "Conferma di avere almeno 14 anni.",
@@ -80,23 +84,37 @@ function authErr(e) {
 }
 // 12/12 (Job 18): eliminazione fatta dal server (api/delete-account.js), che toglie anche ciò che l'app non può toccare
 // (abbonamento Stripe, codici, collegamenti) e cancella l'account di Authentication per ultimo. remove(idToken) dà la
-// risposta del server ({ ok, ... }) o null quando il server non c'è: niente rete, tempo scaduto, 503 (manca la
-// configurazione) o una risposta che non viene dalla funzione. Con null l'app cancella da sé, come prima.
+// risposta del server ({ ok, ... }) o null quando il server di sicuro non c'è: niente rete (la richiesta non parte), 503
+// (manca la configurazione) o una risposta che non viene dalla funzione. Con null l'app cancella da sé, come prima.
+// Revisione: il tempo massimo (timeoutMs) vale anche per leggere la risposta. Scaduto, la richiesta si interrompe
+// (AbortController) e si aspetta al massimo graceMs che si chiuda; il server però potrebbe star ancora cancellando,
+// quindi { ok: false, reason: "timeout" } (si riprova), mai l'eliminazione fatta dall'app nello stesso momento.
 const DELETE_API = "https://bt-app-2.vercel.app/api/delete-account";
-function createDeleteServer({ fetchImpl = (...a) => fetch(...a), url = DELETE_API, timeoutMs = 25000 } = {}) {
+function createDeleteServer({ fetchImpl = (...a) => fetch(...a), url = DELETE_API, timeoutMs = 25000, graceMs = 3000 } = {}) {
+  const LATE = {};
+  const fromFunction = out => !!out && !!out.j && typeof out.j === "object" && typeof out.j.ok === "boolean";
   async function remove(idToken) {
     if (!idToken) return null;
-    let timer;
-    try {
-      const r = await Promise.race([
-        fetchImpl(url, { method: "POST", headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" }, body: "{}" }),
-        new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), timeoutMs); }),
-      ]);
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const work = (async () => {
+      const r = await fetchImpl(url, { method: "POST", headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" }, body: "{}", ...(ctl ? { signal: ctl.signal } : {}) });
       let j = null;
       try { j = await r.json(); } catch (e) { j = null; }
-      if (!j || typeof j !== "object" || typeof j.ok !== "boolean" || r.status === 503) return null;
-      return j;
-    } catch (e) { return null; } finally { clearTimeout(timer); }
+      return { r, j };
+    })();
+    let timer, out;
+    try { out = await Promise.race([work, new Promise(res => { timer = setTimeout(() => res(LATE), timeoutMs); })]); }
+    catch (e) { return null; }   // la rete non c'è: la richiesta non è arrivata, l'app cancella da sé
+    finally { clearTimeout(timer); }
+    if (out === LATE) {
+      if (ctl) { try { ctl.abort(); } catch (e) {} }
+      let t2;
+      out = await Promise.race([work.catch(() => null), new Promise(res => { t2 = setTimeout(() => res(null), graceMs); })]);
+      clearTimeout(t2);
+      if (!fromFunction(out)) return { ok: false, reason: "timeout" };   // una risposta arrivata proprio ora vale
+    }
+    if (!fromFunction(out) || out.r.status === 503) return null;
+    return out.j;
   }
   return { remove };
 }
@@ -488,16 +506,25 @@ function createAccount({
     let tok = null;
     if (server) { try { tok = fbUser.getIdToken ? await fbUser.getIdToken() : null; } catch (e) { tok = null; } }
     const done = tok ? await server.remove(tok) : null;
-    if (done && !done.ok) throw mkErr("delete-failed");   // il server ha risposto ma un passo non è riuscito: si riprova
+    // Il server ha risposto ma un passo non è riuscito (o non ha risposto in tempo e potrebbe star ancora lavorando): si
+    // riprova. Profilo non di questo accesso: lo dice.
+    if (done && !done.ok) throw mkErr(done.reason === "not-owner" ? "delete-owner" : "delete-failed");
     if (done) { try { await auth.signOut(); } catch (e) {} }   // l'account non c'è più: si chiude la sessione del telefono
     else {
       try {
         let timer;
         await Promise.race([
-          (async () => { for (const c of cleanups) await c(u); await dbDelete("resets", u.email); await dbDelete("users", u.email); })(),
+          (async () => {
+            // 12/12 revisione: l'app non può annullare l'abbonamento Stripe (lo fa solo il server): con un abbonamento il
+            // profilo (che ne tiene l'ID) non si cancella, altrimenti Stripe continuerebbe ad addebitare.
+            const prof = await dbGet("users", u.email);
+            if (prof && prof.stripeSubscriptionId) throw mkErr("stripe-active");
+            for (const c of cleanups) await c(u);
+            await dbDelete("resets", u.email); await dbDelete("users", u.email);
+          })(),
           new Promise((_, rej) => { timer = setTimeout(() => rej(mkErr("timeout")), 20000); }),
         ]).finally(() => clearTimeout(timer));
-      } catch (e) { throw mkErr("delete-failed"); }
+      } catch (e) { throw e && e.code === "stripe-active" ? e : mkErr("delete-failed"); }
       // Il profilo è già cancellato: se Firebase vuole un accesso più recente si conferma di nuovo e si riprova una volta,
       // così non resta un account senza profilo ("Email già registrata" a chi si iscrive di nuovo).
       const del = async () => { try { await fbUser.delete(); return null; } catch (e) { return (e && e.code) || "x"; } };

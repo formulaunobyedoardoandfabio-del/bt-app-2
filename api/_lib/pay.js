@@ -195,9 +195,10 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
   // Come val, ma anche elenchi e oggetti (il membro di una lega).
   const dval = v => (Array.isArray(v) ? { arrayValue: { values: v.map(dval) } }
     : v && typeof v === "object" ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dval(x)])) } } : val(v));
-  // Documenti di <col> con field == value: [{ id, data }].
-  async function queryDocs(col, field, value, limit = 300) {
-    const r = await fetchImpl(`${base()}:runQuery`, { method: "POST", headers: await auth(), body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: val(value) } }, limit } }) });
+  // Documenti di <col> con field == value: [{ id, data }]. field può essere un percorso "a.b.c"; con op "IN" value è un
+  // elenco (12/12 revisione: le leghe di cui si è membri, "members.<aid>.gone" IN [true, false]).
+  async function queryDocs(col, field, value, limit = 300, op = "EQUAL") {
+    const r = await fetchImpl(`${base()}:runQuery`, { method: "POST", headers: await auth(), body: JSON.stringify({ structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: field }, op, value: dval(value) } }, limit } }) });
     if (!r.ok) throw fsErr();
     const j = await r.json();
     return (Array.isArray(j) ? j : []).filter(x => x && x.document && x.document.name)

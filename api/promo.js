@@ -80,7 +80,8 @@ function createPromo({ fetchImpl = fetchT, env = process.env, now = () => Date.n
       if (!hit) return send(res, 200, { ok: false, reason: "nessuno" });
       if (!PR.freshEnough(hit, u.created, now())) return send(res, 200, { ok: false, reason: "vecchio" });
       const userId = code + "_" + u.uid, devId = code + "_" + G.secretHash("promo", device);
-      if (!(await G.createDoc("promouse", userId, { at: now() }))) return send(res, 200, { ok: false, reason: "usato" });
+      // 12/12: anche l'uid nel documento, così l'eliminazione dell'account lo trova pure quando il codice non c'è più.
+      if (!(await G.createDoc("promouse", userId, { at: now(), uid: u.uid }))) return send(res, 200, { ok: false, reason: "usato" });
       if (!(await G.createDoc("promodev", devId, { at: now() }))) {
         await G.delDoc("promouse", userId).catch(() => {});   // il telefono l'ha già usato: l'account resta libero
         return send(res, 200, { ok: false, reason: "dispositivo" });

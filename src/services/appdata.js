@@ -174,6 +174,8 @@ function createAppData({ fb = FB } = {}) {
   // Un documento che non c'è in base non si è mai potuto leggere.
   const base = new Map();
   const pending = new Map();        // email → { patch, timer, waiters }
+  const writing = new Map();        // email → scrittura dei dati personali già partita
+  const frozen = new Set();         // 12/12: account in eliminazione (freezeUserData): niente salvataggi
   const docsOf = kinds => [...new Set(kinds.flatMap(k => KINDS[k].docs))];
   const isFresh = kind => KINDS[kind].docs.every(d => base.has(d));
   // Valore per l'app dai documenti com'erano su Firebase (null = manca: vale quello di serie).
@@ -289,6 +291,7 @@ function createAppData({ fb = FB } = {}) {
   // Unisce la modifica a quelle in attesa e salva tutto delay ms dopo l'ultima. La promessa si risolve quando è salvato;
   // se il salvataggio non riesce rifiuta, e la modifica resta in attesa per il prossimo tentativo.
   function saveUserData(email, patch, delay = USER_SAVE_MS) {
+    if (frozen.has(email)) return Promise.reject(mkErr("frozen"));
     const p = pending.get(email) || { patch: {}, timer: null, waiters: [] };
     Object.assign(p.patch, pickUser(patch));
     pending.set(email, p);
@@ -299,20 +302,37 @@ function createAppData({ fb = FB } = {}) {
     const p = pending.get(email);
     if (!p) return;
     pending.delete(email); clearTimeout(p.timer);
-    try {
-      // 14/11: ogni chiave dei dati personali si scrive intera (mergeFields), così quello che si toglie sparisce davvero.
-      const keys = Object.keys(p.patch), plain = keys.every(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
-      await fb.dbSet("users", email, { app2: p.patch }, plain && keys.length ? { fields: keys.map(k => "app2." + k) } : {});
-      p.waiters.forEach(w => w.res());
-    } catch (e) {
-      const cur = pending.get(email);   // modifiche arrivate intanto: le più nuove valgono di più
-      if (cur) cur.patch = { ...p.patch, ...cur.patch };
-      else pending.set(email, { patch: p.patch, timer: null, waiters: [] });
-      p.waiters.forEach(w => w.rej(e));
-    }
+    if (frozen.has(email)) { p.waiters.forEach(w => w.rej(mkErr("frozen"))); return; }
+    const job = (async () => {
+      try {
+        // 14/11: ogni chiave dei dati personali si scrive intera (mergeFields), così quello che si toglie sparisce davvero.
+        const keys = Object.keys(p.patch), plain = keys.every(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
+        await fb.dbSet("users", email, { app2: p.patch }, plain && keys.length ? { fields: keys.map(k => "app2." + k) } : {});
+        p.waiters.forEach(w => w.res());
+      } catch (e) {
+        const cur = pending.get(email);   // modifiche arrivate intanto: le più nuove valgono di più
+        if (cur) cur.patch = { ...p.patch, ...cur.patch };
+        else if (!frozen.has(email)) pending.set(email, { patch: p.patch, timer: null, waiters: [] });
+        p.waiters.forEach(w => w.rej(e));
+      }
+    })();
+    writing.set(email, job);
+    try { await job; } finally { if (writing.get(email) === job) writing.delete(email); }
   }
   // Salva subito quello che è in attesa (per esempio prima di uscire dall'account).
   const flushUserData = () => Promise.all([...pending.keys()].map(writeUser));
+  // 12/12 (revisione del Job 18): account in eliminazione. Da qui i salvataggi dei dati personali di questa email (anche
+  // quelli del timer della rete, di flushUserData e durante una nuova conferma dell'accesso) si buttano finché
+  // unfreezeUserData non lo toglie: con la scrittura "merge" ricreerebbero users/<email> mentre si cancella. Butta quelli
+  // in attesa e aspetta quello già partito, se c'è.
+  async function freezeUserData(email) {
+    frozen.add(email);
+    cancelUserData(email);
+    const job = writing.get(email);
+    if (job) await job;
+  }
+  // Toglie il blocco di un'email (eliminazione non riuscita), o di tutte senza email (account chiuso: resetUser in App.jsx).
+  const unfreezeUserData = email => { if (email) frozen.delete(email); else frozen.clear(); };
   // Butta le modifiche in attesa di un account (per esempio quando lo si elimina: non devono ricrearlo).
   function cancelUserData(email) {
     const p = pending.get(email);
@@ -326,7 +346,7 @@ function createAppData({ fb = FB } = {}) {
     await fb.dbSet("users", email, { app2: {} });
   }
 
-  return { loadShared, sharedCached, staleKinds, saveShared, ensureTrophyDoc, appendNotif, removeNotif, loadBluff, tagBluff, untagBluff, loadUserData, saveUserData, flushUserData, cancelUserData, clearUserData };
+  return { loadShared, sharedCached, staleKinds, saveShared, ensureTrophyDoc, appendNotif, removeNotif, loadBluff, tagBluff, untagBluff, loadUserData, saveUserData, flushUserData, cancelUserData, clearUserData, freezeUserData, unfreezeUserData };
 }
 
 // I valori di serie di tutti i contenuti, già convertiti per l'app: quelli che si vedono finché Firebase non risponde.

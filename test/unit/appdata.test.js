@@ -488,6 +488,51 @@ t('cancelUserData: le modifiche in attesa non si salvano più (account eliminato
   assert.strictEqual(firebase.__fake.doc('users/a@b.it').app2, undefined);
 });
 
+t('12/12 freezeUserData: durante l\'eliminazione nessun salvataggio ricrea users/<email> (in attesa, nuovi o flush); unfreeze li riapre', async () => {
+  const { firebase } = setupWindow();
+  const A = D.createAppData();
+  const before = JSON.stringify(firebase.__fake.doc('users/a@b.it'));   // profilo di prova del Firebase finto, senza app2
+  const pend = A.saveUserData('a@b.it', { saved: ['n1'] }, 50);
+  await A.freezeUserData('a@b.it');
+  await assert.rejects(pend, e => e.code === 'cancelled', 'quello in attesa si butta');
+  // il server cancella il profilo; intanto l'app prova a salvare (cambio di un dato, timer della rete, nuova conferma)
+  await assert.rejects(A.saveUserData('a@b.it', { favTeam: 'ferrari' }, 0), e => e.code === 'frozen');
+  await A.flushUserData();
+  await wait(120);
+  assert.strictEqual(JSON.stringify(firebase.__fake.doc('users/a@b.it')), before, 'profilo riscritto durante l\'eliminazione');
+  assert.strictEqual(firebase.__fake.doc('users/a@b.it').app2, undefined);
+  // un altro account non è bloccato
+  await A.saveUserData('b@b.it', { favTeam: 'mclaren' }, 0);
+  assert.strictEqual(firebase.__fake.doc('users/b@b.it').app2.favTeam, 'mclaren');
+  // eliminazione non riuscita (o account chiuso): si salva di nuovo
+  A.unfreezeUserData('a@b.it');
+  await A.saveUserData('a@b.it', { favTeam: 'ferrari' }, 0);
+  assert.strictEqual(firebase.__fake.doc('users/a@b.it').app2.favTeam, 'ferrari');
+  A.freezeUserData('c@b.it'); A.unfreezeUserData();
+  await A.saveUserData('c@b.it', { favTeam: 'williams' }, 0);
+  assert.strictEqual(firebase.__fake.doc('users/c@b.it').app2.favTeam, 'williams', 'unfreeze senza email li toglie tutti');
+});
+
+t('12/12 freezeUserData aspetta la scrittura già partita', async () => {
+  const { firebase } = setupWindow();
+  const fb = { ...require('../../src/services/firebase') };
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const order = [];
+  fb.dbSet = async (...a) => { order.push('write-start'); await gate; await require('../../src/services/firebase').dbSet(...a); order.push('write-end'); };
+  const A = D.createAppData({ fb });
+  A.saveUserData('a@b.it', { saved: ['n1'] }, 0).catch(() => {});
+  await wait(10);
+  assert.deepStrictEqual(order, ['write-start']);
+  const fz = A.freezeUserData('a@b.it').then(() => order.push('frozen'));
+  await wait(10);
+  assert.deepStrictEqual(order, ['write-start'], 'il blocco non deve finire prima della scrittura');
+  release();
+  await fz;
+  assert.deepStrictEqual(order, ['write-start', 'write-end', 'frozen']);
+  assert.deepStrictEqual(firebase.__fake.doc('users/a@b.it').app2.saved, ['n1']);
+});
+
 t('clearUserData: via i dati personali dell\'account (anche quelli in attesa), il resto del profilo resta', async () => {
   const { firebase } = setupWindow();
   firebase.__fake.setDoc('users/a@b.it', { name: 'Tester', app2: { saved: ['n1'], votes: { home: 'norris' } } });

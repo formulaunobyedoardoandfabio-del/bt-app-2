@@ -69,6 +69,19 @@ t('lega: creata, un amico entra col codice, la storia della squadra va nel propr
   assert.deepStrictEqual((await L.loadLeague(lg.code)).members.map(m => m.name), ['Tester']);
 });
 
+t('12/12 uscire da una lega: il posto resta "uscito" senza nome, squadra e storia; rientrando si riscrivono', async () => {
+  const { firebase } = setupWindow();
+  const L = createFantaLeague({ fetch: fakeFetch(), now: () => NOW, store: mem() });
+  const lg = await L.createLeague('Amici', ME, [SQ]);
+  await L.joinLeague(lg.code, MARCO, [{ ...SQ, t: 20 }]);
+  await L.leaveLeague(lg.code, 'umarco');
+  const m = firebase.__fake.doc('fanta/lega-' + lg.code).members.umarco;
+  assert.deepStrictEqual({ gone: m.gone, name: m.name, team: m.team, log: m.log, bonus: m.bonus }, { gone: true, name: '', team: '', log: [], bonus: 0 });
+  assert.strictEqual(firebase.__fake.doc('fanta/lega-' + lg.code).members.ume.name, 'Tester', 'gli altri restano');
+  await L.joinLeague(lg.code, MARCO, [SQ]);
+  assert.deepStrictEqual((await L.loadLeague(lg.code)).members.map(x => x.name).sort(), ['Marco', 'Tester']);
+});
+
 t('classifica: punti dell\'ultimo GP con risultati per ognuno (null se quel GP non ha contato)', async () => {
   const L = createFantaLeague({ fetch: fakeFetch(), now: () => NOW, store: mem() });
   const two = [{ round: 1, race: { order: [{ id: 'leclerc', pos: 1, grid: 1 }, { id: 'hamilton', pos: 2, grid: 2 }] } }, { round: 2, race: { order: [{ id: 'hamilton', pos: 1, grid: 1 }, { id: 'leclerc', pos: 2, grid: 2 }] } }];

@@ -12081,7 +12081,8 @@ function App() {
     waitProfile.current = wait ? em : null;
     if (!wait) loadUser(em, seed);
   };
-  const resetUser = () => { userEmailRef.current = null; userReady.current = false; setEggFound(false); setUserEmail(null); setUserLoaded(null); AppData.USER_KEYS.forEach(k => { if (!PHONE_KEYS.includes(k)) userSet[k](USER_INIT[k]); }); };
+  // 12/12: qui si toglie anche il blocco dei salvataggi messo da deleteAccount (chi si iscrive di nuovo con la stessa email salva di nuovo).
+  const resetUser = () => { userEmailRef.current = null; userReady.current = false; AppData.unfreezeUserData(); setEggFound(false); setUserEmail(null); setUserLoaded(null); AppData.USER_KEYS.forEach(k => { if (!PHONE_KEYS.includes(k)) userSet[k](USER_INIT[k]); }); };
   // Dati personali non ancora letti da Firebase (avvio senza rete): finché non arrivano non si cambiano, altrimenti la
   // modifica, fatta sopra i valori di serie, andrebbe persa o cancellerebbe quelli veri (revisione della Fase B, I1).
   // Intanto si riprova a leggerli.
@@ -12889,9 +12890,12 @@ function App() {
   const deleteAccount = async pw => {
     const em = account ? account.email : null;
     await AppData.flushUserData().catch(() => {});
-    if (em) AppData.cancelUserData(em);   // 12/12: nessun salvataggio in attesa mentre il server cancella il profilo
-    await Account.deleteAccount(pw);
-    if (em) AppData.cancelUserData(em);   // niente salvataggi che ricreino l'account
+    // 12/12: da qui nessun salvataggio dei dati personali di questo account (né in attesa, né dal timer della rete, né
+    // durante una nuova conferma dell'accesso): ricreerebbe users/<email> mentre si cancella. Il blocco lo toglie
+    // resetUser, oppure subito qui sotto se l'eliminazione non riesce.
+    if (em) await AppData.freezeUserData(em);
+    try { await Account.deleteAccount(pw); }
+    catch (e) { if (em) AppData.unfreezeUserData(em); throw e; }
     setChatMsgs({}); setChatTick(n => n + 1);   // i suoi messaggi li ha già tolti la pulizia della chat: si rilegge
     resetUser();
     setBlocked([]); setSavedOnly(false);   // il Premium lo rimette come di serie resetUser (è un dato dell'account)
