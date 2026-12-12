@@ -392,7 +392,8 @@ function profOf(p) {
 // 25/10: link a una cosa dell'app nel messaggio (k): { t, id, ti, su, ln, s/a/b/n (Ghost Lap), u (team radio) }.
 // Solo testo e id: le foto le prende ogni telefono dai suoi dati (nessun indirizzo d'immagine da fuori); l'audio dei
 // team radio solo dal sito della F1. L'app di oggi vede solo il testo (txt).
-const LINK_TYPES = ["news", "race", "ghost", "radio", "driver", "team", "profile", "fanta", "games", "question"];
+// 12/12: "oscar" = i premi del Fanta Oscar di una lega (titolo, riga sotto, una riga per premio).
+const LINK_TYPES = ["news", "race", "ghost", "radio", "driver", "team", "profile", "fanta", "games", "question", "oscar"];
 const lineOk = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 function linkOf(k) {
   if (!isObj(k) || !LINK_TYPES.includes(k.t)) return null;

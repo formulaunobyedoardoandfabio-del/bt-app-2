@@ -2114,3 +2114,25 @@ risponde, senza chiave, 400 non FAILED_PRECONDITION, expireAt; account che non c
 tolleranza, scaduto → isPremium false, scaduto con Stripe attivo, refresh, legame di Google 409, conferma già fatta;
 account che non c'è: niente conferma), payments-api (+2). Le tre prove "insieme" falliscono col server di prima.
 Verified: `node test/unit/stripe-webhook-order.test.js && node test/unit/play-verify.test.js && node test/unit/payments-api.test.js && node test/unit/delete-account.test.js`
+
+## 12/12: Fanta Oscar 2026 (design "Sector 4: Fanta Oscar 2026")
+A stagione finita (`seasonOver`, 3 ore dopo il via dell'ultima gara) la pagina FANTA mette in cima la classifica finale
+della lega (i primi 3 e tu) con l'ingresso "FANTA OSCAR 2026"; la squadra 2026 resta da guardare (striscia PARC FERMÉ,
+niente cambi, nome bloccato). Ospiti e chi non ha una lega: niente di nuovo (solo il parc fermé). In piena stagione nulla.
+- Pagine (pezzo a parte `src/oscar/FantaOscar.jsx`, React.lazy come FineStagione): la serata (sipario), candidati con
+  la busta da aprire, vincitore, peggior scambio (senza busta, come nel design), tutti i premi. Testi e struttura del
+  design, stile dell'app; animazioni solo transform/opacity, ferme con "Rimuovi animazioni".
+- Premi (`src/logic/fantaoscar.js`, solo dati veri della lega: storia delle squadre + risultati di Jolpica; un premio
+  senza dati non c'è): Miglior acquisto (pilota entrato in squadra che da quel GP, finché è rimasto, ha fatto più punti;
+  senza "punti per milione": i prezzi pagati non sono nella storia), Peggior scambio (venduto che da quel GP a fine
+  stagione ha fatto più punti di chi è entrato al suo posto), Re del 2X, Ultimo secondo (cambi a meno di 5 minuti dalla
+  chiusura), Fedeltà assoluta (meno cambi, tra chi ha giocato almeno metà dei GP), Rimonta dell'anno (classifica coi
+  punti dei GP, senza bonus, solo tra chi ha giocato). Niente voti: i vincitori escono dai numeri. Contano i weekend con
+  gli orari delle sessioni (oggi dal GP 16), come i punti delle leghe.
+- Non fatti perché mancano dati o funzioni: badge "Mani di burro" nel profilo, premi in "Bacheca › Trofei".
+- Card per la chat: nuovo tipo di link "oscar" (compat.js `LINK_TYPES`, App `LINK_KINDS`/`LINK_SHEET`): si sceglie la
+  stanza e in chat la card si apre con una riga per premio. Le app vecchie vedono solo il testo.
+- Storia Instagram: immagine 1080×1920 su canvas; sul telefono menu di Android (Filesystem + Share), sul sito
+  condivisione del browser o download. Gli aiuti di condivisione sono passati da Wrapped.jsx a `src/ui/share-image.js`.
+Cosa deve fare Edoardo: niente (nessuna chiave, nessuna console). In fondo alla storia c'è il profilo Instagram di Admin.
+Verified: `node test/unit/fantaoscar.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run153-fanta-oscar run151-fine-stagione run150-wrapped run63-fanta run110-lega-bt run74-chat-link`

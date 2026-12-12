@@ -7,6 +7,7 @@
 import React, { useEffect, useRef } from "react";
 import { WR_CSS } from "./wrappedCss";
 import { summaryTiles, csvRows } from "../logic/wrapped";
+import { native, nativeShare } from "../ui/share-image";
 
 const n = (v, dd = 0) => { const [i, f] = (+v).toFixed(dd).split("."); return i.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (f ? "," + f : ""); };
 const sum = a => a.reduce((x, y) => x + y, 0);
@@ -144,18 +145,7 @@ function screens(d, ED) {
 
 // ---- immagini da condividere (1080×1920) disegnate su canvas
 function wrapText(x, t, X, Y, maxW, lh) { const w = String(t).replace(/<[^>]+>/g, "").split(" "); let line = "", y = Y; for (const k of w) { const tt = line ? line + " " + k : k; if (x.measureText(tt).width > maxW && line) { x.fillText(line, X, y); line = k; y += lh; } else line = tt; } x.fillText(line, X, y); return y + lh; }
-const blobToB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = rej; r.readAsDataURL(b); });
-const native = () => { try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) { return false; } };
-const plug = k => { try { return window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins[k] : null; } catch (e) { return null; } };
-
-// Sul telefono: il file va nella cache dell'app e si apre il menu di Android (condividi o salva dove vuoi).
-async function nativeShare(blob, name, title) {
-  const FS = plug("Filesystem"), SH = plug("Share");
-  if (!FS || !SH) throw new Error("plugin");
-  const w = await FS.writeFile({ path: name, data: await blobToB64(blob), directory: "CACHE" });
-  const uri = w && w.uri ? w.uri : (await FS.getUri({ path: name, directory: "CACHE" })).uri;
-  await SH.share({ title, files: [uri], dialogTitle: title });
-}
+// Sul telefono: il file va nella cache dell'app e si apre il menu di Android (src/ui/share-image.js, 12/12).
 
 function mount(root, w, opts) {
   const RM = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -1,13 +1,14 @@
 // FantaF1 (squadra, mercato, pronostici, leghe): spostato da App.jsx il 30/11 per alleggerire l'avvio.
 // Si carica con React.lazy (pezzo "fanta"), e App.jsx lo scarica da solo poco dopo l'avvio, così il tab si apre subito.
 // Quello che usa da App.jsx arriva dagli export in fondo ad App.jsx.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ClassificaLega from "./ClassificaLega";
 import { qZones, zoneOf } from "../logic/qzones";
 import BtLogic from "../logic/bt-logic";
 import { fx } from "../services/fx";
 import BtElo from "../logic/elo";
+import FO from "../logic/fantaoscar";
 import CIRCUITS from "../data/circuits.json";
 import { TypeText } from "../ui/effetti";
 import DriverLines from "../data/driver-lines";
@@ -275,7 +276,8 @@ function ChessDriverPicker({ slot, squad, stats, budget, listing = null, onPick,
 }
 
 // La tua squadra come in F1 Fantasy: chiusura con conto alla rovescia, nome, cambi gratis, budget, 5 piloti e 2 scuderie.
-function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, onToast, needAccount, standings, banner = true }) {
+// 12/12: frozen = anno della stagione finita: la squadra resta da guardare (PARC FERMÉ), niente cambi.
+function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, onToast, needAccount, standings, banner = true, frozen = null }) {
   const [picking, setPicking] = useState(null);   // { kind, slot }
   const [naming, setNaming] = useState(false);
   useBack(!!picking, () => setPicking(null));
@@ -284,8 +286,8 @@ function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, l
   const value = BtLogic.squadValue(squad, stats);
   const left = BtLogic.bank(squad, stats, budget, listing);   // 13/11: budget − quanto hai pagato (+ guadagni), non i prezzi di oggi
   const tr = BtLogic.transfers(base, squad, freeTransfers);
-  const locked = lock.locked;
-  const guard = fn => (...a) => { if (needAccount()) return; if (locked) { onToast(`Squadra bloccata fino alla fine della gara`); return; } fn(...a); };
+  const locked = lock.locked || !!frozen;
+  const guard = fn => (...a) => { if (needAccount()) return; if (locked) { onToast(frozen ? `Stagione ${frozen} finita: la squadra resta in parc fermé` : `Squadra bloccata fino alla fine della gara`); return; } fn(...a); };
   const setSlot = (kind, slot, id) => setSquad(s => BtLogic.fixBoost(BtLogic.place(s, stats, kind, slot, id, listing)));   // 14/11: 2X sempre su un pilota
   const complete = squad.drivers.every(Boolean) && squad.teams.every(Boolean);
   const cd = lock.lockAt ? BtLogic.countdown(lock.lockAt - nowMs()) : null;
@@ -332,7 +334,7 @@ function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, l
           <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 12, background: "rgba(255,255,255,.05)" }}>
             <span style={{ padding: "5px 8px", borderRadius: 8, background: "#6A2FC9", fontFamily: F_HEAD, fontWeight: 900, fontSize: 12, color: "#fff" }}>T1</span>
             <span data-fanta-name="" style={{ flex: 1, minWidth: 0, fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{squad.name}</span>
-            <button className="press" aria-label="Cambia il nome della squadra" onClick={() => { if (needAccount()) return; setNameDraft(squad.name); setNaming(true); }} style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="edit" size={15} /></button>
+            {!frozen && <button className="press" aria-label="Cambia il nome della squadra" onClick={() => { if (needAccount()) return; setNameDraft(squad.name); setNaming(true); }} style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="edit" size={15} /></button>}
           </div>
         )}
         <div style={{ textAlign: "right", flexShrink: 0 }}>
@@ -352,6 +354,13 @@ function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, l
       </div>
       <p style={{ margin: "2px 14px 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>Budget totale {fmtM(budget, true)} · squadra {fmtM(value, true)} · tocca "2X" per raddoppiare i punti di un pilota.</p>
 
+      {frozen && (
+        <div data-parc-ferme="season" role="status" style={{ position: "relative", margin: "12px 14px 0", padding: "10px 12px 12px", borderRadius: 12, background: CARBON_BG, display: "flex", alignItems: "center", gap: 10, overflow: "hidden" }}>
+          <span aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, background: "repeating-linear-gradient(-45deg, #F2C230 0 7px, #111 7px 14px)" }} />
+          <span style={{ flex: "none", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, letterSpacing: 1.5, color: "#fff" }}>PARC FERMÉ</span>
+          <span style={{ fontFamily: F_BODY, fontSize: 11.5, lineHeight: 1.35, color: "#D6D5DA" }}>Stagione {frozen} finita: la squadra resta così, solo da guardare.</span>
+        </div>
+      )}
       <div data-squad-area="" style={{ position: "relative", overflow: "hidden" }}>
         <div data-fanta-drivers="" style={{ padding: "12px 14px 0" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 8 }}>
@@ -366,7 +375,7 @@ function FantaSquadCard({ squad, setSquad, base, freeTransfers, budget, stats, l
         <div data-fanta-teams="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "14px 14px 16px" }}>
           {slot("teams", 0)}{slot("teams", 1)}
         </div>
-        {locked && <ParcFerme kind="squad" at={lock.lockAt} liftable />}
+        {locked && !frozen && <ParcFerme kind="squad" at={lock.lockAt} liftable />}
       </div>
       {!complete && <p role="status" style={{ margin: "-4px 14px 14px", fontFamily: F_BODY, fontSize: 11.5, color: C.gold }}>Mancano {squad.drivers.filter(x => !x).length + squad.teams.filter(x => !x).length} posti: completa la squadra prima della chiusura, altrimenti non prende punti.</p>}
       {picking && (() => {   // 15/11: i piloti con la scelta stile chess.com, le scuderie con la lista di prima
@@ -561,7 +570,7 @@ const LEAGUE_ZONES = {
   q1: { label: "ZONA Q1", bg: "rgba(255,24,1,.13)", line: "rgba(255,90,95,.45)", ink: "#FF5A5F" },
   q2: { label: "ZONA Q2", bg: "rgba(255,210,31,.11)", line: "rgba(255,210,31,.45)", ink: "#FFD23F" },
 };
-function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null }) {
+function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null, oscar = null, onOscar = null }) {
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick(n => n + 1), 30000); return () => clearInterval(iv); }, []);
   const bonusPts = bonus.reduce((a, b) => a + b.pts, 0);
@@ -622,6 +631,12 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
   const smallBtn = (label, onClick, opts = {}) => <button className="press" onClick={onClick} disabled={opts.disabled} aria-label={opts.aria} style={{ flexShrink: 0, padding: "9px 12px", borderRadius: 10, background: opts.primary ? C.accent : "rgba(255,255,255,.07)", border: `1px solid ${opts.primary ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: "#fff", opacity: opts.disabled ? .45 : 1 }}>{label}</button>;
   const wkLive = race ? weekends.filter(w => w.raceId === race.id) : [];
   const wk = realWeek ? realWeek.lines.map(l => ({ id: realWeek.round + ":" + l.type, type: l.type, total: l.pts })) : wkLive;
+  // 12/12 (design "Fanta Oscar 2026"): a stagione finita (oscar: { year, rounds, lockOf }) in cima la classifica finale
+  // della lega e l'ingresso alla serata dei premi (src/oscar/FantaOscar.jsx), solo se la lega ha almeno un premio coi
+  // dati veri; la squadra resta in parc fermé. Senza lega niente di nuovo.
+  const frozen = oscar ? String(oscar.year || "") : null;
+  const oscarKey = oscar && league ? [league.code, league.members.map(m => m.aid + ":" + m.log.length + ":" + m.pts).join(","), (oscar.rounds || []).length, meAid].join("|") : "";
+  const oscarN = useMemo(() => (oscarKey ? FO.computeOscar({ members: league.members, rounds: oscar.rounds, lockOf: oscar.lockOf, meAid }).awards.length : 0), [oscarKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (fullTable && league) {
     const gpRound = league.members.length ? league.members[0].gpRound : null;
     return <ClassificaLega name={league.name} rows={rows} gpName={gpRound != null && raceNameOf ? raceNameOf(gpRound) : ""} onBack={() => setFullTable(false)} zoneOf={zoneOf} />;
@@ -669,13 +684,34 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
     <div className="fanta-short" data-fanta-root="" data-fanta-tabset={tab} style={{ position: "relative", height: "100%", overflow: "hidden", "--f-accent": C.accent }}>
       <style>{FANTA_CSS}</style>
       <div ref={scRef} className="scrollcol" style={{ height: "100%" }}>
+        {frozen && league && (
+          <section className="card fin" data-final-league={league.code} aria-label={`Classifica finale ${frozen} di ${league.name}`}>
+            <div className="ch"><h3>Classifica finale {frozen}</h3><span className="r">{rows.length} {rows.length === 1 ? "squadra" : "squadre"}</span></div>
+            {leagues.length > 1 ? (
+              <div className="fin-l" role="group" aria-label="Quale lega">{leagues.map(l => <button key={l.code} type="button" data-final-pick={l.code} aria-pressed={league.code === l.code} onClick={() => setActiveLeague(l.code)}>{l.name}</button>)}</div>
+            ) : <p className="fin-n">{league.name}</p>}
+            <div data-league-table="">
+              {rows.slice(0, 3).map((u, i) => leagueRow(u, i))}
+              {myPos > 3 && <><div className="gap" aria-hidden="true">…</div>{leagueRow(rows[myPos - 1], myPos - 1)}</>}
+            </div>
+            {oscarN > 0 && onOscar && (
+              <button type="button" className="oscar" data-oscar-entry={league.code} onClick={() => onOscar(league.code)} aria-label={`Fanta Oscar ${frozen} di ${league.name}: ${oscarN} premi`}>
+                <span className="cup"><Icon name="trophy" size={19} color="#1C1405" /></span>
+                <span className="t"><b>FANTA OSCAR {frozen}</b><small>La serata dei premi della lega · {oscarN} {oscarN === 1 ? "premio" : "premi"}</small></span>
+                <Icon name="chevron" size={14} color="#F5B83D" />
+              </button>
+            )}
+          </section>
+        )}
         <section className="hero" data-fanta-hero="" aria-label="Riepilogo del Fanta">
           <div className="row">
             <div className="kpi"><small>Punti stagione</small><b data-fanta-total=""><RollNumber value={total} /></b>{bonusPts ? <em>+{bonusPts} bonus</em> : null}</div>
             <div className="kpi"><small>In lega</small>{myPos > 0 ? <b data-fanta-pos={myPos}>{myPos}°<span className="u"> /{rows.length}</span></b> : <b className="off">–</b>}</div>
             <div className="kpi"><small>ELO</small>{eloOn ? <><b data-fanta-elo-kpi={meElo.rating}>{meElo.rating}</b>{meElo.last ? <em className={meElo.last < 0 ? "down" : ""}>{meElo.last > 0 ? "▲" + meElo.last : "▼" + Math.abs(meElo.last)}</em> : null}</> : <b className="off">–</b>}</div>
           </div>
-          {lock && lock.locked ? (
+          {frozen ? (
+            <div className="dead" role="status" data-team-lock="season"><Icon name="lock" size={14} color={C.gold} /><span>Stagione {frozen} conclusa · parc fermé</span></div>
+          ) : lock && lock.locked ? (
             <div className="dead locked" role="status" data-team-lock="locked"><Icon name="lock" size={14} color={C.accentInk} /><span>Squadra bloccata · si riapre a fine gara</span>{lock.unlockAt && !lock.demo ? <b>{fmtRome(lock.unlockAt)}</b> : null}</div>
           ) : race ? (
             <div className="dead" data-team-lock="open"><i aria-hidden="true" /><span>Chiusura squadra · {race.name}</span>{cd ? <b data-countdown="" aria-label={`Mancano ${cd.d} giorni, ${cd.h} ore e ${cd.m} minuti`}>{cd.d ? cd.d + "g " : ""}{pad2(cd.h)}:{pad2(cd.m)}</b> : <b style={{ fontSize: 12 }}>all'inizio delle qualifiche</b>}</div>
@@ -697,7 +733,7 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
 
         {/* SQUADRA */}
         <section className="panel" id="fanta-p-squadra" role="tabpanel" aria-labelledby="fanta-t-squadra" data-fanta-panel="squadra" hidden={tab !== "squadra"}>
-          <FantaSquadCard squad={squad} setSquad={setSquad} base={base} freeTransfers={freeTransfers} budget={budget} stats={stats} listing={listing} race={race} lock={lock} onToast={onToast} needAccount={needAccount} standings={standings} banner={false} />
+          <FantaSquadCard squad={squad} setSquad={setSquad} base={base} freeTransfers={freeTransfers} budget={budget} stats={stats} listing={listing} race={race} lock={lock} onToast={onToast} needAccount={needAccount} standings={standings} banner={false} frozen={frozen} />
           <div className="card">
             <div className="ch"><h3>Questo weekend</h3>{race && <span className="r">{race.name}</span>}</div>
             <div className="wk"><b data-weekend-pts="" style={{ color: wk.length ? C.text : C.dim }}>{wk.reduce((a, w) => a + w.total, 0)} pt</b>
@@ -820,6 +856,15 @@ const FANTA_CSS = `
 .fanta-short{--f-card:#0F0F12;--f-raised:#15161B;--f-chip:#1C1D24;--f-border:#232329;--f-strong:#fff;--f-muted:#A1A1AA;--f-faint:#6B6B75;--f-gold:#F5B83D;--f-ok:#34D399;--f-q2:#FFD23F;--f-q1:#FF5A5F;--f-font:"Titillium Web",system-ui,sans-serif}
 .fanta-short button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .fanta-short :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.fanta-short .fin{margin:4px 16px 12px}
+.fanta-short .fin-n{margin:-6px 0 6px;font-family:var(--f-font);font-size:12px;color:var(--f-faint)}
+.fanta-short .fin-l{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:-4px 0 6px}.fanta-short .fin-l::-webkit-scrollbar{display:none}
+.fanta-short .fin-l button{flex:none;border:1px solid var(--f-border);background:transparent;border-radius:99px;padding:5px 11px;font-family:var(--f-font);font-size:12px;font-weight:700;color:var(--f-muted);min-height:32px}
+.fanta-short .fin-l button[aria-pressed=true]{background:var(--f-chip);color:var(--f-strong);border-color:var(--f-faint)}
+.fanta-short .oscar{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(245,184,61,.45);background:linear-gradient(135deg,rgba(245,184,61,.2),rgba(245,184,61,.04));text-align:left}
+.fanta-short .oscar .cup{width:38px;height:38px;border-radius:50%;background:var(--f-gold);display:grid;place-items:center;flex:none}
+.fanta-short .oscar .t{flex:1;min-width:0}.fanta-short .oscar b{display:block;font:italic 900 16px/1.1 var(--f-font);color:var(--f-strong)}
+.fanta-short .oscar small{display:block;margin-top:3px;font-family:var(--f-font);font-size:12px;color:var(--f-muted)}
 .fanta-short .hero{margin:4px 16px 0;padding:14px;border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--f-accent,#FF1801) 22%,var(--f-card)),var(--f-card) 60%);border:1px solid var(--f-border)}
 .fanta-short .hero .row{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px}
 .fanta-short .kpi small{display:block;font-family:var(--f-font);font-size:11px;color:var(--f-faint);margin-bottom:3px}
