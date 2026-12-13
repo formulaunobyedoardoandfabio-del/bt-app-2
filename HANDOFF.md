@@ -2183,3 +2183,14 @@ il documento della stanza, così nessuno scriveva più.
   (line-clamp, nessuna animazione).
 Cosa deve fare Edoardo: incollare `docs/firestore.rules` nella console di Firebase (Firestore, Regole, Pubblica).
 Verified: `node test/unit/chat.test.js && node test/unit/compat.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run32-chat run72-trofei-chat run74-chat-link run34-admin` e le regole con l'emulatore (COMMON: RULES_OLD = regole del commit c87b48e)
+
+## 13/12: prove del Premium di nuovo verdi (dati di prova)
+Dopo la revisione B dei pagamenti (12/12) il Premium vale solo coi campi scritti dal server; il Firestore finto delle
+prove (`test/fake/fake-firebase.js`, seed `pro`) metteva solo `app2.premium.sub`, quindi 9 prove del Premium fallivano
+(archivio, replay, Box, Second Screen, radio, notifica che apre il Replay). Ora il seed `pro` scrive anche
+`isPremium: true, plan: 'stagione', premiumSource: 'stripe'`, come un abbonato vero. Nessuna modifica all'app.
+Confronto col commit 5ddf791 (prima di 18, 1 e Fanta Oscar): queste falliscono uguali anche lì, quindi erano già rotte:
+weekend, run103-push, run11, run117-enzo-giro, run134-schermo-pc, run50-colori, run76, run79-feste, run80-sessioni, run9,
+run97-calcolatrice, smoke (es. smoke cerca ancora "ACCEDI", il login nuovo del 5/12 dice "Continua con email"). Da
+sistemare in un lavoro a parte. run146-diretta-pc fallisce solo con la macchina carica (da sola 3/3).
+Verified: `node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run114-archivio run99-automatici run101-tv run14 run115-replay-mappa run129-quadrante-box run133-a-capo run40-openf1` (tutte ok)

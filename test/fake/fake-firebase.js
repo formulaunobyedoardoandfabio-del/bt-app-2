@@ -40,7 +40,13 @@
     // 31/10: a@b.it è un utente normale (gli admin hanno Premium e tutti i trofei); admin con seed.admin o openAdmin().
     if (!s.admin) delete docs0['admins/a@b.it'];
     // 1/11: pro = il tester è Premium (le funzioni Pro della gara: Second Screen, telemetria, tempi sul giro, radio, gomme).
-    if (s.pro && docs0['users/a@b.it']) docs0['users/a@b.it'].app2 = { ...(docs0['users/a@b.it'].app2 || {}), premium: { sub: true, trial: null } };
+    // 13/12: dal 12/12 (pagamenti, revisione B) il Premium vale solo se lo scrive il server nell'account (isPremium, plan,
+    // premiumSource): app2.premium.sub da solo non basta più. Qui un abbonato Stripe vero, come lo scrive api/stripe-webhook.js.
+    if (s.pro && docs0['users/a@b.it']) {
+      const u = docs0['users/a@b.it'];
+      u.app2 = { ...(u.app2 || {}), premium: { sub: true, trial: null } };
+      Object.assign(u, { isPremium: true, plan: 'stagione', premiumSource: 'stripe' });
+    }
     if (s.plainTester && docs0['users/a@b.it'] && !(s.addDocs || {})['users/a@b.it'] && !(s.docs || {})['users/a@b.it']) delete docs0['users/a@b.it'].app2;
     save(FS_KEY, docs0);
     save(AUTH_KEY, { users: clone(s.users || d.users), current: null, resetSent: [], requireRecentLogin: !!s.requireRecentLogin, recent: false });
