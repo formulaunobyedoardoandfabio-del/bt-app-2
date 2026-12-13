@@ -9,8 +9,9 @@ let pass = 0, fail = 0;
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
 // Firebase finto pulito; ctx.fs(path) legge un documento, ctx.auth() lo stato di Authentication.
+// 13/12: con la regola vera delle letture di users/<email> (usersRule): solo da dentro con quell'email, o da admin.
 function ctx({ docs = {}, users, requireRecentLogin } = {}) {
-  const { firebase } = setupWindow({ seed: { addDocs: docs, ...(users ? { users } : {}), requireRecentLogin } });
+  const { firebase } = setupWindow({ seed: { addDocs: docs, ...(users ? { users } : {}), requireRecentLogin, usersRule: true } });
   return { firebase, fake: firebase.__fake, fs: p => firebase.__fake.doc(p), auth: () => firebase.__fake.authState() };
 }
 const make = (o = {}) => createAccount({ ...F, ...o });
@@ -36,7 +37,8 @@ t('account di oggi: entra con la sua password e passa ad Authentication senza pw
 t('password sbagliata: wrong-password e nessun passaggio; email sconosciuta: not-found', async () => {
   const c = ctx({ docs: { 'users/v@b.it': { email: 'v@b.it', name: 'Edo', pw: 'segreta' } } });
   const A = make();
-  await assert.rejects(A.login('v@b.it', 'no'), e => e.code === 'wrong-password');
+  // 13/12: una password più corta di quanto vuole Firebase non si può più controllare prima di entrare (weak-old)
+  await assert.rejects(A.login('v@b.it', 'nonono'), e => e.code === 'wrong-password');
   assert.strictEqual(c.auth().users['v@b.it'], undefined);
   assert.strictEqual(c.fs('users/v@b.it').pw, 'segreta');
   await assert.rejects(A.login('nessuno@b.it', 'abcdef12'), e => e.code === 'not-found');
@@ -157,6 +159,36 @@ t('registrazione: profilo che non si salva al primo colpo, si riprova; se non va
 t('registrazione con un account di oggi non ancora passato: Email già registrata', async () => {
   ctx({ docs: { 'users/v@b.it': { email: 'v@b.it', name: 'Edo', pw: 'segreta' } } });
   await assert.rejects(make().register({ name: 'Altro', email: 'v@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: {}, adult: true }), e => e.code === 'exists');
+});
+
+// 13/12 (QA, regole del 6/12): users/<email> si legge solo da dentro con quell'email. Prima l'app lo leggeva prima di
+// entrare: ogni iscrizione con email diceva "Email già registrata" e gli account di oggi non passavano più.
+t('13/12 regola vera su users/<email>: iscrizione, accesso e password dimenticata controllano il profilo da dentro', async () => {
+  const OLD = { 'users/v@b.it': { email: 'v@b.it', name: 'Edo', pw: 'segreta' }, 'users/w@b.it': { email: 'w@b.it', name: 'W', pw: 'vecchia1' } };
+  const c = ctx({ docs: OLD });
+  await assert.rejects(F.dbGet('users', 'v@b.it'), e => e.code === 'permission-denied', 'il Firebase finto deve applicare la regola');
+  const A = make();
+  // iscrizione con un'email nuova
+  const u = await A.register({ name: 'Nuovo', email: 'n@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: ABOUT });
+  assert.deepStrictEqual([u.email, u.loaded, c.fs('users/n@b.it').name], ['n@b.it', true, 'Nuovo']);
+  await A.logout();
+  // iscrizione sopra un account di oggi: "Email già registrata" e nessun account di Authentication lasciato
+  await assert.rejects(A.register({ name: 'Altro', email: 'v@b.it', pw: 'abcdef12', pw2: 'abcdef12', about: ABOUT }), e => e.code === 'exists');
+  assert.deepStrictEqual([c.auth().users['v@b.it'], c.auth().current, c.fs('users/v@b.it').pw], [undefined, null, 'segreta']);
+  // accesso di oggi: password sbagliata, email sconosciuta, password troppo corta → niente account lasciato
+  await assert.rejects(A.login('v@b.it', 'sbagliata'), e => e.code === 'wrong-password');
+  await assert.rejects(A.login('ignoto@b.it', 'abcdef12'), e => e.code === 'not-found');
+  await assert.rejects(A.login('v@b.it', 'abc'), e => e.code === 'weak-old' && /Password dimenticata/.test(messageOf(e)));
+  assert.deepStrictEqual([c.auth().users['v@b.it'], c.auth().users['ignoto@b.it'], c.auth().current], [undefined, undefined, null]);
+  // password giusta: passa ad Authentication
+  assert.strictEqual((await A.login('v@b.it', 'segreta')).name, 'Edo');
+  assert.deepStrictEqual([c.fs('users/v@b.it').pw, c.fs('users/v@b.it').uid], [undefined, c.auth().users['v@b.it'].uid]);
+  await A.logout();
+  // password dimenticata: account di oggi → account creato, pw tolta, email; email sconosciuta → niente account
+  await A.resetPassword('w@b.it');
+  await A.resetPassword('ignoto@b.it');
+  assert.ok(c.auth().users['w@b.it'], 'account di Authentication non creato');
+  assert.deepStrictEqual([c.fs('users/w@b.it').pw, c.auth().users['ignoto@b.it'], c.auth().current, c.auth().resetSent], [undefined, undefined, null, ['w@b.it']]);
 });
 
 t('offline: errore offline e nessun account creato', async () => {

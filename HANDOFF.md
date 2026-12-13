@@ -2259,3 +2259,25 @@ Verified: `node test/unit/appdata.test.js && node test/unit/chat.test.js && node
   Firebase finto che rifiuta come le regole); il Firebase finto non applica le regole, quindi le prove non lo vedono.
 Cosa deve fare Edoardo: niente da configurare per questo lavoro (regole di Firestore invariate).
 Verified: `node test/unit/account.test.js && node test/unit/oauth-login.test.js && node test/unit/delete-account.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run155-completa-iscrizione run31-account run142-google-github`
+
+## 13/12 (QA P0): iscrizione con email e accesso degli account 1.0 con le regole del 6/12
+- Le regole fanno leggere users/<email> solo a chi è dentro con quell'email: src/services/account.js non legge più il
+  profilo prima di entrare (tolto peekUser, al suo posto readUser e dropNew).
+- register(): prima createUserWithEmailAndPassword, poi la lettura del profilo. Profilo già presente (anche un account
+  1.0 non passato) → l'account appena creato si cancella, si esce, "Email già registrata". Account di Authentication già
+  esistente con la stessa password: senza profilo si finisce l'iscrizione (QA 14), con il profilo si entra e basta.
+- login() della 1.0: password sbagliata in Authentication → si crea l'account con la password scritta e si legge il
+  profilo: pw uguale → passa (uid, migrated, via pw); pw diversa o assente → "Password errata"; nessun profilo →
+  "Account non trovato". In tutti i casi falliti l'account appena creato si cancella. Password più corta di 6 caratteri:
+  non si può controllare, messaggio weak-old (testo reso neutro, rimanda a "Password dimenticata?").
+- resetPassword(): solo se nessuno è dentro sul telefono, account creato con password a caso, poi il profilo: con pw
+  passa, senza profilo l'account si cancella; si esce e parte l'email come prima.
+- Firebase finto (test/fake/fake-firebase.js): seed usersRule (o firebase.__fake.usersRule = true) applica la regola
+  vera alle letture di users/<id> (permission-denied se non sei tu o admin). Spenta di serie: accesa solo in
+  test/unit/account.test.js (tutte le prove del file) con un caso nuovo; una prova aggiornata (password sbagliata di 2
+  caratteri ora dà weak-old, comportamento cambiato).
+- Da guardare: un account 1.0 non ancora passato lo può prendere chiunque conosca l'email (crea l'account di
+  Authentication con l'email e le regole lo fanno "proprietario" del profilo, senza email verificata). Era così anche
+  prima con un client modificato; si chiude solo lato regole o server (per esempio una funzione che fa il passaggio).
+Cosa deve fare Edoardo: niente da configurare (regole di Firestore invariate).
+Verified: `node test/unit/account.test.js && node test/unit/oauth-login.test.js && node test/unit/delete-account.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run31-account run142-google-github run155-completa-iscrizione run86-pro-pagamenti`

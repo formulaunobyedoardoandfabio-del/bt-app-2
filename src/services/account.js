@@ -15,7 +15,9 @@ const MESSAGES = {
   "not-found": "Account non trovato",
   exists: "Email già registrata",
   weak: "La password deve avere almeno 8 caratteri, con lettere e numeri",
-  "weak-old": "La tua password è troppo corta per il nuovo accesso: tocca \"Password dimenticata?\" per sceglierne una nuova.",
+  // 13/12: prima di entrare non si può più controllare se è la password della prima app (le regole non fanno leggere
+  // users/<email>): il testo non dice che è quella giusta.
+  "weak-old": "Password errata o troppo corta per il nuovo accesso: se è quella della prima app tocca \"Password dimenticata?\" per sceglierne una nuova.",
   mismatch: "Le password non coincidono",
   offline: "Errore di connessione, riprova tra poco",
   "too-many": "Troppi tentativi: aspetta qualche minuto e riprova.",
@@ -163,11 +165,18 @@ function createAccount({
   const op = fn => async (...args) => { busy++; try { return await fn(...args); } finally { busy--; } };
   const notify = () => listeners.forEach(cb => { try { cb(current); } catch (e) {} });
   const needAuth = async () => { const a = await getAuth(); if (!a) throw mkErr("offline", "firebase-non-caricato"); return a; };
-  // Lettura di users/<email> prima dell'accesso: le regole di Firebase la permettono solo agli account di oggi non
-  // ancora passati (quelli con pw) o se il documento non c'è; permission-denied = l'account c'è ed è già passato.
-  async function peekUser(email) {
-    try { return { doc: await dbGet("users", email) }; }
-    catch (e) { if (e && e.code === "permission-denied") return { doc: null, protectedDoc: true }; throw mkErr("offline", "firestore/" + ((e && e.code) || "errore")); }
+  // 13/12 (QA): le regole del 6/12 fanno leggere users/<email> solo a chi è entrato con quell'email, quindi ogni
+  // controllo del profilo si fa DOPO l'accesso (prima si leggeva prima, e ogni iscrizione con email rispondeva "Email già
+  // registrata"). readUser: il profilo, null se non c'è; senza rete (o rifiutata) "offline" col codice vero.
+  async function readUser(email) {
+    try { return await dbGet("users", email); }
+    catch (e) { throw mkErr("offline", "firestore/" + ((e && e.code) || "errore")); }
+  }
+  // Toglie l'account di Authentication appena creato da questo telefono (un controllo non è andato): nessun account
+  // lasciato a metà, poi si esce.
+  async function dropNew(auth) {
+    try { if (auth.currentUser) await auth.currentUser.delete(); } catch (e) {}
+    try { await auth.signOut(); } catch (e) {}
   }
 
   // 31/10 (Edoardo: "ci sono molte volte l'utente premium, ne serve una per utente"): campi dell'app di prima che
@@ -346,20 +355,25 @@ function createAccount({
     catch (e) {
       const err = authErr(e);
       if (err.code !== "wrong-password") throw err;
-      // Non c'è in Authentication (o password sbagliata): forse è un account di oggi da far passare.
-      const { doc, protectedDoc } = await peekUser(em);
-      if (protectedDoc || (doc && doc.pw == null)) throw mkErr("wrong-password");   // già passato
-      if (!doc) throw mkErr("not-found");
-      if (doc.pw !== pw) throw mkErr("wrong-password");
+      // Non c'è in Authentication (o password sbagliata): forse è un account di oggi da far passare. Si crea l'account
+      // con la password scritta e solo allora si legge il profilo (13/12, regole); se non è un account di oggi con
+      // quella password, l'account appena creato si toglie.
       try { res = await auth.createUserWithEmailAndPassword(em, pw); }
       catch (e2) {
         const err2 = authErr(e2);
-        if (err2.code === "exists") throw mkErr("wrong-password");
-        if (err2.code === "weak") throw mkErr("weak-old");
+        if (err2.code === "exists") throw mkErr("wrong-password");   // c'è già in Authentication: password sbagliata
+        if (err2.code === "weak") throw mkErr("weak-old");           // più corta di quanto vuole Firebase: non si controlla
         throw err2;
       }
-      const uid = res && res.user ? res.user.uid : null;
-      try { await dbSet("users", em, { uid, migrated: Date.now() }, { remove: ["pw"] }); } catch (e3) { /* si riprova al prossimo accesso (loadProfile) */ }
+      let keep = false;
+      try {
+        const doc = await readUser(em);
+        if (!doc) throw mkErr("not-found");
+        if (doc.pw == null || doc.pw !== pw) throw mkErr("wrong-password");
+        const uid = res && res.user ? res.user.uid : null;
+        try { await dbSet("users", em, { uid, migrated: Date.now() }, { remove: ["pw"] }); } catch (e3) { /* si riprova al prossimo accesso (loadProfile) */ }
+        keep = true;
+      } finally { if (!keep) await dropNew(auth); }
     }
     // Il profilo, o { needProfile: true, email, name, provider: "password" } se manca (iscrizione da finire).
     return loadProfile(em, res && res.user ? res.user.uid : null, null, { ask: true });
@@ -376,8 +390,6 @@ function createAccount({
     // (adult true resta valido per chi chiama senza la data, come le versioni vecchie dell'app.)
     if (!validDate(about && about.birthDate) && adult !== true) throw mkErr("need-birth");
     const auth = await needAuth();
-    const { doc, protectedDoc } = await peekUser(em);
-    if (doc || protectedDoc) throw mkErr("exists");
     let res, orphan = false;
     try { res = await auth.createUserWithEmailAndPassword(em, pw); }
     catch (e) {
@@ -388,6 +400,13 @@ function createAccount({
       catch (e2) { const err2 = authErr(e2); throw err2.code === "wrong-password" ? mkErr("exists") : err2; }
     }
     const uid = res && res.user ? res.user.uid : null;
+    // 13/12: il profilo si guarda solo ora, da dentro (regole). C'è già: account appena creato → si toglie ed "Email già
+    // registrata" (anche un account di oggi non ancora passato); account che c'era già, con la sua password → si entra.
+    let old;
+    try { old = await readUser(em); }
+    catch (e) { if (orphan) { try { await auth.signOut(); } catch (e2) {} } else await dropNew(auth); throw e; }
+    if (old && orphan) return loadProfile(em, uid, old);
+    if (old) { await dropNew(auth); throw mkErr("exists"); }
     const profile = { name: nm, email: em, ts: Date.now(), uid, about: cleanAbout(about), app2: {} };   // 31/10: un campo per cosa
     // Il profilo si salva subito dopo Authentication: se non va al primo colpo si riprova una volta (18/10: creando
     // l'account Edoardo vedeva "Errore di connessione" senza codice). Se non va, il messaggio dice il codice vero.
@@ -472,15 +491,22 @@ function createAccount({
     const em = normEmail(email);
     if (!em) throw mkErr("empty-email");
     const auth = await needAuth();
-    const { doc } = await peekUser(em);
-    if (doc && doc.pw != null) {
-      // Account di oggi non ancora passato: si crea l'account Authentication con una password a caso, si esce subito
-      // e l'email di Firebase fa scegliere quella nuova.
-      try {
-        const res = await auth.createUserWithEmailAndPassword(em, randomPw());
-        await dbSet("users", em, { uid: res && res.user ? res.user.uid : null, migrated: Date.now() }, { remove: ["pw"] });
-      } catch (e) { if (!e || e.code !== "auth/email-already-in-use") { try { await auth.signOut(); } catch (e2) {} throw authErr(e); } }
-      try { await auth.signOut(); } catch (e) {}
+    // Account di oggi non ancora passato: serve l'account di Authentication perché arrivi l'email. 13/12 (regole): si
+    // crea prima con una password a caso (solo se nessuno è dentro su questo telefono), poi si legge il profilo: con pw
+    // passa, senza profilo l'account si toglie. Si esce subito e l'email di Firebase fa scegliere la password nuova.
+    if (!auth.currentUser) {
+      let res = null;
+      try { res = await auth.createUserWithEmailAndPassword(em, randomPw()); }
+      catch (e) { if (!e || e.code !== "auth/email-already-in-use") throw authErr(e); }   // c'è già: email normale
+      if (res) {
+        let doc;
+        try { doc = await readUser(em); } catch (e) { await dropNew(auth); throw e; }
+        if (!doc) await dropNew(auth);
+        else {
+          if (doc.pw != null) { try { await dbSet("users", em, { uid: res.user ? res.user.uid : null, migrated: Date.now() }, { remove: ["pw"] }); } catch (e) { /* lo finisce loadProfile al primo accesso */ } }
+          try { await auth.signOut(); } catch (e) {}
+        }
+      }
     }
     try { await auth.sendPasswordResetEmail(em); } catch (e) { throw authErr(e); }
   }

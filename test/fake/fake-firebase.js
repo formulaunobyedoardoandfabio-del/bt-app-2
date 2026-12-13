@@ -1,7 +1,7 @@
 // Firebase finto per le prove: la parte dell'API compat 10 (Firestore + Authentication) usata dai servizi dell'app.
 // Si carica prima dell'app: i servizi trovano window.firebase e non scaricano niente da gstatic.
 // Salva nel localStorage (chiavi bt-fake-fs e bt-fake-auth), quindi i dati restano ricaricando la pagina.
-// Dati di partenza: window.__btSeed = { docs, addDocs, admin, pro, users, freshInstall, requireRecentLogin, holdReads } (vedi
+// Dati di partenza: window.__btSeed = { docs, addDocs, admin, pro, users, freshInstall, requireRecentLogin, holdReads, usersRule } (vedi
 // seedDefaults): docs sostituisce i documenti di serie, addDocs si aggiunge a quelli (l'account di prova a@b.it resta).
 // Comandi per le prove: firebase.__fake.offline = true (niente rete: le letture falliscono, le scritture restano in
 // sospeso finché la rete torna, come in Firestore), .failWrites = true (scritture rifiutate dalle regole: permission-denied),
@@ -70,6 +70,16 @@
     set: v => { holdReads = !!v; if (!holdReads) readWaiters.splice(0).forEach(r => r()); },
   });
   const whenReadable = () => (holdReads ? new Promise(r => readWaiters.push(r)) : Promise.resolve());
+  // 13/12: usersRule (seed o fake.usersRule = true) applica la regola vera di docs/firestore.rules alle letture di
+  // users/<id>: solo chi è dentro con quell'email (o quell'uid) o un admin (admins/<sua email>); altrimenti permission-denied.
+  fake.usersRule = !!(root.__btSeed && root.__btSeed.usersRule);
+  function readAllowed(path) {
+    if (!fake.usersRule || !/^users\/[^/]+$/.test(path)) return true;
+    const st = load(AUTH_KEY) || {}, me = st.current, u = me && st.users && st.users[me];
+    if (!u) return false;
+    const id = path.slice(6), adm = allDocs()['admins/' + me];
+    return me === id || u.uid === id || (!!adm && adm.admin !== false);
+  }
   const net = () => { if (offline) throw err('unavailable', 'Failed to get document because the client is offline.'); };
   const netAuth = () => { if (offline) throw err('auth/network-request-failed'); };
   // Come Firestore: senza rete la scrittura aspetta la rete; le regole la rifiutano con permission-denied.
@@ -173,7 +183,7 @@
     return {
       id: path.split('/').pop(), path,
       // 22/11: fake.slowOnce = { <percorso>: ms } rallenta solo la prima lettura di quel documento (risposte che arrivano tardi)
-      async get() { fake.reads.push(path); const ms = fake.slowOnce && fake.slowOnce[path]; if (ms) { delete fake.slowOnce[path]; await new Promise(r => setTimeout(r, ms)); } await whenReadable(); net(); return snap(path, allDocs()[path]); },
+      async get() { fake.reads.push(path); const ms = fake.slowOnce && fake.slowOnce[path]; if (ms) { delete fake.slowOnce[path]; await new Promise(r => setTimeout(r, ms)); } await whenReadable(); net(); if (!readAllowed(path)) throw err('permission-denied', 'Missing or insufficient permissions.'); return snap(path, allDocs()[path]); },
       async set(data, opts) { const all0 = allDocs(); applySet(all0, path, data, opts); await canWrite(); const all = allDocs(); applySet(all, path, data, opts); save(FS_KEY, all); },
       async update(data) { validate(data, path); await canWrite(); const all = allDocs(); applyUpdate(all, path, data); save(FS_KEY, all); },
       async delete() { await canWrite(); const all = allDocs(); delete all[path]; save(FS_KEY, all); },
