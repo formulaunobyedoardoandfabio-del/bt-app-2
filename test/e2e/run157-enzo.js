@@ -423,4 +423,88 @@ run({
     assert(pref.length === 1 && pref[0][1] === '', 'scelta salvata per account (ora Automatico): ' + JSON.stringify(pref));
     assert(menuKid.map(x => x.id).join() === 'auto,groq,cloudflare', 'ai minorenni niente Gemini: ' + JSON.stringify(menuKid));
   },
+  // ---- job E (13/12): pollice su/giù, evidenziare senza coprire, altezza regolabile ----
+  async 'pollice giù con motivo → documento shared/bt-feedback con kind enzo (domanda e risposta tagliate); un voto per risposta; l\'admin lo vede nel Pannello (FEEDBACK) con l\'etichetta Enzo'(b) {
+    const { ctx, p, errs } = await open(b, { seed: { ...SEED, admin: true } });
+    await login(p); await w(p, 1200);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    await p.fill('[data-enzo-input]', 'quando è la prossima gara'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 3000);
+    const aria = await p.evaluate(() => ({ up: document.querySelector('[data-enzo-rate="up"]').getAttribute('aria-label'), down: document.querySelector('[data-enzo-rate="down"]').getAttribute('aria-label'), pressed: document.querySelector('[data-enzo-rate="down"]').getAttribute('aria-pressed') }));
+    await tapSel(p, '[data-enzo-rate="down"]'); await w(p, 300);
+    const form = await p.evaluate(() => ({ pressed: document.querySelector('[data-enzo-rate="down"]').getAttribute('aria-pressed'), ph: (document.querySelector('[data-enzo-rate-reason]') || {}).placeholder, max: (document.querySelector('[data-enzo-rate-reason]') || {}).maxLength, note: /Insieme al voto mandiamo la domanda e la risposta/.test((document.querySelector('[data-enzo-rate-form]') || {}).textContent || '') }));
+    await p.fill('[data-enzo-rate-reason]', 'Non mi serve così'); await tapSel(p, '[data-enzo-rate-send]'); await w(p, 600);
+    const after = await p.evaluate(() => ({ thanks: (document.querySelector('[data-enzo-rate-thanks]') || {}).textContent, buttons: document.querySelectorAll('[data-enzo-rate]').length, docs: Object.entries(window.firebase.__fake.docs()).filter(([k]) => k.startsWith('shared/bt-feedback-')).map(([, v]) => v) }));
+    await p.fill('[data-enzo-input]', '080824'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 2600);
+    await p.evaluate(() => { [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'FEEDBACK').click(); });
+    await w(p, 900);
+    const row = await p.evaluate(() => { const r = document.querySelector('[data-admin-feedback-row="down"]'); return r ? r.textContent : ''; });
+    await ctx.close();
+    assert(aria.up === 'Risposta utile' && aria.down === 'Risposta non utile' && aria.pressed === 'false', 'etichette dei pollici: ' + JSON.stringify(aria));
+    assert(form.pressed === 'true' && form.ph === 'Perché? (facoltativo)' && form.max === 300 && form.note, 'campo del motivo: ' + JSON.stringify(form));
+    assert(after.thanks === 'Grazie, lo dico a chi mi ha programmato.' && after.buttons === 0, 'ringraziamento e niente secondo voto: ' + JSON.stringify(after));
+    assert(after.docs.length === 1, 'un documento: ' + after.docs.length);
+    const d = after.docs[0];
+    assert(d.kind === 'enzo' && d.rating === 'down' && d.reason === 'Non mi serve così' && d.provider === 'app' && d.intent && /prossima gara/.test(d.question) && d.answer.length > 5 && d.answer.length <= 500 && d.question.length <= 500 && typeof d.t === 'number' && d.user, 'campi del voto: ' + JSON.stringify(d));
+    assert(/Enzo/.test(row) && /Non utile/.test(row) && /Non mi serve così/.test(row), 'riga nel Pannello admin: ' + row);
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async 'altezza del foglio: maniglia con tocco (92 → 40 → 65), trascinamento e frecce con altezze a scatto, ricordata alla riapertura; campo visibile e lista sempre in fondo'(b) {
+    const { ctx, p, errs } = await open(b, { seed: SEED });
+    await login(p); await w(p, 1200);
+    const st = () => p.evaluate(() => { const s = document.querySelector('[data-enzo]').getBoundingClientRect(), i = document.querySelector('[data-enzo-input]').getBoundingClientRect(), H = window.innerHeight, l = document.querySelector('[data-enzo-list]'); return { r: Math.round(s.height / H * 100), inputIn: i.top >= s.top && i.bottom <= H + 1, msgIn: l.scrollTop + l.clientHeight >= l.scrollHeight - 2 && l.getBoundingClientRect().bottom <= i.top + 1 }; });
+    const handle = async () => { const h = await p.evaluate(() => { const r = document.querySelector('[data-enzo-handle]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }); return h; };
+    await tapSel(p, '[data-enzo-search]'); await w(p, 800);
+    await p.fill('[data-enzo-input]', 'quando è la prossima gara'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 3000);
+    const label = await p.evaluate(() => { const h = document.querySelector('[data-enzo-handle]'); return h.tagName + '|' + h.getAttribute('aria-label'); });
+    const s0 = await st();
+    await tapSel(p, '[data-enzo-handle]'); await w(p, 500); const s1 = await st();
+    await tapSel(p, '[data-enzo-handle]'); await w(p, 500); const s2 = await st();
+    // trascino la maniglia verso l'alto fino quasi in cima: scatta a 92
+    const h = await handle();
+    await p.mouse.move(h.x, h.y); await p.mouse.down(); await p.mouse.move(h.x, h.y - 60, { steps: 4 }); await p.mouse.move(h.x, h.y - 300, { steps: 6 }); await p.mouse.up(); await w(p, 500);
+    const s3 = await st();
+    // trascino in basso fino al fondo: scatta a 40
+    const h2 = await handle();
+    await p.mouse.move(h2.x, h2.y); await p.mouse.down(); await p.mouse.move(h2.x, h2.y + 80, { steps: 4 }); await p.mouse.move(h2.x, h2.y + 600, { steps: 6 }); await p.mouse.up(); await w(p, 500);
+    const s4 = await st();
+    await p.focus('[data-enzo-handle]'); await p.keyboard.press('ArrowUp'); await w(p, 400); const s5 = await st();
+    await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await w(p, 400); const s6 = await st();
+    await p.keyboard.press('ArrowUp'); await w(p, 300);   // 65
+    await p.keyboard.press('Escape'); await w(p, 700);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 900);
+    const s7 = await st();
+    await ctx.close();
+    assert(label === 'BUTTON|Cambia altezza di Enzo', 'la maniglia è un bottone: ' + label);
+    assert(s0.r >= 90 && s0.r <= 94, 'di serie 92%: ' + JSON.stringify(s0));
+    assert(Math.abs(s1.r - 40) <= 2 && Math.abs(s2.r - 65) <= 2, 'il tocco gira: ' + s1.r + ' ' + s2.r);
+    assert(Math.abs(s3.r - 92) <= 2 && Math.abs(s4.r - 40) <= 2, 'trascinamento a scatti: ' + s3.r + ' ' + s4.r);
+    assert(Math.abs(s5.r - 65) <= 2 && Math.abs(s6.r - 40) <= 2, 'frecce: ' + s5.r + ' ' + s6.r);
+    assert(Math.abs(s7.r - 65) <= 2, 'ricordata alla riapertura: ' + s7.r);
+    assert([s0, s1, s2, s3, s4, s5, s6].every(x => x.inputIn && x.msgIn), 'campo visibile e lista sempre in fondo: ' + JSON.stringify([s0, s1, s2, s3, s4, s5, s6]));
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async 'pezzo evidenziato: il foglio si ripiega in una barra sul bordo lontano, non copre il pezzo (riquadri), il pezzo sta nel posto libero; "Riapri" riporta l\'altezza di prima'(b) {
+    const { ctx, p, errs } = await open(b, { seed: SEED });
+    await login(p); await w(p, 1200);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 800);
+    const before = await p.evaluate(() => Math.round(document.querySelector('[data-enzo]').getBoundingClientRect().height));
+    await tapSel(p, '[data-enzo-chip="Fanta F1"]'); await w(p, 2200);
+    const m = await p.evaluate(() => {
+      const bar = document.querySelector('[data-enzo-bar]'), sp = document.querySelector('[data-enzo-spot]'), sh = document.querySelector('[data-enzo]');
+      if (!bar || !sp) return null;
+      const b = sh.getBoundingClientRect(), s = sp.getBoundingClientRect(), H = window.innerHeight;
+      const lst = document.querySelector('[data-enzo-list]');
+      return { dock: sh.getAttribute('data-enzo-dock'), bar: { t: b.top, b: b.bottom, h: b.height }, spot: { t: s.top, b: s.bottom }, H, apart: s.bottom <= b.top || s.top >= b.bottom, inView: s.top >= 0 && s.bottom <= H, hidden: lst.getBoundingClientRect().height === 0, text: bar.textContent, reopen: !!document.querySelector('[data-enzo-reopen]') };
+    });
+    await tapSel(p, '[data-enzo-reopen]'); await w(p, 700);
+    const after = await p.evaluate(() => ({ h: Math.round(document.querySelector('[data-enzo]').getBoundingClientRect().height), dock: document.querySelector('[data-enzo]').getAttribute('data-enzo-dock'), spot: !!document.querySelector('[data-enzo-spot]'), input: !!document.querySelector('[data-enzo-input]').getClientRects().length }));
+    await ctx.close();
+    assert(m, 'barra e anello presenti');
+    assert(m.apart && m.inView, 'la barra non copre il pezzo: ' + JSON.stringify(m));
+    assert(m.bar.h < 80 && m.hidden && /Riapri/.test(m.text), 'barra compatta con "Riapri": ' + JSON.stringify(m));
+    assert(after.h === before && after.dock === 'sheet' && !after.spot && after.input, 'Riapri riporta il foglio com\'era: ' + JSON.stringify({ before, after }));
+    assert(!errs.length, errs.join(' | '));
+  },
 });

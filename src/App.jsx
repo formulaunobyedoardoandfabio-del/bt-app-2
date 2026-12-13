@@ -9089,7 +9089,7 @@ function HackTerminal({ isAdmin, unlocks, onToggle, onAdmin, onClose, onOpenIg, 
 }
 
 /* ── PANNELLO ADMIN (stesse sezioni della versione vecchia) ─────────── */
-const ADMIN_TABS = ["NEWS", "SONDAGGI", "OPINIONI", "FANTA F1", "PREVISIONI", "CLASSIFICHE", "GARA LIVE", "MERCATO", "INSTAGRAM", "VIDEO", "NOTIFICHE", "CHAT", "TEMI", "FUNZIONI", "PROMO", "TERMINALE"];
+const ADMIN_TABS = ["NEWS", "SONDAGGI", "OPINIONI", "FANTA F1", "PREVISIONI", "CLASSIFICHE", "GARA LIVE", "MERCATO", "INSTAGRAM", "VIDEO", "NOTIFICHE", "CHAT", "TEMI", "FUNZIONI", "FEEDBACK", "PROMO", "TERMINALE"];
 // 31/10: temi delle feste dal Pannello Admin (shared/bt-holidays): di serie seguono le date; si può accenderne uno
 // sempre (per provarlo o per un evento) o spegnerne uno.
 // 7/11 (Edoardo): funzioni che si accendono solo da qui. Pit Swipe (le notizie come carte da scorrere) è spento di
@@ -9105,6 +9105,25 @@ function AdminFlagsTab({ flags, onSave }) {
         </div>
         <Toggle on={!!f.pitSwipe} onChange={v => onSave && onSave({ ...f, pitSwipe: v })} label="Pit Swipe" />
       </div>
+    </div>
+  );
+}
+// 13/12: i voti alle risposte di Enzo (shared/bt-feedback-*, kind "enzo"): pollice, motivo, fornitore, domanda e risposta.
+function AdminFeedbackTab() {
+  const [rows, setRows] = useState(null);
+  useEffect(() => { let on = true; Feedback.listEnzo(60).then(l => { if (on) setRows(l); }, () => { if (on) setRows([]); }); return () => { on = false; }; }, []);
+  return (
+    <div data-admin-feedback="" style={{ padding: "0 0 20px" }}>
+      <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text, marginBottom: 8 }}>Voti alle risposte di Enzo</div>
+      {rows === null ? <div style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted }}>Carico…</div>
+        : !rows.length ? <div style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted }}>Ancora nessun voto.</div>
+        : rows.map(f => (
+          <div key={f.id} data-admin-feedback-row={f.rating} style={{ padding: "10px 0", borderTop: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.45 }}>
+            <div style={{ color: C.text, fontWeight: 700 }}>Enzo · {f.rating === "up" ? "Utile" : "Non utile"} · {f.provider || "app"} · {f.user}</div>
+            {f.reason ? <div style={{ color: C.text }}>Motivo: {f.reason}</div> : null}
+            <div>D: {f.question}</div>
+            <div>R: {f.answer}</div>
+          </div>))}
     </div>
   );
 }
@@ -9995,6 +10014,7 @@ function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, onMigra
         {tab === "SONDAGGI" && <AdminPollsTab polls={polls} votes={votes} onAnswer={onPollAnswer} />}
         {tab === "FANTA F1" && <AdminFantaTab key={"fs:" + versionOf(fantaStats)} fantaStats={fantaStats} setFantaStats={setFantaStats} onToast={onToast} latestRound={fantaLatestRound} />}
         {tab === "FUNZIONI" && <AdminFlagsTab flags={flags} onSave={onFlags} />}
+        {tab === "FEEDBACK" && <AdminFeedbackTab />}
         {tab === "PROMO" && <><AdminSaleBox cfg={saleCfg} onSave={onSale} /><AdminLegacyPremiumBox onMigrate={onMigrateLegacy} /><AdminPromoTab doc={promo} onLoad={onPromoLoad} onSave={onPromo} /></>}
         {tab === "TERMINALE" && <AdminTerminalTab codes={termCodes} />}
         {tab === "TEMI" && <AdminHolidaysTab cfg={holidayCfg} active={holiday} onSave={v => onHolidays && onHolidays(v)} />}
@@ -14555,7 +14575,7 @@ function App() {
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
           <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} menuOf={tabMenuOf} /></div>}
-      {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} terminal={enzoTerminal} askAi={guest || !account ? null : (q, o, model) => EnzoAi.ask(q, enzoAiContext(enzoData(), nowMs(), o), model)} listModels={() => EnzoAi.models()} premium={accPaid || isAdminNow} adult={!!account && !!account.about && !!account.about.birthDate && !under18(account.about, nowMs())} onPremium={() => { setRedOrb(false); setPremiumOpen(true); }} modelPref={guest || !account ? "" : local.get("bt-enzo-model:" + (account.aid || "x")) || ""} onModelPref={v => { if (account) local.set("bt-enzo-model:" + (account.aid || "x"), v); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
+      {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} terminal={enzoTerminal} askAi={guest || !account ? null : (q, o, model) => EnzoAi.ask(q, enzoAiContext(enzoData(), nowMs(), o), model)} listModels={() => EnzoAi.models()} premium={accPaid || isAdminNow} adult={!!account && !!account.about && !!account.about.birthDate && !under18(account.about, nowMs())} onPremium={() => { setRedOrb(false); setPremiumOpen(true); }} modelPref={guest || !account ? "" : local.get("bt-enzo-model:" + (account.aid || "x")) || ""} onModelPref={v => { if (account) local.set("bt-enzo-model:" + (account.aid || "x"), v); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onRate={f => Feedback.sendEnzo({ ...f, email: account ? account.email : "" })} onClose={() => setRedOrb(false)} />}
         {showBottomNav && adH > 0 && <div data-ad-space="" aria-hidden="true" style={{ height: adH + AD_GAP, flexShrink: 0 }} />}
         {pumpkinAt && holiday === "halloween" && view === "tab" && pumpkinAt.tab === tab && (
           <button className="press hol-wob" data-pumpkin={pumpkinAt.spot} aria-label="Una zucca!" onClick={() => {

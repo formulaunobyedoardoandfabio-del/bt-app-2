@@ -36,6 +36,18 @@ const FEEDBACK_MSG = {
 const mkErr = code => Object.assign(new Error(FEEDBACK_MSG[code] || code), { code });
 
 const NAME_MAX = 24, SHOW_MAX = 18, MSG_MIN = 8;
+// 13/12 (Edoardo: pollice su o giù sulle risposte di Enzo, motivazione facoltativa): un documento per voto, stesso
+// percorso dei feedback (shared/bt-feedback-<id>), kind "enzo". Chi non ha l'account vota come "anonimo" (le regole
+// lo permettono già). Domanda e risposta si mandano tagliate a 500 caratteri, il motivo a 300.
+function buildEnzoFeedback({ rating, reason = "", provider = "app", intent = "", question = "", answer = "", email = "", now = Date.now(), id = C.uid() } = {}) {
+  if (rating !== "up" && rating !== "down") return null;
+  const cut = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
+  return {
+    id, kind: "enzo", rating, reason: cut(reason, 300), provider: cut(provider, 30) || "app", intent: cut(intent, 40),
+    question: cut(question, 500), answer: cut(answer, 500),
+    user: email || "anonimo", t: now, date: new Date(now).toISOString(), appVersion: APP_VERSION,
+  };
+}
 function createFeedback({ ss = FB.ss, sg = FB.sg, dbQuery = FB.dbQuery, dbDelete = FB.dbDelete, now = () => Date.now() } = {}) {
   // Stelle obbligatorie (come oggi il tasto INVIA resta spento senza stelle); senza rete rifiuta con "offline".
   async function send({ stars, category = "generale", msg = "", email = "", share = false, name = "", where = null, device = null, shot = null } = {}) {
@@ -62,6 +74,19 @@ function createFeedback({ ss = FB.ss, sg = FB.sg, dbQuery = FB.dbQuery, dbDelete
     catch (e) { throw mkErr("offline"); }
     return fb;
   }
+  async function sendEnzo(o = {}) {
+    const fb = buildEnzoFeedback({ ...o, now: now() });
+    if (!fb) throw mkErr("msg");
+    try { await ss(PREFIX + fb.id, fb, true); }
+    catch (e) { throw mkErr("offline"); }
+    return fb;
+  }
+  // Admin: gli ultimi voti a Enzo (più nuovi prima).
+  async function listEnzo(limit = 60) {
+    const docs = await dbQuery("shared", "kind", "enzo", 200);
+    return docs.filter(d => String(d.id).startsWith(PREFIX)).map(d => d.data || {}).filter(f => f.kind === "enzo")
+      .sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, limit);
+  }
   // Eliminazione dell'account: i documenti shared con user == email e il nome che comincia per bt-feedback-.
   async function cleanupFor(u) {
     if (!u || !u.email) return;
@@ -87,11 +112,11 @@ function createFeedback({ ss = FB.ss, sg = FB.sg, dbQuery = FB.dbQuery, dbDelete
     let docs = [];
     if (email) docs = (await dbQuery("shared", "user", email)).filter(d => String(d.id).startsWith(PREFIX)).map(d => d.data || {});
     else docs = (await Promise.all((ids || []).slice(0, 40).map(id => sg(PREFIX + id, true).catch(() => null)))).filter(f => f && f.user === "anonimo");
-    return docs.filter(f => f && f.id && f.date)
+    return docs.filter(f => f && f.id && f.date && f.kind !== "enzo")
       .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 40)
       .map(f => ({ id: String(f.id), category: f.category || "generale", msg: String(f.msg || ""), date: f.date, where: f.where || null, status: FEEDBACK_STATUS[f.status] ? f.status : "ricevuto" }));
   }
-  return { send, cleanupFor, listPublic, hide, listMine };
+  return { send, sendEnzo, listEnzo, cleanupFor, listPublic, hide, listMine };
 }
 
-module.exports = { APP_VERSION, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_STATUS, FEEDBACK_MSG, createFeedback };
+module.exports = { buildEnzoFeedback, APP_VERSION, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_STATUS, FEEDBACK_MSG, createFeedback };

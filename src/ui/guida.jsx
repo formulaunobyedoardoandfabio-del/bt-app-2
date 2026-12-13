@@ -18,7 +18,7 @@ const FONT = "'Manrope', 'Work Sans', system-ui, sans-serif";
 // 15/11: il pallino che galleggia mentre esplori (su e giù piano; fermo con "Rimuovi animazioni")
 const BOB_CSS = "@keyframes btDotBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}.bt-dot-bob{animation:btDotBob 2.6s ease-in-out infinite}@media (prefers-reduced-motion: reduce){.bt-dot-bob{animation:none}}";
 
-export function useSpot(sel, key, block = "center") {
+export function useSpot(sel, key, block = "center", pad = null) {
   const [st, setSt] = useState({ rect: null, missing: false });
   useEffect(() => {
     setSt({ rect: null, missing: false });
@@ -31,10 +31,13 @@ export function useSpot(sel, key, block = "center") {
       // il primo pezzo che c'è e si vede (non nascosto: larghezza > 0)
       el = list.map(q => document.querySelector(q)).find(e => e && e.getBoundingClientRect().width > 0) || null;
       if (el) {
-        const old = el.style.scrollMarginTop;
+        const old = el.style.scrollMarginTop, oldB = el.style.scrollMarginBottom;
         el.style.scrollMarginTop = block === "start" ? "96px" : old;   // sotto la barra in alto
+        // pad(el) → { top, bottom }: spazio occupato da Enzo su un bordo; centrando il margine il pezzo va al centro del posto libero
+        const pd = pad ? pad(el) : null;
+        if (pd) { el.style.scrollMarginTop = (pd.top || 0) + "px"; el.style.scrollMarginBottom = (pd.bottom || 0) + "px"; }
         try { el.scrollIntoView({ block, behavior: reduced() ? "auto" : "smooth" }); } catch (e) { /* vecchi browser */ }
-        el.style.scrollMarginTop = old;
+        el.style.scrollMarginTop = old; el.style.scrollMarginBottom = oldB;
         measure(); tm = setInterval(measure, 250); return;
       }
       if (++tries > 14) { setSt({ rect: null, missing: true }); return; }
@@ -398,7 +401,48 @@ function ThinkCard({ m, onToggle }) {
 
 // getAttachments(): solo cose dell'app che esistono per chi scrive [{ kind, id?, label }]; onAction(azione) la fa davvero
 // (solo dopo Conferma) e risponde { ok, text }; onNav(dove) apre una pagina e chiude Enzo; onLogin() apre l'accesso.
-export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null, askAi = null, listModels = null, premium = false, adult = false, onPremium = null, modelPref = "", onModelPref = null }) {
+// 13/12 (Edoardo): pollice su o giù sotto ogni risposta di Enzo, motivazione facoltativa. Un voto per risposta.
+const THUMB = { up: "M7 11v9H4v-9zM7 11l4-8c1.5 0 2.5 1 2.2 2.7L12.7 9H19a2 2 0 0 1 2 2.3l-1.2 6.5A2 2 0 0 1 17.8 19H7", down: "M17 13V4h3v9zM17 13l-4 8c-1.5 0-2.5-1-2.2-2.7l.5-3.3H5a2 2 0 0 1-2-2.3l1.2-6.5A2 2 0 0 1 6.2 5H17" };
+const RATE_THANKS = "Grazie, lo dico a chi mi ha programmato.";
+function EnzoRate({ m, accent, onSend }) {
+  const [rating, setRating] = useState(""), [stage, setStage] = useState("pick"), [reason, setReason] = useState("");
+  const send = skip => {
+    if (stage === "busy") return;
+    setStage("busy");
+    Promise.resolve(onSend({ rating, reason: skip ? "" : reason, provider: m.provider || "app", intent: m.intent || "", question: m.q || "", answer: (m.a && ((m.a.card && m.a.card.lead) || m.a.text)) || "" }))
+      .then(() => setStage("sent"), () => setStage("err"));
+  };
+  const btn = r => <button key={r} type="button" data-enzo-rate={r} aria-label={r === "up" ? "Risposta utile" : "Risposta non utile"} aria-pressed={rating === r} disabled={stage === "busy" || stage === "sent"} onClick={() => { setRating(r); if (stage === "pick") setStage("ask"); }}
+    style={{ width: 44, height: 44, borderRadius: "50%", background: rating === r ? accent + "33" : "none", border: `1px solid ${rating === r ? accent : "transparent"}`, color: rating === r ? "#fff" : MUTED, display: "flex", alignItems: "center", justifyContent: "center" }}>
+    <svg aria-hidden="true" width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d={THUMB[r]} /></svg>
+  </button>;
+  if (stage === "sent") return <div data-enzo-rate-thanks="" role="status" style={{ alignSelf: "flex-start", fontSize: 12.5, color: MUTED, padding: "0 4px" }}>{RATE_THANKS}</div>;
+  return (
+    <div data-enzo-rating="" style={{ alignSelf: "stretch", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ display: "flex", gap: 2, marginTop: -4 }}>{btn("up")}{btn("down")}</div>
+      {(stage === "ask" || stage === "busy" || stage === "err") && <form data-enzo-rate-form="" onSubmit={e => { e.preventDefault(); send(false); }} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px", borderRadius: 14, background: CARD, border: `1px solid ${EDGE}` }}>
+        <input data-enzo-rate-reason="" value={reason} maxLength={300} onChange={e => setReason(e.target.value)} placeholder="Perché? (facoltativo)" aria-label="Perché? (facoltativo)" style={{ height: 40, padding: "0 4px", background: "none", border: "none", borderBottom: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, fontSize: 14, outline: "none" }} />
+        <div style={{ fontSize: 11.5, color: MUTED }}>Insieme al voto mandiamo la domanda e la risposta.</div>
+        {stage === "err" && <div role="alert" style={{ fontSize: 12, color: "#FF6B74" }}>Non sono riuscito a mandarlo: riprova.</div>}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="submit" data-enzo-rate-send="" disabled={stage === "busy"} style={{ minHeight: 40, padding: "0 16px", borderRadius: 20, background: accent, border: "none", color: "#fff", fontFamily: FONT, fontWeight: 800, fontSize: 13.5 }}>Invia</button>
+          <button type="button" data-enzo-rate-skip="" disabled={stage === "busy"} onClick={() => send(true)} style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, background: "none", border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, fontWeight: 700, fontSize: 13.5 }}>Salta</button>
+        </div>
+      </form>}
+    </div>
+  );
+}
+// Altezze del foglio: circa 40%, 65% e 92% dello schermo. Si cambia trascinando la maniglia, con un tocco (gira tra le tre)
+// o con le frecce; l'ultima scelta resta sul telefono.
+const SNAPS = [0.4, 0.65, 0.92], SIZE_KEY = "bt-enzo-size", BAR_H = 60;
+const loadSize = () => { try { const v = parseInt(window.localStorage.getItem(SIZE_KEY), 10); return v >= 0 && v < SNAPS.length ? v : 2; } catch (e) { return 2; } };
+const saveSize = i => { try { window.localStorage.setItem(SIZE_KEY, String(i)); } catch (e) { /* niente */ } };
+const SPOT_MS = 7000;   // quanto resta acceso il pezzo, poi il foglio torna com'era
+
+export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null, askAi = null, listModels = null, premium = false, adult = false, onPremium = null, modelPref = "", onModelPref = null, onRate = null }) {
+  const [size, setSizeS] = useState(loadSize), [drag, setDrag] = useState(0), [dock, setDock] = useState("bottom");
+  const dragRef = useRef(null);
+  const setSize = i => { setSizeS(i); saveSize(i); };
   const [shown, setShown] = useState(reduced());   // entra salendo dal basso
   const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
   const [att, setAtt] = useState(null), [attList, setAttList] = useState(null);
@@ -465,7 +509,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   };
   // I passi sono veri: "chiedo all'AI" resta finché il server non risponde; poi chi ha risposto (o che non ha risposto).
   const askAiNow = (q, squad) => {
-    const k = add({ who: "enzo", kind: "answer", a: { steps: AI_STEPS, text: "", sources: [] }, n: reduced() ? 2 : 1, state: "run", open: true });
+    const k = add({ who: "enzo", kind: "answer", a: { steps: AI_STEPS, text: "", sources: [] }, n: reduced() ? 2 : 1, state: "run", open: true, q, intent: "unknown", provider: "app" });
     setBusy(k);
     if (!reduced()) timer.current = setTimeout(() => patch(k, () => ({ n: 2 })), STEP_MS);
     const seq = ++aiSeq.current;
@@ -477,7 +521,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
       const a = r && r.ok
         ? { steps: [...AI_STEPS, "Risposta di " + r.provider, ...diag], text: r.text, sources: [{ label: `Risposta AI (${r.provider})` }, { label: "Dati: app Sector 4" }], ...(go ? { offer: { label: AI_GO[go], go: Enzo.DEMO[go] } } : {}) }
         : { steps: [...AI_STEPS, r && r.reason === "limit" ? "Domande all'AI di oggi: finite" : "L'AI non risponde", ...diag], text: r && r.reason === "limit" ? AI_LIMIT : Brain.UNKNOWN, sources: [] };
-      patch(k, () => ({ a, n: a.steps.length, state: "done", open: !(r && r.ok) && diag.length > 0 })); setBusy(0);
+      patch(k, () => ({ a, n: a.steps.length, state: "done", open: !(r && r.ok) && diag.length > 0, provider: r && r.ok ? String(r.provider || "AI") : "app" })); setBusy(0);
     });
   };
   const ask = (raw, useAtt = false, atX = null) => {
@@ -497,7 +541,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     if (askAi && q && (u.intent === "unknown" || sq)) { askAiNow(q, !!sq); return; }
     const a = Brain.answer(u, getData ? getData() : {}, now());
     awaiting.current = a.ask || null;
-    const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: true });
+    const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: true, q: q || (at ? at.label : ""), intent: u.intent || "", provider: "app" });
     if (!a.steps.length || reduced()) { patch(k, () => ({ n: a.steps.length, state: "done", open: false })); finish(a); return; }
     setBusy(k);
     let n = 0;
@@ -550,28 +594,57 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     const i = items.indexOf(document.activeElement), n = e.key === "ArrowDown" ? i + 1 : i - 1;
     items[(n + items.length) % items.length].focus();
   };
-  const { rect } = useSpot(spot && spot.sel, spot ? spot.k : 0, "start");
-  // ti sta mostrando un pezzo dell'app: foglio piccolo, dalla parte dove c'è più posto, alto quanto quel posto (al
-  // massimo il 44% dello schermo, almeno 200 px) così il pezzo acceso non resta sotto
+  // ti sta mostrando un pezzo dell'app: il foglio si ripiega in una barra (faccia, una riga, "Riapri") sul bordo più lontano
+  // dal pezzo; la pagina porta il pezzo al centro del posto libero. Passati SPOT_MS, o toccando "Riapri", il foglio torna
+  // com'era (stessa altezza).
+  const pad = el => { const r = el.getBoundingClientRect(), low = r.top + r.height / 2 > vh() / 2; setDock(low ? "top" : "bottom"); return low ? { top: BAR_H + 20, bottom: 0 } : { top: 0, bottom: BAR_H + 20 }; };
+  const { rect } = useSpot(spot && spot.sel, spot ? spot.k : 0, "center", pad);
+  useEffect(() => { if (!spot) return undefined; const t = setTimeout(() => setSpot(null), SPOT_MS); return () => clearTimeout(t); }, [spot && spot.k]);
   const compact = !!spot, H = vh();
-  const room = rect ? { up: rect.top - 22, down: H - (rect.top + rect.height) - 22 } : null;
-  const top = compact && !!room && room.up > room.down;
-  const maxH = Math.round(room ? Math.max(200, Math.min(H * 0.44, top ? room.up : room.down)) : H * 0.44);
+  const top = compact && dock === "top";
+  const sheetH = Math.round(SNAPS[size] * H);
   const asked = msgs.some(m => m.who === "me");
   const status = busy ? "sta pensando, controvoglia" : compact ? "sta lavorando, si vede che soffre" : "di malavoglia • " + (offline ? "offline" : "online");
   const move = reduced() ? "none" : "transform 300ms cubic-bezier(.2,.8,.2,1), opacity 200ms ease";
-  const place = compact ? { left: 8, right: 8, maxHeight: maxH, borderRadius: 22, ...(top ? { top: 8 } : { bottom: 8 }) } : { left: 0, right: 0, bottom: 0, top: "max(72px, 10vh)", borderRadius: "24px 24px 0 0" };
+  const place = compact ? { left: 8, right: 8, height: BAR_H, borderRadius: 22, ...(top ? { top: 8 } : { bottom: 8 }) } : { left: 0, right: 0, bottom: 0, height: sheetH, borderRadius: "24px 24px 0 0" };
+  // maniglia: trascina (altezza applicata alla fine), tocco = cambia, frecce su/giù
+  const hDown = e => { dragRef.current = { y: e.clientY, h: sheetH, moved: false, dy: 0 }; try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) { /* niente */ } };
+  const hMove = e => {
+    const d = dragRef.current; if (!d) return;
+    const dy = Math.max(-(Math.round(SNAPS[2] * H) - d.h), Math.min(d.h - Math.round(SNAPS[0] * H), e.clientY - d.y));
+    if (Math.abs(e.clientY - d.y) > 6) d.moved = true;
+    d.dy = dy; if (d.moved && !reduced()) setDrag(dy);
+  };
+  const hUp = () => {
+    const d = dragRef.current; dragRef.current = null; if (!d) return;
+    setDrag(0);
+    if (!d.moved) { setSize((size + 1) % SNAPS.length); return; }
+    const want = (d.h - d.dy) / H;
+    setSize(SNAPS.reduce((best, v, i) => (Math.abs(v - want) < Math.abs(SNAPS[best] - want) ? i : best), 0));
+  };
+  const hKey = e => {
+    if (e.key === "ArrowUp") { e.preventDefault(); setSize(Math.min(SNAPS.length - 1, size + 1)); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setSize(Math.max(0, size - 1)); }
+  };
   const bubble = { alignSelf: "flex-start", maxWidth: "88%", padding: "11px 14px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontSize: 14.5, lineHeight: "21px", whiteSpace: "pre-line" };
   const lastEnzo = [...msgs].reverse().find(m => m.who === "enzo");
   const say = (m, text) => <div data-enzo-msg="enzo" className="bt-enzo-in" style={bubble}>{lastEnzo && m.id === lastEnzo.id ? <TypeText key={m.id + (m.state || "")} text={text} cps={60} cursorColor={accent} /> : text}</div>;
   return (
     <>
       <style>{ENZO_CSS}</style>
-      {rect && <div data-enzo-spot="" aria-hidden="true" style={{ position: "fixed", left: 0, top: 0, zIndex: 94, width: rect.width + 12, height: rect.height + 12, transform: `translate(${rect.left - 6}px, ${rect.top - 6}px)`, borderRadius: 14, border: `3px solid ${accent}`, boxShadow: `0 0 0 6px ${accent}40, 0 0 30px ${accent}80`, pointerEvents: "none", transition: reduced() ? "none" : "transform 300ms ease-out" }} />}
+      {rect && <div data-enzo-spot="" aria-hidden="true" style={{ position: "fixed", left: 0, top: 0, zIndex: 94, width: rect.width + 12, height: rect.height + 12, transform: `translate(${rect.left - 6}px, ${rect.top - 6}px)`, borderRadius: 14, border: `2px solid ${accent}`, boxShadow: `0 0 0 4px ${accent}30, 0 0 0 100vmax rgba(0,0,0,.5)`, pointerEvents: "none", transition: reduced() ? "none" : "transform 300ms ease-out" }} />}
       {!compact && <div data-enzo-backdrop="" aria-hidden="true" onClick={close} style={{ position: "fixed", left: 0, top: 0, right: 0, bottom: 0, zIndex: 95, background: "rgba(0,0,0,.62)", opacity: shown ? 1 : 0, transition: reduced() ? "none" : "opacity 220ms ease" }} />}
       <section ref={sheet} tabIndex={-1} data-enzo="" data-red-orb="" data-enzo-dock={compact ? (top ? "top" : "bottom") : "sheet"} role="dialog" aria-modal={compact ? undefined : "true"} aria-label="Enzo, l'assistente di Sector 4"
-        style={{ position: "fixed", zIndex: 96, ...place, display: "flex", flexDirection: "column", boxSizing: "border-box", background: SHEET, border: `1px solid ${EDGE}`, borderBottom: compact ? undefined : "none", boxShadow: "0 -14px 40px rgba(0,0,0,.55)", fontFamily: FONT, outline: "none", transform: shown ? "none" : `translateY(${top ? "-115%" : "105%"})`, opacity: shown ? 1 : 0, transition: move }}>
-        {!compact && <div aria-hidden="true" style={{ alignSelf: "center", width: 38, height: 4, borderRadius: 2, background: "#3a3a42", marginTop: 8 }} />}
+        style={{ position: "fixed", zIndex: 96, ...place, display: "flex", flexDirection: "column", boxSizing: "border-box", background: SHEET, border: `1px solid ${EDGE}`, borderBottom: compact ? undefined : "none", boxShadow: "0 -14px 40px rgba(0,0,0,.55)", fontFamily: FONT, outline: "none", transform: shown ? (drag ? `translateY(${drag}px)` : "none") : `translateY(${top ? "-115%" : "105%"})`, opacity: shown ? 1 : 0, transition: drag ? "none" : move }}>
+        {compact && <div data-enzo-bar="" style={{ display: "flex", alignItems: "center", gap: 10, height: BAR_H, padding: "0 8px 0 12px" }}>
+          <div data-enzo-ball="" style={{ position: "relative", width: 38, height: 38, flexShrink: 0, borderRadius: "50%", background: CARD, border: `1px solid ${EDGE}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <LiveOrb size={28} variant="red" label="Enzo" interactive={false} lookAt={rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null} />
+          </div>
+          <div data-enzo-bar-text="" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 14, fontWeight: 700, color: "#fff" }}>Guarda il pezzo illuminato</div>
+          <button type="button" data-enzo-reopen="" onClick={() => setSpot(null)} style={{ minHeight: 44, flexShrink: 0, padding: "0 16px", borderRadius: 22, background: accent, border: "none", color: "#fff", fontFamily: FONT, fontWeight: 800, fontSize: 14 }}>Riapri</button>
+        </div>}
+        <div style={{ display: compact ? "none" : "contents" }}>
+        <button type="button" data-enzo-handle="" aria-label="Cambia altezza di Enzo" onPointerDown={hDown} onPointerMove={hMove} onPointerUp={hUp} onPointerCancel={hUp} onKeyDown={hKey} onClick={e => { if (e.detail === 0) setSize((size + 1) % SNAPS.length); }} style={{ alignSelf: "center", flexShrink: 0, width: 120, height: 36, padding: 0, background: "none", border: "none", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "none", cursor: "grab" }}><span aria-hidden="true" style={{ width: 38, height: 4, borderRadius: 2, background: "#3a3a42" }} /></button>
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: compact ? "8px 10px 6px 12px" : "10px 14px 12px 16px", borderBottom: `1px solid ${EDGE}` }}>
           <div data-enzo-ball="" style={{ position: "relative", width: 46, height: 46, flexShrink: 0, borderRadius: "50%", background: CARD, border: `1px solid ${EDGE}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
             <LiveOrb size={34} variant="red" label="Enzo" interactive={false} lookAt={rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null} />
@@ -611,6 +684,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
                       ? <button key={i} type="button" data-enzo-source={s.articleId} onClick={() => onOpenArticle(s.articleId)} style={{ alignSelf: "flex-start", minHeight: 32, padding: 0, background: "none", border: "none", color: MUTED, fontFamily: FONT, fontSize: 12, textAlign: "left", textDecoration: "underline" }}>{s.label}</button>
                       : <div key={i} data-enzo-source="" style={{ fontSize: 12, color: MUTED }}>{s.label}</div>))}
                   </div>}
+                  {onRate && (a.text || (a.card && a.card.lead)) && <EnzoRate m={m} accent={accent} onSend={onRate} />}
                 </>}
               </React.Fragment>
             );
@@ -657,6 +731,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
               : <button type="submit" data-enzo-send="" aria-label="Invia" disabled={leaving || (!input.trim() && !att)} style={{ width: 40, height: 40, flexShrink: 0, borderRadius: "50%", background: input.trim() || att ? accent : "#2c2c33", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="send" size={17} /></button>}
           </div>
         </form>
+        </div>
       </section>
     </>
   );
