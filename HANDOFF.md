@@ -2340,3 +2340,16 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Prove: `run157-enzo` aggiornata (il pulsante al posto del pallino) con un caso nuovo (scrivo "quando è la prossima gara", tocco il pulsante, Enzo risponde).
 - Edoardo non deve configurare nulla.
 - Verified: `node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run157-enzo`
+
+## Menù della pressione lunga sulle schede (13/12)
+- Tenendo premuta una scheda della barra in basso (circa 450 ms, si annulla se il dito si muove più di 10 px o se lo alzi prima) si apre sopra la scheda un menù scuro (`TabMenu` in `src/App.jsx`): titolo piccolo, 3-5 righe, riga sottile e il "+" della pagina. Un tocco breve cambia scheda come prima; il rilascio dopo la pressione lunga non cambia scheda. Anche tasto destro, tasto Menù e Maiusc+F10 sulla scheda col fuoco. Si chiude col tocco fuori, Esc, tasto indietro di Android o scegliendo una riga; il fuoco entra nel menù (frecce, Home, Fine) e torna sulla scheda. Tick di vibrazione `fx.buzz("select")`. Animazione di 170 ms (`.tabmenu` in `App.css`), nessuna con "Rimuovi animazioni".
+- Righe (tutte scorciatoie a cose già esistenti, stessi blocchi Premium/accesso dei bottoni originali; `tabMenuOf` in `App.jsx`):
+  Home: Cerca notizie, Notizie salvate, Notifiche, Griglia dell'Avvento (solo con la festa Natale), Chiedi a Enzo.
+  Garage: Pit Stop Challenge, Tire Strategy Predictor, Silly Season Predictor, Ghost Lap.
+  Fanta: La mia squadra, Pronostici, Leghe, Fanta Oscar (solo a stagione finita con una lega), Chiedi a Enzo; sotto la riga: "+ Nuova lega" (col lucchetto se non Premium, tocca il bottone vero di Leghe).
+  Race: Diretta (se c'è una diretta) oppure Prossimo GP e orari, Classifiche (se ci sono), Replay delle gare (non nel weekend di gara, lucchetto se non Premium), Chat dei tifosi, Chiedi a Enzo.
+- "Chiedi a Enzo" (faccia di Enzo): Home apre solo Enzo; Fanta apre Enzo con "La mia squadra" allegata (solo se c'è una squadra); Race chiede "quando è la prossima gara". Niente di nuovo nel cervello di Enzo.
+- Le righe che toccano bottoni della scheda (Fanta, Cerca, Prossimo GP) aspettano che la scheda sia montata (`menuGo`, fino a 2 s).
+- Prova nuova: `test/e2e/run158-menu-schede.js` (foto in `test/logs/run158/`). run66-schede "da RACE a sinistra" fallisce uguale anche prima (9eacea8).
+- Edoardo non deve configurare nulla.
+- Verified: `node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run158-menu-schede run157-enzo run117-enzo-giro run56-swipe run71-animazioni-schede`

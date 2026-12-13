@@ -957,8 +957,79 @@ const navGlow = c => (/^#[0-9a-f]{6}$/i.test(c || "") ? c + "59" : "rgba(255,24,
 const NavGlyph = ({ name, color }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style={{ display: "block", flex: "none" }} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={NAV_PATH[name]} /></svg>
 );
-function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false }) {
-  const taps = useRef({ n: 0, t: 0 });   // 15/11: tre tocchi sulla scheda dove sei già → pallino rosso
+// 13/12 (Edoardo, come nell'app di Claude): tenendo premuta una scheda della barra si apre, sopra quella scheda, un
+// piccolo menù scuro con il nome della sezione, le sue azioni principali (scorciatoie a cose che la pagina ha già) e,
+// sotto una riga sottile, il "+" della pagina. menuOf(id) → { title, rows: [{ id, label, icon | face, plus, run }] }.
+const MENU_HOLD_MS = 450, MENU_SLOP = 10, MENU_W = 244;
+function TabMenu({ spec, tabId, box, onClose, onPick }) {
+  const ref = useRef(null);
+  const vw = typeof window !== "undefined" ? window.innerWidth : 390, vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const w = Math.min(MENU_W, vw - 16), cx = box.left + box.width / 2, left = Math.max(8, Math.min(cx - w / 2, vw - w - 8));
+  useEffect(() => {
+    const el = ref.current, first = el && el.querySelector('[role="menuitem"]');
+    if (first) first.focus({ preventScroll: true });
+  }, []);
+  const items = () => [...(ref.current ? ref.current.querySelectorAll('[role="menuitem"]') : [])];
+  const onKey = e => {
+    const list = items(), i = list.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+    else if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+    else if (e.key === "Home") { e.preventDefault(); list[0].focus(); }
+    else if (e.key === "End") { e.preventDefault(); list[list.length - 1].focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(true); }
+  };
+  const main = spec.rows.filter(r => !r.plus), plus = spec.rows.filter(r => r.plus);
+  const row = r => (
+    <button key={r.id} type="button" role="menuitem" className="press tabmenu-row" data-tabmenu-row={r.id} onClick={() => onPick(r)} style={{ width: "100%", minHeight: 44, display: "flex", alignItems: "center", gap: 12, padding: "0 16px", background: "none", border: "none", textAlign: "left", fontFamily: F_BODY, fontWeight: r.plus ? 700 : 600, fontSize: 14.5, color: C.text }}>
+      <span aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {r.face ? <EnzoFace size={24} /> : r.plus ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={C.text} strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg> : <Icon name={r.icon} size={18} color={C.muted} />}
+      </span>
+      <span style={{ flex: 1, minWidth: 0 }}>{r.label}</span>
+      {r.lock && <Icon name="lock" size={13} color={C.gold} />}
+    </button>
+  );
+  return (
+    <>
+      <div data-tabmenu-backdrop="" aria-hidden="true" onClick={() => onClose(true)} onContextMenu={e => e.preventDefault()} style={{ position: "fixed", left: 0, top: 0, right: 0, bottom: 0, zIndex: 60 }} />
+      <div ref={ref} role="menu" aria-label={spec.title} data-tabmenu={tabId} className="tabmenu" onKeyDown={onKey} onContextMenu={e => e.preventDefault()}
+        style={{ position: "fixed", zIndex: 61, left, width: w, bottom: vh - box.top + 10, maxHeight: Math.max(160, box.top - 24), overflowY: "auto", boxSizing: "border-box", padding: "4px 0 6px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 36px rgba(0,0,0,.65)", transformOrigin: `${cx - left}px 100%` }}>
+        <div aria-hidden="true" data-tabmenu-title="" style={{ padding: "10px 16px 4px", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, letterSpacing: .3, color: C.muted }}>{spec.title}</div>
+        {main.map(row)}
+        {plus.length > 0 && <div aria-hidden="true" style={{ height: 1, margin: "4px 12px", background: C.divider }} />}
+        {plus.map(row)}
+      </div>
+    </>
+  );
+}
+function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false, menuOf = null }) {
+  const taps = useRef({ n: 0, t: 0 });
+  const [menu, setMenu] = useState(null);   // { id, spec, box } della scheda tenuta premuta
+  const hold = useRef({ timer: 0, x: 0, y: 0, on: false }), skipClick = useRef(false), btns = useRef({});
+  const closeMenu = back => { setMenu(null); if (back && menu) { const b = btns.current[menu.id]; if (b) try { b.focus({ preventScroll: true }); } catch (e) { /* niente */ } } };
+  useBack(!!menu, () => closeMenu(true));
+  useEffect(() => { if (hidden && menu) setMenu(null); }, [hidden]);
+  useEffect(() => () => clearTimeout(hold.current.timer), []);
+  const openMenu = id => {
+    const el = btns.current[id], spec = menuOf ? menuOf(id) : null;
+    if (!el || !spec || !spec.rows.length) return false;
+    const r = el.getBoundingClientRect();
+    setMenu({ id, spec, box: { left: r.left, top: r.top, width: r.width } }); fx.buzz("select");
+    return true;
+  };
+  // il dito è ancora giù quando il menù si apre: il rilascio non deve contare come tocco sulla scheda
+  const swallowRelease = () => {
+    skipClick.current = true;
+    const end = () => { window.removeEventListener("pointerup", end, true); window.removeEventListener("pointercancel", end, true); setTimeout(() => { skipClick.current = false; }, 150); };
+    window.addEventListener("pointerup", end, true); window.addEventListener("pointercancel", end, true);
+  };
+  const holdCancel = () => { const h = hold.current; clearTimeout(h.timer); h.on = false; };
+  const holdStart = (e, id) => {
+    if (!menuOf || (e.pointerType === "mouse" && e.button !== 0)) return;
+    skipClick.current = false;
+    const h = hold.current; clearTimeout(h.timer); h.x = e.clientX; h.y = e.clientY; h.on = true;
+    h.timer = setTimeout(() => { if (h.on) { h.on = false; if (openMenu(id)) swallowRelease(); } }, MENU_HOLD_MS);
+  };
+  const holdMove = e => { const h = hold.current; if (h.on && Math.hypot(e.clientX - h.x, e.clientY - h.y) > MENU_SLOP) holdCancel(); };   // 15/11: tre tocchi sulla scheda dove sei già → pallino rosso
   const idx = Math.max(0, TAB_IDS.indexOf(active)), cur = TABS[idx];
   const move = { position: "absolute", top: 0, left: 0, width: 100 / TABS.length + "%", transform: "translateX(calc((var(--nav-i) + var(--nav-drag, 0)) * 100%))" };
   return (
@@ -982,7 +1053,11 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false 
           {TABS.map(t => {
             const on = t.id === active;
             return (
-              <button key={t.id} className="press" data-nav-tab={t.id} aria-current={on ? "page" : undefined} onClick={() => { const r = taps.current, now = Date.now(); if (on && onTriple) { r.n = now - r.t < 700 ? r.n + 1 : 1; r.t = now; if (r.n >= 3) { r.n = 0; onTriple(t.id); return; } } else { r.n = 0; } onChange(t.id); }} style={{ position: "relative", flex: 1, height: "100%", padding: 0, background: "transparent", border: 0 }}>
+              <button key={t.id} ref={el => { btns.current[t.id] = el; }} className="press" data-nav-tab={t.id} aria-current={on ? "page" : undefined} aria-haspopup={menuOf ? "menu" : undefined} aria-expanded={menuOf ? (menu && menu.id === t.id ? "true" : "false") : undefined}
+                onPointerDown={e => holdStart(e, t.id)} onPointerMove={holdMove} onPointerUp={holdCancel} onPointerCancel={holdCancel} onPointerLeave={holdCancel}
+                onContextMenu={e => { if (!menuOf) return; e.preventDefault(); holdCancel(); if (!menu && openMenu(t.id)) swallowRelease(); }}
+                onKeyDown={e => { if (menuOf && ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu")) { e.preventDefault(); openMenu(t.id); } }}
+                onClick={() => { if (skipClick.current) return; const r = taps.current, now = Date.now(); if (on && onTriple) { r.n = now - r.t < 700 ? r.n + 1 : 1; r.t = now; if (r.n >= 3) { r.n = 0; onTriple(t.id); return; } } else { r.n = 0; } onChange(t.id); }} style={{ position: "relative", flex: 1, height: "100%", padding: 0, border: 0, borderRadius: 18, background: menu && menu.id === t.id ? "rgba(255,255,255,.12)" : "transparent", WebkitTouchCallout: "none", userSelect: "none" }}>
                 <span className="nav-ico" style={{ position: "absolute", left: "50%", top: NAV_H / 2 - 11, marginLeft: -11, opacity: on ? 0 : 1 }}><NavGlyph name={t.icon} color={NAV_OFF} /></span>
                 {on && <span key={"r" + active} aria-hidden="true" className="nav-ripple" style={{ position: "absolute", left: "50%", top: NAV_H / 2 - 20, width: 40, height: 40, marginLeft: -20, borderRadius: "50%", boxShadow: "inset 0 0 0 2px rgba(255,255,255,.55)" }} />}
                 <span key={on ? "on" : "off"} className={on ? "nav-label" : ""} style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center", fontFamily: NAV_FONT, fontWeight: 800, fontSize: 11, lineHeight: 1.2, color: NAV_ON, opacity: on ? 1 : 0 }}>{t.label}</span>
@@ -991,6 +1066,7 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false 
           })}
         </div>
       </div>
+      {menu && <TabMenu spec={menu.spec} tabId={menu.id} box={menu.box} onClose={closeMenu} onPick={r => { closeMenu(false); r.run(); }} />}
     </nav>
   );
 }
@@ -14445,6 +14521,63 @@ function App() {
   };
   const showTopHeader = view === "tab" && !offMode;
   const showBottomNav = view === "tab" && !offMode;
+  // 13/12: menù della pressione lunga sulle schede. Ogni riga è una scorciatoia a una cosa che la pagina ha già: o apre
+  // la stessa pagina dell'App (stessi controlli di Premium e di accesso), o tocca lo stesso bottone che c'è nella
+  // scheda (stessi blocchi di prima), aspettando che la scheda sia montata.
+  const menuGo = (t, steps = []) => {
+    if (tab !== t) switchTab(t);
+    let i = 0, tries = 0;
+    const tick = () => {
+      const st = steps[i];
+      if (!st) return;
+      const el = document.querySelector(`[data-tab-page="${t}"]:not([inert]) ${st.sel}`) || (tries > 12 ? document.querySelector(st.sel) : null);
+      if (el) {
+        if (st.act === "focus") { try { el.focus(); } catch (e) { /* niente */ } if (el.scrollIntoView) el.scrollIntoView({ block: "center" }); }
+        else if (st.act === "scroll") { if (el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: prefersReduced() ? "auto" : "smooth" }); }
+        else el.click();
+        i += 1; tries = 0;
+        if (steps[i]) setTimeout(tick, 120);
+        return;
+      }
+      if (++tries < 40) setTimeout(tick, 50);
+    };
+    setTimeout(tick, tab !== t ? 120 : 0);
+  };
+  const tabMenuOf = id => {
+    const R = (rid, label, icon, run, more) => ({ id: rid, label, icon, run, ...(more || {}) });
+    const enzo = run => ({ id: "enzo", label: "Chiedi a Enzo", face: true, run });
+    if (id === "home") {
+      const rows = [
+        R("cerca", "Cerca notizie", "search", () => menuGo("home", [{ sel: "#newsSearch", act: "focus" }])),
+        R("salvate", "Notizie salvate", "bookmark", () => { setSavedOnly(true); menuGo("home", [{ sel: "#newsSearch", act: "scroll" }]); }),
+        R("notifiche", "Notifiche", "bell", () => setView("notifiche")),
+      ];
+      if (holiday === "natale") rows.push(R("avvento", "Griglia dell'Avvento", "grid", () => setView("avvento")));
+      rows.push(enzo(() => enzoOpen(null)));
+      return { title: "Home", rows };
+    }
+    if (id === "garage") {
+      const g = (rid, label, icon, game) => R(rid, label, icon, () => { if (tab !== "garage") switchTab("garage"); setGarageGame(game); });
+      return { title: "Garage", rows: [g("pitstop", "Pit Stop Challenge", "stopwatch", "pitstop"), g("strategy", "Tire Strategy Predictor", "tire", "strategy"), g("silly", "Silly Season Predictor", "person", "silly"), g("ghost", "Ghost Lap", "gauge", "ghost")] };
+    }
+    if (id === "fanta") {
+      const t = (rid, label, icon, k) => R(rid, label, icon, () => menuGo("fanta", [{ sel: `[data-fanta-tab="${k}"]` }]));
+      const rows = [t("squadra", "La mia squadra", "helmet", "squadra"), t("pron", "Pronostici", "poll", "pron"), t("leghe", "Leghe", "group", "leghe")];
+      if (osOver && fsData && leagues.length) rows.push(R("oscar", "Fanta Oscar", "star", () => menuGo("fanta", [{ sel: '[data-fanta-tab="leghe"]' }, { sel: "[data-oscar-entry]" }])));
+      rows.push(enzo(() => enzoOpen(!guest && squad && [...(squad.drivers || []), ...(squad.teams || [])].some(Boolean) ? { attach: "squad" } : null)));
+      rows.push(R("nuova-lega", "Nuova lega", null, () => menuGo("fanta", [{ sel: '[data-fanta-tab="leghe"]' }, { sel: "[data-league-new]" }]), { plus: true, lock: !isPremium }));
+      return { title: "Fanta", rows };
+    }
+    if (id === "race") {
+      const rows = [live ? R("diretta", "Diretta", "radio", () => { goTab("race"); setLiveTrackOpen(true); }) : R("prossimo", "Prossimo GP e orari", "flag", () => menuGo("race", [{ sel: "[data-next-cover]", act: "scroll" }]))];
+      if (fsData && fsData.drivers.length >= 3) rows.push(R("classifiche", "Classifiche", "trophy", () => { goTab("race"); openFs("classifiche"); }));
+      if (!raceWeekendOn) rows.push(R("archivio", "Replay delle gare", "history", () => { goTab("race"); openArchive(); }, { lock: !isPremium }));
+      rows.push(R("chat", "Chat dei tifosi", "chat", () => setView("chats")));
+      rows.push(enzo(() => enzoOpen({ ask: "quando è la prossima gara" })));
+      return { title: "Race", rows };
+    }
+    return null;
+  };
   // Schede montate (25/10): quella attiva e, durante il passaggio, quella che esce (inert: non si tocca). Sempre
   // nell'ordine della barra, così React non sposta i nodi (lo scroll della scheda resta dov'è).
   const tabPages = () => {
@@ -14488,7 +14621,7 @@ function App() {
           onPointerMove={showBottomNav ? e => { if (e.pointerType === "mouse" && (e.buttons & 1)) swipeMove(e.clientX, e.clientY); } : undefined}
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
-          <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} /></div>}
+          <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} menuOf={tabMenuOf} /></div>}
       {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
         {showBottomNav && adH > 0 && <div data-ad-space="" aria-hidden="true" style={{ height: adH + AD_GAP, flexShrink: 0 }} />}
         {pumpkinAt && holiday === "halloween" && view === "tab" && pumpkinAt.tab === tab && (
