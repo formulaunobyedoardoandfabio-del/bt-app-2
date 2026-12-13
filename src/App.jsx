@@ -78,6 +78,8 @@ import { createPitWall } from "./logic/pit-wall";
 import AutoPred from "./logic/auto-predictions";
 import HistoryQuiz from "./logic/history-quiz";
 import SecretCodes from "./logic/secret-codes";
+import TerminalRun from "./logic/terminal-run";
+const { createTerminal } = TerminalRun;
 import AutoNews from "./logic/auto-news";
 import FantaPrices from "./logic/fanta-prices";
 import { createHighlights } from "./services/highlights";
@@ -8904,6 +8906,9 @@ const HACK_BOOT = [
   "> garage B&T: serve un codice",
 ];
 const HACK_GUARD_KEY = "bt-hack-guard";
+// 13/12: le righe del terminale (codici, risposte, blocco dopo 5 errori) stanno in src/logic/terminal-run.js: le usano
+// HackTerminal e Enzo (solo admin), così sono uguali per costruzione. Il blocco sta sul telefono: è lo stesso per i due.
+const BoxTerminal = createTerminal({ SecretCodes, fx, errLog, BtPromo, PROMO_WHY, adminCode: ADMIN_CODE, nowMs, getGuard: () => SecretCodes.cleanGuard(local.get(HACK_GUARD_KEY)), setGuard: g => local.set(HACK_GUARD_KEY, g) });
 // 15/11 (Edoardo: "per il tutorial con il Dot fai molti più punti facendo vedere bene ogni singola cosa e se non c'è
 // una gara in atto ... fai partire una demo"). Giro guidato in tutta l'app (src/ui/guida.jsx AppGuide): ogni tappa apre
 // la sua scheda; le tappe "live" partono con la prova diretta (DEMO) se non si corre; i pezzi che non ci sono si saltano.
@@ -9005,7 +9010,6 @@ function MaintenanceScreen({ onAdminLogin = null }) {
 }
 
 function HackTerminal({ isAdmin, unlocks, onToggle, onAdmin, onClose, onOpenIg, telemetry, panelOpen = false, onTour = null, onDemoRace = null, custom = [], onPublish = null, onReset = null, onNotify = null, onEmergency = null, onPromo = null }) {
-  const promoBusy = useRef(false);   // 25/11: codice promo scritto nel terminale, risposta in arrivo
   const [video, setVideo] = useState(false);
   const [wrap, setWrap] = useState(true), [copied, setCopied] = useState(false);   // 15/11: blocco di codice   // 14/11: codice 01, video di presentazione dentro il terminale
   const [log, setLog] = useState([]);        // righe scritte dopo l'avvio: { id, text, tone }
@@ -9020,96 +9024,10 @@ function HackTerminal({ isAdmin, unlocks, onToggle, onAdmin, onClose, onOpenIg, 
   useEffect(() => { if (state === "locked" && !lockMs) setState("idle"); }, [lockMs, state]);
   useEffect(() => { const b = bodyRef.current; if (b) b.scrollTop = b.scrollHeight; }, [log.length, unlocks.length]);
   const say = lines => setLog(l => [...l, ...lines.map(([text, tone]) => ({ id: nextId.current++, text, tone }))].slice(-40));
-  const keepGuard = g => { setGuard(g); local.set(HACK_GUARD_KEY, g); };
+  // 13/12: le righe le gestisce src/logic/terminal-run.js (le usa anche Enzo, solo admin)
   const submit = () => {
-    if (opening.current) return;
-    const now = nowMs(), typed = SecretCodes.norm(code);
-    const r = SecretCodes.check(code, { adminCode: ADMIN_CODE, isAdmin, guard, now, custom });
-    if (r.kind === "empty") return;
-    setCode("");
-    const echo = ["> " + "*".repeat(Math.min(typed.length, 12)), "cmd"];
-    if (r.kind === "locked") {
-      setState("locked"); fx.buzz("error");
-      say([echo, ["FIREWALL ATTIVO: riprova tra " + Math.ceil(r.ms / 1000) + " s", "red"]]);
-      return;
-    }
-    // 25/11 (Edoardo: "metti sul terminale un codice promo"): 6 cifre che non sono un codice del terminale si provano
-    // come codice promo (lo stesso di Profilo, Codice promo). Un codice promo che non esiste conta come sbagliato.
-    if (r.kind === "denied" && onPromo && BtPromo.CODE_RE.test(typed) && !promoBusy.current) {
-      promoBusy.current = true;
-      say([echo, ["controllo del codice promo...", "dim"]]);
-      Promise.resolve(onPromo(typed)).then(res => res, () => ({ ok: false, why: "rete" })).then(res => {
-        promoBusy.current = false;
-        if (res && res.ok) {
-          keepGuard(SecretCodes.afterTry(guard, true, nowMs()));
-          setState("granted"); fx.play("go"); fx.buzz("success");
-          say([["CODICE PROMO ACCETTATO", "ok"], [`${res.days} ${res.days === 1 ? "giorno" : "giorni"} di Funzioni Pro`, "ok"]]);
-          return;
-        }
-        const why = (res && res.why) || "rete";
-        if (why !== "nessuno") { setState("idle"); fx.buzz("error"); say([[PROMO_WHY[why] || PROMO_WHY.rete, "red"]]); return; }
-        const g = SecretCodes.afterTry(guard, false, nowMs());
-        keepGuard(g);
-        setState(g.until > nowMs() ? "locked" : "denied"); fx.play("abort"); fx.buzz("error");
-        say([["ACCESSO NEGATO: codice non riconosciuto", "red"]]);
-      });
-      return;
-    }
-    if (r.kind === "denied") {
-      const g = SecretCodes.afterTry(guard, false, now);
-      keepGuard(g);
-      const left = SecretCodes.MAX_FAILS - g.fails;
-      setState(g.until > now ? "locked" : "denied");
-      setShake(false); requestAnimationFrame(() => setShake(true)); setTimeout(() => setShake(false), 520);
-      fx.play("abort"); fx.buzz("error");
-      say([echo, ["ACCESSO NEGATO: codice non riconosciuto", "red"], g.until > now ? ["FIREWALL ATTIVO: terminale chiuso per 30 s", "red"] : ["tentativi prima del firewall: " + left, "dim"]]);
-      return;
-    }
-    keepGuard(SecretCodes.afterTry(guard, true, now));
-    if (r.kind === "admin") {
-      opening.current = true;
-      setState("granted"); fx.play("go"); fx.buzz("success");
-      say([echo, ["ACCESSO CONSENTITO", "ok"], ["apertura del pannello admin...", "dim"]]);
-      setTimeout(onAdmin, 1100);
-      return;
-    }
-    const runAction = id => {
-      if (id === "video") setVideo(true);
-      if (id === "tour" && onTour) { opening.current = true; setTimeout(onTour, 700); }
-      if (id === "demo" && onDemoRace) { opening.current = true; setTimeout(onDemoRace, 700); }
-      // 15/11: codici 04-08
-      if (id === "publish" && onPublish) { opening.current = true; setTimeout(onPublish, 700); }
-      if (id === "reset" && onReset) setTimeout(onReset, 900);
-      if (id === "notify" && onNotify) onNotify();
-      if (id === "errors") {
-        const L = errLog.list().slice(-12);
-        say(L.length ? L.map(x => [`${new Date(x.at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} ${x.kind.toUpperCase()}${x.n > 1 ? " x" + x.n : ""}: ${x.msg}`, "dim"]) : [["nessun errore registrato su questo telefono", "ok"]]);
-      }
-      if (id === "emergency" && onEmergency) onEmergency().then(on => say([[on ? "MANUTENZIONE ACCESA: gli utenti vedono la schermata di manutenzione" : "MANUTENZIONE SPENTA: l'app è di nuovo aperta a tutti", on ? "red" : "ok"]]), () => say([["salvataggio non riuscito: riprova", "red"]]));
-    };
-    if (r.kind === "admin-only") {   // 15/11: 04, 06, 08 solo per l'admin
-      setState("denied"); fx.buzz("error");
-      say([echo, ["CODICE RISERVATO ALL'ADMIN", "red"]]);
-      return;
-    }
-    if (r.kind === "action") {
-      const act = SecretCodes.actionOf(r.id);
-      setState("granted"); fx.play("done"); fx.buzz("success");
-      say([echo, ["ESEGUITO: " + act.title.toUpperCase(), "ok"], [act.say, "dim"]]);
-      runAction(r.id);
-      return;
-    }
-    // 15/11: codice aggiunto dall'admin nel Pannello: il suo titolo, il suo messaggio e al massimo un'azione di serie
-    if (r.kind === "custom") {
-      setState("granted"); fx.play("done"); fx.buzz("success");
-      say([echo, ["CODICE ACCETTATO: " + r.title.toUpperCase(), "ok"], ...(r.say ? [[r.say, "dim"]] : [])]);
-      if (r.action) runAction(r.action);
-      return;
-    }
-    const u = SecretCodes.unlockOf(r.id), turningOn = !unlocks.includes(r.id);
-    onToggle(r.id);
-    setState("granted"); fx.play(turningOn ? "done" : "tick"); fx.buzz("success");
-    say([echo, [turningOn ? "SBLOCCATO: " + u.title.toUpperCase() : "BLOCCATO DI NUOVO: " + u.title.toUpperCase(), "ok"], [turningOn ? u.on : u.off, "dim"]]);
+    const io = { say, setState, setVideo, opening, guard: setGuard, shake: () => { setShake(false); requestAnimationFrame(() => setShake(true)); setTimeout(() => setShake(false), 520); } };
+    if (BoxTerminal.run(code, { isAdmin, unlocks, custom, onToggle, onAdmin, onTour, onDemoRace, onPublish, onReset, onNotify, onEmergency, onPromo }, io)) setCode("");
   };
   const tone = t => (t === "red" ? TERM.red : t === "ok" ? TERM.fg : t === "cmd" ? "#E8FFE9" : TERM.dim);
   const line = { margin: 0, fontFamily: F_TERM, fontSize: 12.5, lineHeight: 1.6, whiteSpace: wrap ? "pre-wrap" : "pre", wordBreak: wrap ? "break-word" : "normal" };
@@ -13063,6 +12981,21 @@ function App() {
     if (t.premium) { setPremiumOpen(true); return; }
     changelogGo(t);
   };
+  // 13/12 (Edoardo): solo gli admin usano Enzo come il terminale del Box. Gli altri non ricevono niente (terminal = null):
+  // niente riquadro, "terminale" è una frase come un'altra e i codici scritti a Enzo sono testo normale. Le azioni sono le
+  // stesse del terminale (HackTerminal); se una cambia pagina, Enzo si chiude prima. Il limite delle azioni di Enzo non vale.
+  const enzoTerminal = !!account && Account.isAdmin() ? {
+    boot: HACK_BOOT, panelOpen: adminUnlocked,
+    openIg: () => { setRedOrb(false); openInstagram(ig && ig.handle); },
+    openPanel: () => { setRedOrb(false); setAdminUnlocked(true); setView("admin"); },
+    run: (raw, io) => BoxTerminal.run(raw, {
+      isAdmin: true, unlocks, custom: termCodes, onToggle: toggleUnlock, onPromo: redeemPromo, onReset: forceReset, onNotify: notifyTest, onEmergency: toggleEmergency,
+      onAdmin: () => { setRedOrb(false); setAdminUnlocked(true); setView("admin"); },
+      onPublish: () => { setRedOrb(false); setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); },
+      onTour: () => { setRedOrb(false); setView("tab"); setTab("home"); setTourOn(true); },
+      onDemoRace: () => { setRedOrb(false); demoFromLap5(); },
+    }, io),
+  } : null;
   const changelogGo = g => {
     if (!g) return;
     if (g.action === "duo") { duoOpen(); return; }
@@ -14622,7 +14555,7 @@ function App() {
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
           <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} menuOf={tabMenuOf} /></div>}
-      {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
+      {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} terminal={enzoTerminal} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
         {showBottomNav && adH > 0 && <div data-ad-space="" aria-hidden="true" style={{ height: adH + AD_GAP, flexShrink: 0 }} />}
         {pumpkinAt && holiday === "halloween" && view === "tab" && pumpkinAt.tab === tab && (
           <button className="press hol-wob" data-pumpkin={pumpkinAt.spot} aria-label="Una zucca!" onClick={() => {

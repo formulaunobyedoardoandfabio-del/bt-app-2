@@ -215,4 +215,95 @@ run({
     assert(!after.enzo && after.auth, 'Accedi chiude Enzo e apre l\'accesso: ' + JSON.stringify(after));
     assert(!errs.length, errs.join(' | '));
   },
+
+  // ---- job C (13/12): la X chiude senza congedo; Enzo come il terminale del Box (solo admin) ----
+  async 'la X chiude subito senza il congedo; scrivere "grazie" invece lo fa dire a Enzo, poi si chiude'(b) {
+    const { CLOSING } = require('../../src/logic/enzo');
+    const { ctx, p, errs } = await open(b, { seed: SEED });
+    await login(p); await w(p, 900);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    await tapSel(p, '[data-enzo-close]'); await w(p, 120);
+    const early = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-msg="enzo"]')].map(e => e.textContent));
+    await w(p, 700);
+    const x = await p.evaluate(() => ({ gone: !document.querySelector('[data-enzo]'), nav: getComputedStyle(document.querySelector('[data-bottom-nav]')).opacity }));
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    await p.fill('[data-enzo-input]', 'grazie'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 400);
+    const bye = await p.evaluate(() => ({ open: !!document.querySelector('[data-enzo]'), last: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent }));
+    await w(p, 7200);
+    const after = await p.evaluate(() => !document.querySelector('[data-enzo]'));
+    await ctx.close();
+    assert(early.length === 1 && !CLOSING.some(c => early[0].includes(c)), 'con la X c\'è solo il saluto iniziale, nessun congedo: ' + JSON.stringify(early));
+    assert(x.gone && x.nav === '1', 'la X chiude a subito e tornano barra e pulsante: ' + JSON.stringify(x));
+    assert(bye.open && CLOSING.includes(bye.last), '"grazie" fa dire il congedo: ' + JSON.stringify(bye));
+    assert(after, 'dopo il congedo si chiude');
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async 'admin: "Terminale" tra le cose che so fare; stesse righe del terminale del Box (06); "esci"; il blocco dopo 5 errori vale anche nel terminale vero'(b) {
+    const { ctx, p, errs } = await open(b, { seed: SEED });
+    await p.evaluate(() => window.firebase.__fake.setDoc('admins/a@b.it', { ruolo: 'admin' }));   // prima dell'accesso: l'admin si legge lì
+    await login(p); await w(p, 1500);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    const chips = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-chip]')].map(e => e.getAttribute('data-enzo-chip')));
+    await tapSel(p, '[data-enzo-chip="Terminale"]'); await w(p, 400);
+    const entered = await p.evaluate(() => ({ status: document.querySelector('[data-enzo-status]').textContent, card: !!document.querySelector('[data-enzo-term]'), boot: document.querySelectorAll('[data-enzo-term-line]').length, ig: !!document.querySelector('[data-enzo-term-ig]') }));
+    await p.fill('[data-enzo-input]', '06'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 500);
+    const enzoLines = await p.evaluate(() => [...[...document.querySelectorAll('[data-enzo-term]')].pop().querySelectorAll('[data-enzo-term-line]')].map(e => e.textContent));
+    const noMe = await p.evaluate(() => document.querySelectorAll('[data-enzo-msg="me"]').length);
+    await shot(p, '13-terminale');
+    await p.fill('[data-enzo-input]', 'esci'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 500);
+    const out = await p.evaluate(() => ({ status: document.querySelector('[data-enzo-status]').textContent, last: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent }));
+    await p.fill('[data-enzo-input]', 'terminale'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 400);
+    const again = await p.evaluate(() => document.querySelector('[data-enzo-status]').textContent);
+    await tapSel(p, '[data-enzo-chip="Terminale"]'); await w(p, 400);
+    const chipOff = await p.evaluate(() => document.querySelector('[data-enzo-status]').textContent);
+    // lo stesso codice nel terminale vero
+    await p.keyboard.press('Escape'); await w(p, 700);
+    await tapSel(p, '[aria-label="Profilo"]'); await w(p, 600);
+    await tapSel(p, '[data-hack-open]'); await w(p, 1800);
+    await p.fill('[data-hack-input]', '06'); await p.press('[data-hack-input]', 'Enter'); await w(p, 3500);
+    const real = await p.evaluate(() => [...document.querySelectorAll('[data-hack-line] > span:nth-child(2)')].map(e => e.textContent));
+    await tapSel(p, '[aria-label="Indietro"]'); await w(p, 700);
+    await tapSel(p, '[aria-label="Indietro"]'); await w(p, 700);   // dal Profilo alla Home
+    // 5 codici sbagliati in Enzo → il terminale vero è bloccato
+    await tapSel(p, '[data-nav-tab="home"]'); await w(p, 600);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    await tapSel(p, '[data-enzo-chip="Terminale"]'); await w(p, 300);
+    for (let k = 1; k <= 5; k++) { await p.fill('[data-enzo-input]', 'ZZZ' + k); await p.press('[data-enzo-input]', 'Enter'); await w(p, 250); }
+    const lock = await p.evaluate(() => [...[...document.querySelectorAll('[data-enzo-term]')].pop().querySelectorAll('[data-enzo-term-line]')].map(e => e.textContent));
+    await p.keyboard.press('Escape'); await w(p, 700);
+    await tapSel(p, '[aria-label="Profilo"]'); await w(p, 600);
+    await tapSel(p, '[data-hack-open]'); await w(p, 1500);
+    const locked = await p.evaluate(() => document.querySelector('[data-hack-term]').getAttribute('data-hack-state'));
+    await ctx.close();
+    assert(chips.length === 7 && chips[6] === 'Terminale', 'admin: il riquadro Terminale c\'è: ' + chips);
+    assert(entered.status === 'modalità terminale' && entered.card && entered.boot >= 6 && entered.ig, 'entra in modalità terminale: ' + JSON.stringify(entered));
+    assert(enzoLines[0] === '> **' && enzoLines[1] === "ESEGUITO: ERRORI DELL'APP" && enzoLines[2] === 'ultimi errori registrati su questo telefono:', 'righe del codice 06 come nel terminale: ' + JSON.stringify(enzoLines));
+    assert(noMe === 0, 'il codice non resta scritto nella chat');
+    const tail = real.slice(real.length - enzoLines.length);
+    assert(JSON.stringify(tail) === JSON.stringify(enzoLines), 'stesso testo di quello che scrive il terminale vero: ' + JSON.stringify([enzoLines, tail]));
+    assert(out.status !== 'modalità terminale' && /terminale/i.test(out.last) && again === 'modalità terminale' && chipOff !== 'modalità terminale', '"esci", "terminale" e il riquadro di nuovo: ' + JSON.stringify([out, again, chipOff]));
+    assert(lock[lock.length - 1] === 'FIREWALL ATTIVO: terminale chiuso per 30 s', 'al quinto sbagliato il blocco: ' + JSON.stringify(lock.slice(-3)));
+    assert(locked === 'locked', 'il blocco fatto in Enzo vale anche nel terminale del Box: ' + locked);
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async 'non admin: niente riquadro Terminale; "terminale" e i codici sono testo normale e Enzo non dice niente sui codici'(b) {
+    const { ctx, p, errs } = await open(b, { seed: SEED, reducedMotion: 'reduce' });
+    await login(p); await w(p, 900);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    const chips = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-chip]')].map(e => e.getAttribute('data-enzo-chip')));
+    const said = [];
+    for (const q of ['terminale', '06', 'PITWALL', '080824']) {
+      await p.fill('[data-enzo-input]', q); await p.press('[data-enzo-input]', 'Enter'); await w(p, 500);
+      said.push(await p.evaluate(() => ({ me: [...document.querySelectorAll('[data-enzo-msg="me"]')].pop().textContent, last: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent, term: !!document.querySelector('[data-enzo-term]'), status: document.querySelector('[data-enzo-status]').textContent })));
+    }
+    const unlocks = await p.evaluate(() => localStorage.getItem('bt-unlocks'));
+    await ctx.close();
+    assert(chips.length === 6 && !chips.includes('Terminale'), 'niente riquadro: ' + chips);
+    assert(said.every((x, i) => x.me === ['terminale', '06', 'PITWALL', '080824'][i] && !x.term && x.status !== 'modalità terminale' && x.last.startsWith('Questa non la so')), 'sono testo normale, risposta di sempre: ' + JSON.stringify(said));
+    assert(!said.some(x => /codic|accesso|riservat|admin|firewall/i.test(x.last)), 'Enzo non parla di codici: ' + JSON.stringify(said.map(x => x.last)));
+    assert(!unlocks || unlocks === '[]', 'nessuno sblocco: ' + unlocks);
+    assert(!errs.length, errs.join(' | '));
+  },
 });

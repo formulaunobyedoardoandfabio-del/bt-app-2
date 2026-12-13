@@ -2353,3 +2353,12 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Prova nuova: `test/e2e/run158-menu-schede.js` (foto in `test/logs/run158/`). run66-schede "da RACE a sinistra" fallisce uguale anche prima (9eacea8).
 - Edoardo non deve configurare nulla.
 - Verified: `node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run158-menu-schede run157-enzo run117-enzo-giro run56-swipe run71-animazioni-schede`
+
+## Enzo: la X chiude senza congedo; gli admin usano Enzo come il terminale del Box (13/12)
+- X, Esc, tasto indietro e tocco fuori chiudono Enzo subito. Il congedo lo dice solo se lo saluti tu in chat ("grazie", "basta", "a dopo"...: il rilevamento di prima in `src/logic/enzo.js`; "ciao" resta un saluto normale a cui Enzo risponde). `run117-enzo-giro` aggiornata (la X non dà più il congedo).
+- Nuovo `src/logic/terminal-run.js` (`createTerminal(env).run(riga, d, io)`): tutto quello che succede quando si invia una riga del terminale (codici, righe di risposta, 5 errori → blocco di 30 s salvato in `bt-hack-guard`, codice promo, codice admin che su un non admin risponde come uno sbagliato). Lo usano `HackTerminal` e Enzo: stessi codici, stesse risposte, stesso blocco. `HackTerminal` si comporta come prima (run109, run119, run124 invariate e verdi).
+- Solo se `Account.isAdmin()`: App passa `terminal` a `EnzoChat`. Riquadro "Terminale" in "Cose che so fare" (di nuovo = esci) o scrivere "terminale": stato "modalità terminale", ogni riga va alla stessa funzione e il risultato è una scheda monospace nella chat (eco coi pallini, il codice non resta scritto); "esci" torna a Enzo. Azioni come nel terminale (pannello admin, pubblica, reset, notifica di prova, interruttore d'emergenza, sblocchi, giro guidato, gara demo, Instagram, video 01 come lettore nella scheda); se una cambia pagina Enzo si chiude prima. Il limite delle azioni di Enzo non vale in modalità terminale.
+- Non admin e ospiti: `terminal` è null, niente riquadro, "terminale" e i codici sono testo normale (Enzo risponde "Questa non la so" e non parla mai di codici).
+- Prove: `test/unit/terminal-run.test.js` (7), `run157-enzo` (3 casi nuovi: X senza congedo, admin con le stesse righe del terminale vero e blocco condiviso, non admin).
+- Edoardo non deve configurare nulla.
+- Verified: `node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run157-enzo run117-enzo-giro run109-terminale run124-codici-04-08 run119-novita-codici && node test/unit/terminal-run.test.js`

@@ -242,6 +242,24 @@ const CHIPS = [
   { title: "Community", sub: "la chat dei tifosi", icon: "chat", color: "#4ADE80", q: "Community" },
   { title: "Allega dall'app", sub: "squadra, classifiche, GP", icon: "image", color: "#C084FC", attach: true },
 ];
+// 13/12 (Edoardo): solo per gli admin, Enzo funziona come il terminale del Box (stesse righe, stessi codici, stessi effetti:
+// la logica è src/logic/terminal-run.js, la stessa di HackTerminal). Il riquadro compare solo se App passa `terminal`.
+const TERM_CHIP = { title: "Terminale", sub: "come quello del Box", icon: "code", color: "#3DFF7A", term: true };
+const TERM_FG = "#3DFF7A", TERM_DIM = "rgba(61,255,122,.6)", TERM_RED = "#FF4D3D";
+const TERM_WORD = /^\s*(apri (il )?|attiva (il )?|modalit[àa] )?terminale\s*$/i, TERM_EXIT = /^\s*esci\s*$/i;
+const termTone = t => (t === "red" ? TERM_RED : t === "ok" ? TERM_FG : t === "cmd" ? "#E8FFE9" : TERM_DIM);
+const TERM_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+function TermCard({ m, onIg, onPanel }) {
+  return (
+    <div data-enzo-term="" className="bt-enzo-in" style={{ alignSelf: "stretch", background: "#030806", border: "1px solid rgba(61,255,122,.25)", borderRadius: 14, padding: "10px 12px" }}>
+      {m.boot && m.boot.map((t, i) => <div key={"b" + i} data-enzo-term-line="" style={{ fontFamily: TERM_FONT, fontSize: 12.5, lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", color: i === 0 ? TERM_FG : TERM_DIM, fontWeight: i === 0 ? 700 : 400 }}>{t}</div>)}
+      {m.boot && onIg && <button type="button" className="press" data-enzo-term-ig="" onClick={onIg} style={{ display: "block", minHeight: 44, padding: "6px 0", textAlign: "left", background: "none", border: "none", fontFamily: TERM_FONT, fontSize: 12.5, lineHeight: 1.6, color: "#FFC23D" }}># gli indizi sui codici escono sulle storie Instagram di B&T</button>}
+      {m.boot && m.panel && onPanel && <button type="button" className="press" data-enzo-term-panel="" onClick={onPanel} style={{ display: "block", minHeight: 44, padding: "6px 0", textAlign: "left", background: "none", border: "none", fontFamily: TERM_FONT, fontSize: 12.5, lineHeight: 1.6, color: TERM_FG, fontWeight: 700 }}>&gt; pannello admin già sbloccato: tocca qui per aprirlo</button>}
+      {m.lines.map((l, i) => <div key={i} data-enzo-term-line="" data-tone={l[1]} style={{ fontFamily: TERM_FONT, fontSize: 12.5, lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", color: termTone(l[1]), fontWeight: l[1] === "ok" || l[1] === "red" ? 700 : 400 }}>{l[0]}</div>)}
+      {m.video && <video data-enzo-term-video="" src="videos/presentazione.mp4" poster="videos/presentazione.jpg" controls playsInline style={{ display: "block", width: "100%", marginTop: 8, borderRadius: 8, background: "#000" }} />}
+    </div>
+  );
+}
 const NO_ATT = "Dall'app non ho niente da allegare per ora. Per una volta non è colpa mia.";
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
@@ -364,11 +382,11 @@ function ThinkCard({ m, onToggle }) {
 
 // getAttachments(): solo cose dell'app che esistono per chi scrive [{ kind, id?, label }]; onAction(azione) la fa davvero
 // (solo dopo Conferma) e risponde { ok, text }; onNav(dove) apre una pagina e chiude Enzo; onLogin() apre l'accesso.
-export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null }) {
+export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null }) {
   const [shown, setShown] = useState(reduced());   // entra salendo dal basso
   const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
-  const [att, setAtt] = useState(null), [attList, setAttList] = useState(null);
-  const awaiting = useRef(null);   // sto aspettando il nome o il codice di una lega
+  const [att, setAtt] = useState(null), [attList, setAttList] = useState(null), [termMode, setTermMode] = useState(false);
+  const opening = useRef(false), awaiting = useRef(null);   // sto aspettando il nome o il codice di una lega
   const id = useRef(0), spotN = useRef(0), list = useRef(null), sheet = useRef(null), timer = useRef(0), gone = useRef(false), closeRef = useRef(null);
   const add = m => { const k = ++id.current; setMsgs(v => [...v, { ...m, id: k }]); return k; };
   const patch = (k, f) => setMsgs(v => v.map(m => (m.id === k ? { ...m, ...f(m) } : m)));
@@ -412,8 +430,24 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     }, () => { if (!gone.current) patch(m.id, () => ({ st: "fail" })); });
   };
   const cancelAction = m => { patch(m.id, () => ({ st: "no" })); add({ who: "enzo", text: Brain.CANCEL }); };
+  // Modalità terminale (solo admin: `terminal` arriva solo da lì). Ogni riga va a terminal.run, la stessa funzione di
+  // HackTerminal; l'eco è coi pallini come nel terminale, quindi il codice non resta scritto nella chat.
+  const enterTerm = () => {
+    setTermMode(true); setInput(""); setSpot(null);
+    add({ who: "enzo", kind: "term", boot: terminal.boot, panel: !!terminal.panelOpen, lines: [["modalità terminale: scrivi un codice. \"esci\" per tornare a Enzo.", "dim"]] });
+  };
+  const leaveTerm = () => { setTermMode(false); setInput(""); add({ who: "enzo", text: "Esco dal terminale. Torno a essere svogliato." }); };
+  const runTerm = q => {
+    if (leaving) return;
+    if (TERM_EXIT.test(q)) { leaveTerm(); return; }
+    const k = add({ who: "enzo", kind: "term", lines: [] });
+    const io = { say: lines => patch(k, m => ({ lines: [...m.lines, ...lines].slice(-40) })), setState: () => {}, shake: () => {}, setVideo: v => { if (v) patch(k, () => ({ video: true })); }, opening, guard: () => {} };
+    if (terminal.run(q, io)) setInput(""); else setMsgs(v => v.filter(m => m.id !== k));
+  };
   const ask = (raw, useAtt = false, atX = null) => {
     const q = String(raw || "").trim(), at = atX || (useAtt ? att : null);
+    if (terminal && termMode && !at && q) { runTerm(q); return; }
+    if (terminal && !at && TERM_WORD.test(q) && !awaiting.current) { if (termMode) leaveTerm(); else enterTerm(); return; }
     if ((!q && !at) || leaving || busy) return;
     add({ who: "me", text: q || at.label, att: at ? at.label : null }); setInput(""); setSpot(null); setAtt(null); setAttList(null);
     let u;
@@ -470,7 +504,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   const top = compact && !!room && room.up > room.down;
   const maxH = Math.round(room ? Math.max(200, Math.min(H * 0.44, top ? room.up : room.down)) : H * 0.44);
   const asked = msgs.some(m => m.who === "me");
-  const status = busy ? "sta pensando, controvoglia" : compact ? "sta lavorando, si vede che soffre" : "di malavoglia • " + (offline ? "offline" : "online");
+  const status = termMode ? "modalità terminale" : busy ? "sta pensando, controvoglia" : compact ? "sta lavorando, si vede che soffre" : "di malavoglia • " + (offline ? "offline" : "online");
   const move = reduced() ? "none" : "transform 300ms cubic-bezier(.2,.8,.2,1), opacity 200ms ease";
   const place = compact ? { left: 8, right: 8, maxHeight: maxH, borderRadius: 22, ...(top ? { top: 8 } : { bottom: 8 }) } : { left: 0, right: 0, bottom: 0, top: "max(72px, 10vh)", borderRadius: "24px 24px 0 0" };
   const bubble = { alignSelf: "flex-start", maxWidth: "88%", padding: "11px 14px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontSize: 14.5, lineHeight: "21px", whiteSpace: "pre-line" };
@@ -493,7 +527,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
             <div style={{ fontFamily: TITLE, fontStyle: "italic", fontWeight: 900, fontSize: 21, lineHeight: "24px", color: "#fff" }}>Enzo</div>
             <div data-enzo-status="" aria-live="polite" style={{ fontSize: 12.5, color: MUTED }}>{status}</div>
           </div>
-          <button type="button" data-enzo-close="" aria-label="Chiudi Enzo" onClick={() => leave()} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: CARD, border: `1px solid ${EDGE}`, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="close" size={18} /></button>
+          <button type="button" data-enzo-close="" aria-label="Chiudi Enzo" onClick={close} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: CARD, border: `1px solid ${EDGE}`, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="close" size={18} /></button>
         </div>
         <div ref={list} data-enzo-list="" aria-live="polite" style={{ flex: 1, minHeight: compact ? 56 : 90, overflowY: "auto", padding: "14px 16px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
           {asked ? <div aria-hidden="true" style={{ flex: "1 0 auto" }} /> : <div data-enzo-intro="" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: "10px 0 6px" }}>
@@ -505,6 +539,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
               {m.att && <div data-enzo-msg-att="" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: m.text !== m.att ? 4 : 0, padding: "2px 9px", borderRadius: 10, background: "rgba(0,0,0,.28)", fontSize: 12.5, fontWeight: 800 }}><Ico d="clip" size={12} />{m.att}</div>}
               {m.text !== m.att && <div>{m.text}</div>}
             </div>;
+            if (m.kind === "term") return <TermCard key={m.id} m={m} onIg={terminal && terminal.openIg} onPanel={terminal && terminal.openPanel} />;
             if (m.kind !== "answer") return <React.Fragment key={m.id}>{say(m, m.text)}</React.Fragment>;
             const a = m.a;
             return (
@@ -529,8 +564,8 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
           {!asked && <>
             <div style={{ fontSize: 12, fontWeight: 700, color: MUTED, marginTop: 4 }}>Cose che so fare</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-              {CHIPS.map(c => (
-                <button key={c.title} type="button" data-enzo-chip={c.title} disabled={leaving} onClick={() => (c.attach ? openAttach() : ask(c.q))} style={{ minHeight: 64, display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, textAlign: "left" }}>
+              {(terminal ? [...CHIPS, TERM_CHIP] : CHIPS).map(c => (
+                <button key={c.title} type="button" data-enzo-chip={c.title} disabled={leaving} onClick={() => (c.term ? (termMode ? leaveTerm() : enterTerm()) : c.attach ? openAttach() : ask(c.q))} style={{ minHeight: 64, display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, textAlign: "left" }}>
                   <span style={{ width: 34, height: 34, flexShrink: 0, borderRadius: 10, background: "#26262c", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d={c.icon} size={16} color={c.color} /></span>
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: "block", fontSize: 14, fontWeight: 800, lineHeight: "18px" }}>{c.title}</span>
@@ -551,7 +586,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
           </div>}
           <div style={{ display: "flex", alignItems: "center", gap: 4, minHeight: 52, padding: "0 5px 0 4px", borderRadius: 26, background: CARD, border: `1px solid ${EDGE}` }}>
             <button type="button" data-enzo-attach="" aria-label="Allega dall'app" disabled={leaving} onClick={openAttach} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: "none", border: "none", color: MUTED, display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="clip" size={18} /></button>
-            <input data-enzo-input="" value={input} onChange={e => setInput(e.target.value)} disabled={leaving} placeholder="Chiedi a Enzo…" aria-label="Scrivi a Enzo" enterKeyHint="send" style={{ flex: 1, minWidth: 0, height: 44, padding: 0, background: "none", border: "none", color: "#fff", fontFamily: FONT, fontSize: 15, outline: "none" }} />
+            <input data-enzo-input="" value={input} onChange={e => setInput(e.target.value)} disabled={leaving} placeholder={termMode ? "inserisci il codice" : "Chiedi a Enzo…"} aria-label="Scrivi a Enzo" enterKeyHint="send" style={{ flex: 1, minWidth: 0, height: 44, padding: 0, background: "none", border: "none", color: "#fff", fontFamily: FONT, fontSize: 15, outline: "none" }} />
             {busy ? <button type="button" data-enzo-stop="" onClick={stop} style={{ height: 40, flexShrink: 0, display: "flex", alignItems: "center", gap: 8, padding: "0 14px", borderRadius: 20, background: accent + "14", border: `1.5px solid ${accent}`, color: "#FF6B74", fontFamily: FONT, fontWeight: 800, fontSize: 14 }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, background: "#FF6B74" }} />Ferma</button>
               : <button type="submit" data-enzo-send="" aria-label="Invia" disabled={leaving || (!input.trim() && !att)} style={{ width: 40, height: 40, flexShrink: 0, borderRadius: "50%", background: input.trim() || att ? accent : "#2c2c33", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="send" size={17} /></button>}
           </div>

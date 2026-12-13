@@ -8,7 +8,7 @@ const triple = async p => { for (let k = 0; k < 3; k++) { await tapSel(p, '[data
 const lastEnzo = p => p.evaluate(() => { const m = [...document.querySelectorAll('[data-enzo-msg="enzo"]')]; return m.length ? m[m.length - 1].textContent : ''; });
 
 run({
-  async 'Enzo: saluta, risponde dal copione e mentre parla mostra la scheda; fuori tema; si congeda'(b) {
+  async 'Enzo: saluta, risponde dal copione e mentre parla mostra la scheda; fuori tema; la X lo chiude senza congedo'(b) {
     const { ctx, p, errs } = await open(b);
     await login(p); await w(p, 800);
     await triple(p);
@@ -21,8 +21,7 @@ run({
     const off = await lastEnzo(p);
     await tapSel(p, '[data-enzo-close]'); await w(p, 400);
     const bye = await lastEnzo(p);
-    await w(p, 7000);   // 15/11: Enzo saluta più piano, per dare il tempo di leggere
-    await w(p, 800);
+    await w(p, 800);   // 13/12 (Edoardo): la X chiude subito, senza il congedo (lo dice solo se lo saluti tu)
     const gone = await p.evaluate(() => !document.querySelector('[data-enzo]') && getComputedStyle(document.querySelector('[data-bottom-nav]')).opacity === '1');
     await ctx.close();
     assert(/sono Enzo/.test(hi), 'saluto di Enzo: ' + hi);
@@ -30,7 +29,7 @@ run({
     assert(fanta.tab === 'fanta' && fanta.spot && fanta.visible, 'Fanta: l\'app va nella scheda Fanta e il pezzo si illumina, non coperto da Enzo: ' + JSON.stringify(fanta));
     assert(/Il Fanta F1 è nell'apposita sezione/.test(said), 'risposta del copione: ' + said);
     assert(/Per tutto il resto c'è Google/.test(off), 'fuori tema: ' + off);
-    assert(/chiudi questa finestrella|stand-by|Non tornare troppo presto/.test(bye), 'frase di chiusura: ' + bye);
+    assert(!/chiudi questa finestrella|stand-by|Non tornare troppo presto/.test(bye), 'con la X nessuna frase di chiusura: ' + bye);
     assert(gone, 'poi Enzo se ne va e torna la barra');
     assert(!errs.length, errs.join(' | '));
   },
