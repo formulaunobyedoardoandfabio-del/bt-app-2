@@ -616,7 +616,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
         </button>
       </div>
       {!guest && (
-        <button className="press" onClick={() => setConfirmDel(true)} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 20, border: "1px solid rgba(255,24,1,.4)", textAlign: "left" }}>
+        <button className="press" data-delete-account="" onClick={() => setConfirmDel(true)} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 20, border: "1px solid rgba(255,24,1,.4)", textAlign: "left" }}>
           <Icon name="trash" size={20} color="#FF6B5C" />
           <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: "#FF6B5C" }}>Elimina account</span>
         </button>

@@ -230,6 +230,7 @@ const ICONS = {
   close: "M6 6l12 12M18 6L6 18",
   chev: "M6 15l6-6 6 6",
   cal: "M4 6h16v14H4zM4 10h16M9 3v4M15 3v4",
+  code: "M4 7l5 5-5 5M12 17h8",
 };
 const Ico = ({ d, size = 16, color = "currentColor" }) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[d]} /></svg>;
 // Cose che so fare: q = la domanda che fa il riquadro (soon: arriva con gli allegati, job B)
@@ -239,9 +240,9 @@ const CHIPS = [
   { title: "Orari GP", sub: "in ora italiana", icon: "clock", color: "#FF6B6B", q: "Orari GP" },
   { title: "News", sub: "le ultime, con la fonte", icon: "news", color: "#C9C9D1", q: "News" },
   { title: "Community", sub: "la chat dei tifosi", icon: "chat", color: "#4ADE80", q: "Community" },
-  { title: "Allega dall'app", sub: "in arrivo", icon: "image", color: "#C084FC", soon: true },
+  { title: "Allega dall'app", sub: "squadra, classifiche, GP", icon: "image", color: "#C084FC", attach: true },
 ];
-const SOON = "Allegare cose dall'app? In arrivo. Per ora mi risparmio la fatica.";
+const NO_ATT = "Dall'app non ho niente da allegare per ora. Per una volta non è colpa mia.";
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 // Il pallino di Enzo in Home (in basso a destra, sopra la barra): si apre Enzo. Con "Rimuovi animazioni" non pulsa.
@@ -297,6 +298,51 @@ function NewsCard({ card, onOpen }) {
   );
 }
 
+// "Enzo fa i conti": i numeri veri del Fanta in un blocco a spaziatura fissa, scritto veloce (fermo con Rimuovi animazioni)
+function CalcCard({ card, accent }) {
+  const [done, setDone] = useState(reduced());
+  const text = card.lines.join("\n");
+  return (
+    <div data-enzo-card="calc" className="bt-enzo-in" style={{ alignSelf: "stretch", background: CARD, border: `1px solid ${EDGE}`, borderRadius: 16, overflow: "hidden" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px" }}>
+        <span style={{ width: 32, height: 32, borderRadius: 10, background: "#26262c", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="code" size={16} color="#C9C9D1" /></span>
+        <span style={{ flex: 1, fontSize: 14, fontWeight: 800, color: "#fff" }}>Enzo fa i conti</span>
+        <span data-enzo-calc-state={done ? "done" : "typing"} style={{ padding: "3px 9px", borderRadius: 10, background: done ? "#4ADE8022" : AMBER + "22", color: done ? "#4ADE80" : AMBER, fontSize: 11.5, fontWeight: 800 }}>{done ? "Fatto" : "Scrive"}</span>
+      </div>
+      <pre data-enzo-calc="" style={{ margin: 0, padding: "12px 14px", background: "#0e0e11", borderTop: `1px solid ${EDGE}`, color: "#D4D4D8", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12.5, lineHeight: "19px", overflowX: "auto", whiteSpace: "pre" }}>
+        <TypeText text={text} cps={240} cursorColor={accent} onDone={() => setDone(true)} />
+      </pre>
+    </div>
+  );
+}
+
+// "Enzo chiede l'accesso": cosa succederà, e due tasti. Niente succede prima di Conferma. Gli ospiti vedono Accedi.
+function ActionCard({ m, accent, onConfirm, onCancel, onLogin, onNav }) {
+  const ac = m.a.action, st = m.st || "ask", used = m.used != null ? m.used : ac.used;
+  const btn = (primary, extra) => ({ minHeight: 44, padding: "0 18px", borderRadius: 22, fontFamily: FONT, fontWeight: 800, fontSize: 14.5, background: primary ? accent : "transparent", border: primary ? "none" : `1.5px solid ${EDGE}`, color: "#fff", ...extra });
+  return (
+    <div data-enzo-action={ac.kind} data-enzo-action-state={ac.needsLogin ? "login" : ac.atLimit ? "limit" : st} className="bt-enzo-in" style={{ alignSelf: "stretch", background: CARD, border: `1px solid ${EDGE}`, borderRadius: 18, padding: "14px 14px 12px" }}>
+      <div style={{ fontFamily: TITLE, fontStyle: "italic", fontWeight: 900, fontSize: 16, color: "#fff" }}>{ac.title}</div>
+      {ac.lines.map((l, i) => <div key={i} style={{ fontSize: 13.5, lineHeight: "19px", color: "#D4D4D8", marginTop: i ? 2 : 6 }}>{l}</div>)}
+      {ac.counts && !ac.needsLogin && !ac.atLimit && <div data-enzo-acts="" style={{ fontSize: 11.5, color: MUTED, marginTop: 8 }}>Azioni di oggi: {used} su {ac.limit}</div>}
+      {ac.needsLogin && <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <button type="button" data-enzo-login="" onClick={onLogin} style={btn(true)}>Accedi</button>
+        <button type="button" data-enzo-cancel="" onClick={onCancel} style={btn(false)}>Annulla</button>
+      </div>}
+      {ac.atLimit && ac.manual && <div style={{ marginTop: 12 }}>
+        <button type="button" data-enzo-manual="" onClick={() => onNav(ac.manual)} style={btn(true)}>{ac.manual.label}</button>
+      </div>}
+      {!ac.needsLogin && !ac.atLimit && (st === "ask" || st === "busy") && <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <button type="button" data-enzo-confirm="" disabled={st === "busy"} onClick={onConfirm} style={btn(true, st === "busy" ? { opacity: .6 } : null)}>Conferma</button>
+        <button type="button" data-enzo-cancel="" disabled={st === "busy"} onClick={onCancel} style={btn(false)}>Annulla</button>
+      </div>}
+      {st === "done" && <div data-enzo-action-done="" style={{ marginTop: 10, fontSize: 13, fontWeight: 800, color: "#4ADE80" }}>Fatto</div>}
+      {st === "fail" && <div style={{ marginTop: 10, fontSize: 13, fontWeight: 800, color: "#FF6B74" }}>Non è andata</div>}
+      {st === "no" && <div style={{ marginTop: 10, fontSize: 13, fontWeight: 800, color: MUTED }}>Annullato</div>}
+    </div>
+  );
+}
+
 function ThinkCard({ m, onToggle }) {
   const steps = m.a.steps.slice(0, m.n);
   const label = m.state === "run" ? "Sto pensando…" : m.state === "stopped" ? "Fermato" : "Ho controllato";
@@ -322,9 +368,13 @@ function ThinkCard({ m, onToggle }) {
   );
 }
 
-export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null }) {
+// getAttachments(): solo cose dell'app che esistono per chi scrive [{ kind, id?, label }]; onAction(azione) la fa davvero
+// (solo dopo Conferma) e risponde { ok, text }; onNav(dove) apre una pagina e chiude Enzo; onLogin() apre l'accesso.
+export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, getAttachments = null, onAction = null, onNav = null, onLogin = null }) {
   const [shown, setShown] = useState(reduced());   // entra salendo dal basso
   const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
+  const [att, setAtt] = useState(null), [attList, setAttList] = useState(null);
+  const awaiting = useRef(null);   // sto aspettando il nome o il codice di una lega
   const id = useRef(0), spotN = useRef(0), list = useRef(null), sheet = useRef(null), timer = useRef(0), gone = useRef(false), closeRef = useRef(null);
   const add = m => { const k = ++id.current; setMsgs(v => [...v, { ...m, id: k }]); return k; };
   const patch = (k, f) => setMsgs(v => v.map(m => (m.id === k ? { ...m, ...f(m) } : m)));
@@ -349,13 +399,38 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     onDemo(a.go);
     setTimeout(() => { if (!gone.current) setSpot({ sel: a.go.sel, k: ++spotN.current }); }, 450);
   };
-  const ask = raw => {
-    const q = String(raw || "").trim();
-    if (!q || leaving || busy) return;
-    add({ who: "me", text: q }); setInput(""); setSpot(null);
-    const u = Brain.understand(q);
+  const openAttach = () => {
+    if (attList) { setAttList(null); return; }
+    const list = getAttachments ? getAttachments() : [];
+    if (!list.length) { add({ who: "enzo", text: NO_ATT }); return; }
+    setAttList(list);
+  };
+  const confirmAction = m => {
+    const ac = m.a.action;
+    if (m.st === "busy" || m.st === "done" || m.st === "no") return;
+    if (ac.nav) { if (onNav) onNav(ac.nav); return; }   // solo una pagina da aprire
+    patch(m.id, () => ({ st: "busy" }));
+    Promise.resolve(onAction ? onAction(ac) : { ok: false }).then(r => {
+      if (gone.current) return;
+      const ok = !!(r && r.ok);
+      patch(m.id, x => ({ st: ok ? "done" : "fail", used: (x.used != null ? x.used : ac.used) + (ok && ac.counts ? 1 : 0) }));
+      if (r && r.text) add({ who: "enzo", text: r.text });
+    }, () => { if (!gone.current) patch(m.id, () => ({ st: "fail" })); });
+  };
+  const cancelAction = m => { patch(m.id, () => ({ st: "no" })); add({ who: "enzo", text: Brain.CANCEL }); };
+  const ask = (raw, useAtt = false) => {
+    const q = String(raw || "").trim(), at = useAtt ? att : null;
+    if ((!q && !at) || leaving || busy) return;
+    add({ who: "me", text: q || at.label, att: at ? at.label : null }); setInput(""); setSpot(null); setAtt(null); setAttList(null);
+    let u;
+    if (at) {
+      u = { intent: "attach", kind: at.kind, id: at.id };
+      if (at.kind === "squad" && q) { const x = Brain.understand(q); if (x.intent === "fanta_budget" || x.intent === "fanta_sell") u = x; }
+    } else if (awaiting.current) { u = Brain.followUp(awaiting.current, q); awaiting.current = null; }
+    else u = Brain.understand(q);
     if (u.intent === "unknown" && (Enzo.reply(q) || {}).intent === "bye") { leave(); return; }
     const a = Brain.answer(u, getData ? getData() : {}, now());
+    awaiting.current = a.ask || null;
     const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: true });
     if (!a.steps.length || reduced()) { patch(k, () => ({ n: a.steps.length, state: "done", open: false })); finish(a); return; }
     setBusy(k);
@@ -429,7 +504,10 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
             <div style={{ fontFamily: TITLE, fontStyle: "italic", fontWeight: 900, fontSize: 20, color: "#fff" }}>Sono Enzo. Purtroppo.</div>
           </div>}
           {msgs.map(m => {
-            if (m.who === "me") return <div key={m.id} data-enzo-msg="me" className="bt-enzo-in" style={{ alignSelf: "flex-end", maxWidth: "84%", padding: "10px 14px", borderRadius: 16, background: accent, color: "#fff", fontSize: 14.5, lineHeight: "21px" }}>{m.text}</div>;
+            if (m.who === "me") return <div key={m.id} data-enzo-msg="me" className="bt-enzo-in" style={{ alignSelf: "flex-end", maxWidth: "84%", padding: "10px 14px", borderRadius: 16, background: accent, color: "#fff", fontSize: 14.5, lineHeight: "21px" }}>
+              {m.att && <div data-enzo-msg-att="" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: m.text !== m.att ? 4 : 0, padding: "2px 9px", borderRadius: 10, background: "rgba(0,0,0,.28)", fontSize: 12.5, fontWeight: 800 }}><Ico d="clip" size={12} />{m.att}</div>}
+              {m.text !== m.att && <div>{m.text}</div>}
+            </div>;
             if (m.kind !== "answer") return <React.Fragment key={m.id}>{say(m, m.text)}</React.Fragment>;
             const a = m.a;
             return (
@@ -439,6 +517,9 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
                   {say(m, (a.card && a.card.lead) || a.text)}
                   {a.card && a.card.kind === "gp" && <GpCard card={a.card} accent={accent} />}
                   {a.card && a.card.kind === "news" && <NewsCard card={a.card} onOpen={onOpenArticle} />}
+                  {a.card && a.card.kind === "calc" && <CalcCard card={a.card} accent={accent} />}
+                  {a.action && <ActionCard m={m} accent={accent} onConfirm={() => confirmAction(m)} onCancel={() => cancelAction(m)} onLogin={() => onLogin && onLogin()} onNav={t => onNav && onNav(t)} />}
+                  {a.offer && onDemo && <button type="button" data-enzo-offer="" onClick={() => { onDemo(a.offer.go); setTimeout(() => { if (!gone.current) setSpot({ sel: a.offer.go.sel, k: ++spotN.current }); }, 450); }} style={{ alignSelf: "flex-start", minHeight: 44, padding: "0 18px", borderRadius: 22, background: accent, border: "none", color: "#fff", fontFamily: FONT, fontWeight: 800, fontSize: 14.5 }}>{a.offer.label}</button>}
                   {a.sources.length > 0 && <div data-enzo-sources="" className="bt-enzo-in" style={{ alignSelf: "stretch", display: "flex", flexDirection: "column", gap: 2 }}>
                     {a.sources.map((s, i) => (s.articleId && onOpenArticle
                       ? <button key={i} type="button" data-enzo-source={s.articleId} onClick={() => onOpenArticle(s.articleId)} style={{ alignSelf: "flex-start", minHeight: 32, padding: 0, background: "none", border: "none", color: MUTED, fontFamily: FONT, fontSize: 12, textAlign: "left", textDecoration: "underline" }}>{s.label}</button>
@@ -452,7 +533,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
             <div style={{ fontSize: 12, fontWeight: 700, color: MUTED, marginTop: 4 }}>Cose che so fare</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
               {CHIPS.map(c => (
-                <button key={c.title} type="button" data-enzo-chip={c.title} disabled={leaving} onClick={() => (c.soon ? add({ who: "enzo", text: SOON }) : ask(c.q))} style={{ minHeight: 64, display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, textAlign: "left" }}>
+                <button key={c.title} type="button" data-enzo-chip={c.title} disabled={leaving} onClick={() => (c.attach ? openAttach() : ask(c.q))} style={{ minHeight: 64, display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, textAlign: "left" }}>
                   <span style={{ width: 34, height: 34, flexShrink: 0, borderRadius: 10, background: "#26262c", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d={c.icon} size={16} color={c.color} /></span>
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: "block", fontSize: 14, fontWeight: 800, lineHeight: "18px" }}>{c.title}</span>
@@ -463,12 +544,19 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
             </div>
           </>}
         </div>
-        <form onSubmit={e => { e.preventDefault(); ask(input); }} style={{ padding: compact ? "8px 10px 10px" : "10px 12px calc(12px + env(safe-area-inset-bottom))", borderTop: `1px solid ${EDGE}` }}>
+        <form onSubmit={e => { e.preventDefault(); ask(input, true); }} style={{ padding: compact ? "8px 10px 10px" : "10px 12px calc(12px + env(safe-area-inset-bottom))", borderTop: `1px solid ${EDGE}` }}>
+          {attList && <div data-enzo-att-list="" role="menu" aria-label="Allega dall'app" style={{ display: "flex", flexDirection: "column", marginBottom: 8, borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, overflow: "hidden" }}>
+            {attList.map(x => <button key={x.kind} type="button" role="menuitem" data-enzo-att-item={x.kind} onClick={() => { setAtt(x); setAttList(null); }} style={{ minHeight: 44, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", background: "none", border: "none", borderBottom: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, fontSize: 14, fontWeight: 700, textAlign: "left" }}><Ico d="clip" size={15} color={MUTED} />{x.label}</button>)}
+          </div>}
+          {att && <div data-enzo-att-chip={att.kind} style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: "0 0 8px 4px", padding: "0 4px 0 11px", minHeight: 36, borderRadius: 18, background: accent + "22", border: `1px solid ${accent}66`, color: "#fff", fontSize: 13, fontWeight: 800 }}>
+            <Ico d="clip" size={13} />{att.label}
+            <button type="button" data-enzo-att-remove="" aria-label={"Togli " + att.label} onClick={() => setAtt(null)} style={{ width: 32, height: 32, borderRadius: "50%", background: "none", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="close" size={13} /></button>
+          </div>}
           <div style={{ display: "flex", alignItems: "center", gap: 4, minHeight: 52, padding: "0 5px 0 4px", borderRadius: 26, background: CARD, border: `1px solid ${EDGE}` }}>
-            <button type="button" data-enzo-attach="" aria-label="Allega dall'app" disabled={leaving} onClick={() => add({ who: "enzo", text: SOON })} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: "none", border: "none", color: MUTED, display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="clip" size={18} /></button>
+            <button type="button" data-enzo-attach="" aria-label="Allega dall'app" disabled={leaving} onClick={openAttach} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: "none", border: "none", color: MUTED, display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="clip" size={18} /></button>
             <input data-enzo-input="" value={input} onChange={e => setInput(e.target.value)} disabled={leaving} placeholder="Chiedi a Enzo…" aria-label="Scrivi a Enzo" enterKeyHint="send" style={{ flex: 1, minWidth: 0, height: 44, padding: 0, background: "none", border: "none", color: "#fff", fontFamily: FONT, fontSize: 15, outline: "none" }} />
             {busy ? <button type="button" data-enzo-stop="" onClick={stop} style={{ height: 40, flexShrink: 0, display: "flex", alignItems: "center", gap: 8, padding: "0 14px", borderRadius: 20, background: accent + "14", border: `1.5px solid ${accent}`, color: "#FF6B74", fontFamily: FONT, fontWeight: 800, fontSize: 14 }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, background: "#FF6B74" }} />Ferma</button>
-              : <button type="submit" data-enzo-send="" aria-label="Invia" disabled={leaving || !input.trim()} style={{ width: 40, height: 40, flexShrink: 0, borderRadius: "50%", background: input.trim() ? accent : "#2c2c33", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="send" size={17} /></button>}
+              : <button type="submit" data-enzo-send="" aria-label="Invia" disabled={leaving || (!input.trim() && !att)} style={{ width: 40, height: 40, flexShrink: 0, borderRadius: "50%", background: input.trim() || att ? accent : "#2c2c33", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="send" size={17} /></button>}
           </div>
         </form>
       </section>

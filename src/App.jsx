@@ -43,6 +43,7 @@ import CommonsData from "./data/commons-candidates";
 import F1 from "./data/f1-2026";
 import AppData from "./services/appdata";
 import Compat from "./services/compat";
+import EnzoBrain from "./logic/enzo-brain";
 import { createAccount, createDeleteServer, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from "./services/account";
 import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
@@ -12937,7 +12938,52 @@ function App() {
       favDriver: favDriver ? { id: favDriver, name: (driverById(favDriver) || {}).full || "" } : null,
       favTeam: favTeam ? { id: favTeam, name: (teamById(favTeam) || {}).name || "" } : null,
       raceToday: enzoRaceToday(),
+      // 13/12 (Enzo, conti e azioni): la squadra vera col prezzo pagato e quello di oggi, le azioni fatte oggi, lo stato dell'utente
+      fanta: guest ? null : { squad, stats: shownFantaStats, listing: fantaStats, budget: FANTA_BUDGET, base: squadBase, freeTransfers, names: Object.fromEntries([...DRIVERS.map(d => [d.id, d.full]), ...TEAMS.map(t => [t.id, t.name])]) },
+      guest, isPremium, acts: enzoActs(), saved, reminders: notifPrefs.reminders !== false,
     };
+  };
+  // Allegati: solo cose dell'app che esistono per chi scrive (niente foto o file del telefono)
+  const enzoAttachments = () => {
+    const out = [];
+    if (!guest && squad && [...(squad.drivers || []), ...(squad.teams || [])].some(Boolean)) out.push({ kind: "squad", label: "La mia squadra" });
+    const st = shownStandings;
+    if (st && Array.isArray(st.drivers) && st.drivers.length) out.push({ kind: "drivers", label: "Classifica piloti" });
+    if (st && Array.isArray(st.teams) && st.teams.length) out.push({ kind: "teams", label: "Classifica costruttori" });
+    if (races.some(r => r.status === "LIVE" || r.status === "IN ARRIVO")) out.push({ kind: "gp", label: "Prossimo GP" });
+    const art = articleId ? articles.find(a => a.id === articleId && a.published !== false) : null;
+    if (art) out.push({ kind: "news", id: art.id, label: "Ultima notizia letta" });
+    return out;
+  };
+  // Azioni di Enzo (solo dopo "Conferma"): 20 al giorno di Roma, 50 con Premium; contate per account sul telefono.
+  // Risposte e pagine aperte non contano. Pagare, rimborsare, disdire o eliminare non le fa mai: porta alla pagina.
+  const enzoActKey = () => "bt-enzo-acts:" + (account && account.aid ? account.aid : "x");
+  const enzoActs = () => ({ used: EnzoBrain.usedToday(local.get(enzoActKey()), nowMs()), limit: EnzoBrain.limitFor(isPremium) });
+  const enzoAction = async ac => {
+    const { used, limit } = enzoActs();
+    if (guest || !account) return { ok: false, text: "Per questo serve l'account." };
+    if (used >= limit) return { ok: false, text: `Oggi di azioni ne ho fatte ${used} su ${limit}: basta così. Falla tu dalla pagina.` };
+    let ok = false, text = "";
+    if (ac.kind === "league_create") {
+      const code = await createLeague(ac.name);
+      ok = !!code; text = ok ? `Fatto: la lega «${ac.name}» c'è. Il codice da dare agli amici è ${code}.` : "Non sono riuscito a crearla. Sarà la rete, di sicuro non io.";
+    } else if (ac.kind === "league_join") {
+      const code = await joinLeague(ac.code, true);
+      ok = !!code; text = ok ? `Fatto: sei dentro la lega con il codice ${code}.` : "Non sono entrato: controlla il codice. Sarà la rete, di sicuro non io.";
+    } else if (ac.kind === "save_news") {
+      if (userDataWait()) text = "I tuoi dati non sono ancora pronti: riprova tra poco.";
+      else { const art = articles.find(a => String(a.id) === String(ac.id)), rid = art ? art.id : ac.id; setSaved(s => (s.includes(rid) ? s : [rid, ...s])); ok = true; text = "Fatto: è tra i tuoi preferiti."; }
+    } else if (ac.kind === "reminders") {
+      if (userDataWait()) text = "I tuoi dati non sono ancora pronti: riprova tra poco.";
+      else { remAskRef.current = true; setNotifPrefs(x => ({ ...x, reminders: true })); ok = true; text = "Fatto: i promemoria dei GP sono accesi."; }
+    }
+    if (ok) local.set(enzoActKey(), EnzoBrain.bump(local.get(enzoActKey()), nowMs()));
+    return { ok, text };
+  };
+  const enzoNav = t => {
+    setRedOrb(false);
+    if (t.premium) { setPremiumOpen(true); return; }
+    changelogGo(t);
   };
   const changelogGo = g => {
     if (!g) return;
@@ -14443,7 +14489,7 @@ function App() {
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
           <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} /></div>}
-      {redOrb && <EnzoChat accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
+      {redOrb && <EnzoChat accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
         {showBottomNav && adH > 0 && <div data-ad-space="" aria-hidden="true" style={{ height: adH + AD_GAP, flexShrink: 0 }} />}
         {pumpkinAt && holiday === "halloween" && view === "tab" && pumpkinAt.tab === tab && (
           <button className="press hol-wob" data-pumpkin={pumpkinAt.spot} aria-label="Una zucca!" onClick={() => {

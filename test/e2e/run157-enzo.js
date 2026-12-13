@@ -4,7 +4,7 @@
 // Uso: node test/build-test.js && node test/e2e/run157-enzo.js   (foto in test/logs/run157/)
 const path = require('path');
 const fs = require('fs');
-const { open, w, tapSel, login, assert, run } = require('./helpers');
+const { open, w, tapSel, tapText, skipTour, login, assert, run } = require('./helpers');
 
 const SHOTS = path.join(__dirname, '..', 'logs', 'run157');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -111,6 +111,92 @@ run({
     assert(off.startsWith('Questa non la so: chiedimi orari, classifiche, notizie o il Fanta.'), 'fuori tema: lo dice: ' + off);
     assert(article.gone && article.text, 'la fonte apre la notizia: ' + JSON.stringify(article));
     assert(again && backClosed, 'riaperto con i tre tocchi, il tasto indietro lo chiude: ' + JSON.stringify([again, backClosed]));
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  // ---- job B (13/12): allegati dell'app, conti del Fanta, azioni con conferma ----
+  async 'allegato "La mia squadra" → scheda "Enzo fa i conti" coi numeri veri della squadra; budget uguale a quello del Fanta; l\'allegato si toglie'(b) {
+    const SQ = { drivers: ['russell', 'antonelli', 'stroll', 'perez', 'bottas'], teams: ['mercedes', 'audi'] };
+    const USER = { name: 'Tester', email: 'a@b.it', about: { birth: null, follow: 2, fan: 'vivo' }, app2: { squad: { name: 'Squadra del Tester', ...SQ, boost: 'russell', paid: { drivers: { russell: 27.5, antonelli: 27.4, stroll: 3, perez: 3, bottas: 3.6 }, teams: { mercedes: 33, audi: 9.2 } }, gain: 0.4 }, squadBase: SQ } };
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: { ...SEED.addDocs, 'users/a@b.it': USER } } });
+    await login(p); await w(p, 1500);
+    await tapSel(p, '[data-enzo-bubble]'); await w(p, 700);
+    await tapSel(p, '[data-enzo-attach]'); await w(p, 250);
+    const items = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-att-item]')].map(e => e.textContent));
+    await tapSel(p, '[data-enzo-att-item="squad"]'); await w(p, 200);
+    const chip = await p.evaluate(() => { const c = document.querySelector('[data-enzo-att-chip]'); return c ? c.textContent : null; });
+    await shot(p, '7-allegato');
+    await tapSel(p, '[data-enzo-send]'); await w(p, 3000);
+    const calc = await p.evaluate(() => { const e = document.querySelector('[data-enzo-calc]'); return e ? { text: e.textContent, state: document.querySelector('[data-enzo-calc-state]').getAttribute('data-enzo-calc-state') } : null; });
+    const me = await p.evaluate(() => (document.querySelector('[data-enzo-msg-att]') || {}).textContent);
+    const chipGone = await p.evaluate(() => !document.querySelector('[data-enzo-att-chip]'));
+    await shot(p, '8-conti');
+    await p.fill('[data-enzo-input]', 'quanto budget mi resta'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 3000);
+    const bud = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-calc]')].pop().textContent);
+    await p.keyboard.press('Escape'); await w(p, 700);
+    await tapSel(p, '[data-nav-tab="fanta"]'); await w(p, 1500);
+    const left = await p.evaluate(() => document.querySelector('[data-budget-left]').textContent);
+    await ctx.close();
+    assert(JSON.stringify(items) === JSON.stringify(['La mia squadra', 'Classifica piloti', 'Classifica costruttori', 'Prossimo GP']), 'solo allegati dell\'app che esistono (niente notizia letta): ' + JSON.stringify(items));
+    assert(chip && /La mia squadra/.test(chip), 'l\'allegato è un chip sopra il campo: ' + chip);
+    assert(calc && calc.state === 'done', 'scheda dei conti scritta: ' + JSON.stringify(calc && calc.state));
+    const rows = calc.text.split('\n'), num = s => parseFloat(s.replace('$', '').replace('M', ''));
+    const mem = rows.slice(0, 7).map(r => r.match(/^(\S+)\s+\$([\d.]+)M → \$([\d.]+)M\s+([+-]?)\$([\d.]+)M$/));
+    assert(mem.every(Boolean) && ['Russell', 'Antonelli', 'Stroll', 'Pérez', 'Bottas', 'Mercedes', 'Audi'].every((n, i) => mem[i][1] === n), 'una riga per ognuno dei 7 della squadra: ' + JSON.stringify(calc.text));
+    assert(mem[0][2] === '27.5' && mem[0][4] + mem[0][5] === '+0.6' && mem[1][2] === '27.4' && mem[1][4] + mem[1][5] === '-0.5' && mem[5][2] === '33.0' && mem[5][4] + mem[5][5] === '+0.8', 'pagato dalla squadra salvata, oggi dal listino, differenza col segno: ' + JSON.stringify(calc.text));
+    const paid = mem.reduce((s, m) => s + num(m[2]), 0), now = mem.reduce((s, m) => s + num(m[3]), 0);
+    const tot = Object.fromEntries(rows.slice(8).map(r => r.split(/\s{2,}/)));
+    assert(Math.abs(num(tot.pagato) - paid) < 0.051 && Math.abs(num(tot.oggi) - now) < 0.051 && Math.abs(num(tot.differenza) - (now - paid)) < 0.051, 'totali = somma delle righe: ' + calc.text);
+    assert(me === 'La mia squadra', 'il tuo messaggio mostra l\'allegato: ' + me);
+    assert(chipGone, 'dopo l\'invio il chip sparisce');
+    const libero = bud.split('\n').find(r => /^libero/.test(r)).split(/\s+/)[1];
+    assert(libero === left, 'budget che resta di Enzo = budget del Fanta: ' + libero + ' / ' + left);
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async 'azioni: "crea una lega Amici" → scheda di conferma, niente prima di Conferma; Conferma → la lega c\'esiste e "1 su 20"; Annulla non fa niente; il nome si chiede se manca'(b) {
+    const { ctx, p, errs } = await open(b, { seed: SEED });
+    await login(p); await w(p, 1500);
+    const leagues = () => p.evaluate(() => Object.entries(window.firebase.__fake.docs()).filter(([k]) => /^fanta\/lega-/.test(k)).map(([, v]) => v.name));
+    await tapSel(p, '[data-enzo-bubble]'); await w(p, 700);
+    await p.fill('[data-enzo-input]', 'crea una lega Amici'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
+    const card = await p.evaluate(() => { const c = document.querySelector('[data-enzo-action="league_create"]'); return c ? { text: c.textContent, state: c.getAttribute('data-enzo-action-state'), acts: (c.querySelector('[data-enzo-acts]') || {}).textContent, confirm: !!c.querySelector('[data-enzo-confirm]'), cancel: !!c.querySelector('[data-enzo-cancel]') } : null; });
+    const before = await leagues();
+    await shot(p, '9-conferma');
+    await tapSel(p, '[data-enzo-confirm]'); await w(p, 1800);
+    const after = await leagues();
+    const done = await p.evaluate(() => { const c = document.querySelector('[data-enzo-action="league_create"]'); return { state: c.getAttribute('data-enzo-action-state'), acts: c.querySelector('[data-enzo-acts]').textContent, said: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent, stored: Object.entries(localStorage).filter(([k]) => /bt-enzo-acts/.test(k)).map(([, v]) => v) }; });
+    await shot(p, '10-fatto');
+    await p.fill('[data-enzo-input]', 'crea una lega'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
+    const ask = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent);
+    await p.fill('[data-enzo-input]', 'Zeta'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
+    const names = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-action="league_create"]')].pop().textContent);
+    await p.evaluate(() => [...document.querySelectorAll('[data-enzo-cancel]')].pop().click()); await w(p, 600);
+    const cancelled = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-action="league_create"]')].pop().getAttribute('data-enzo-action-state'));
+    const final = await leagues();
+    await ctx.close();
+    assert(card && card.state === 'ask' && card.confirm && card.cancel && /Creo la lega «Amici»/.test(card.text) && card.acts === 'Azioni di oggi: 0 su 20', 'scheda: cosa succede, Conferma e Annulla, contatore: ' + JSON.stringify(card));
+    assert(before.length === 0, 'prima di Conferma non esiste nessuna lega: ' + JSON.stringify(before));
+    assert(JSON.stringify(after) === JSON.stringify(['Amici']), 'dopo Conferma la lega esiste: ' + JSON.stringify(after));
+    assert(done.state === 'done' && done.acts === 'Azioni di oggi: 1 su 20' && /Il codice da dare agli amici è BT-/.test(done.said) && done.stored.length === 1 && JSON.parse(done.stored[0]).n === 1, 'fatto e contato: ' + JSON.stringify(done));
+    assert(/Come la chiamiamo/.test(ask), 'senza nome lo chiede: ' + ask);
+    assert(/Creo la lega «Zeta»/.test(names) && /1 su 20/.test(names), 'il nome scritto dopo diventa la scheda: ' + names);
+    assert(cancelled === 'no' && JSON.stringify(final) === JSON.stringify(['Amici']), 'Annulla non crea niente: ' + JSON.stringify([cancelled, final]));
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async 'azioni da ospite: la scheda dice che serve l\'accesso e ha "Accedi" al posto di Conferma; Accedi apre l\'accesso'(b) {
+    const { ctx, p, errs } = await open(b, { seed: SEED });
+    await w(p, 2600); await tapText(p, 'ENTRA COME OSPITE'); await w(p, 700); await skipTour(p); await w(p, 400);
+    await tapSel(p, '[data-enzo-bubble]'); await w(p, 700);
+    await p.fill('[data-enzo-input]', 'crea una lega Amici'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
+    const card = await p.evaluate(() => { const c = document.querySelector('[data-enzo-action="league_create"]'); return c ? { state: c.getAttribute('data-enzo-action-state'), login: !!c.querySelector('[data-enzo-login]'), confirm: !!c.querySelector('[data-enzo-confirm]'), said: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent } : null; });
+    await shot(p, '11-ospite');
+    await tapSel(p, '[data-enzo-login]'); await w(p, 900);
+    const after = await p.evaluate(() => ({ enzo: !!document.querySelector('[data-enzo]'), auth: !!document.querySelector('#authEmail') }));
+    await ctx.close();
+    assert(card && card.state === 'login' && card.login && !card.confirm && /serve l'account/.test(card.said), 'ospite: serve l\'accesso, c\'è Accedi e non Conferma: ' + JSON.stringify(card));
+    assert(!after.enzo && after.auth, 'Accedi chiude Enzo e apre l\'accesso: ' + JSON.stringify(after));
     assert(!errs.length, errs.join(' | '));
   },
 });

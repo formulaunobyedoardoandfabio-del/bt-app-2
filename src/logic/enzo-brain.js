@@ -8,11 +8,17 @@
 //    data: { races: [{ name, circuit, country, date, status, sprint, sessions: [{ key, utc }] }],
 //            standings: { source, note, drivers: [{ id, name, position, points }], teams: [...] },
 //            news: [{ id, title, author, date, text }], favDriver: { id, name }, favTeam: { id, name }, raceToday }
+//  - 13/12 (job B): conti del Fanta (fanta_value, fanta_budget, fanta_sell; data.fanta = la squadra vera con i prezzi pagati e
+//    di oggi), allegati solo dell'app (answer({ intent: "attach", kind }): squad, drivers, teams, gp, news) e azioni con
+//    conferma (act_*: answer → { action }: Enzo prepara e non fa niente finché non confermi), con il limite di azioni al
+//    giorno (20, 50 con Premium: dayKey, usedToday, bump, limitFor). Pagamenti, rimborsi, disdette ed eliminazioni non le fa
+//    mai: porta alla pagina.
 // Prove: test/unit/enzo-brain.test.js.
 const Enzo = require("./enzo");
+const BtLogic = require("./bt-logic");
 
 const UNKNOWN = "Questa non la so: chiedimi orari, classifiche, notizie o il Fanta. Per tutto il resto c'è Google. Aria!";
-const CAN = "So fare poche cose, ma vere: gli orari del prossimo GP in ora italiana, le classifiche piloti e costruttori e le ultime notizie dell'app. E ti porto alla telemetria, al Fanta o alla Community. Il resto lo fa Google.";
+const CAN = "So fare poche cose, ma vere: gli orari del prossimo GP in ora italiana, le classifiche piloti e costruttori e le ultime notizie dell'app. Faccio i conti della tua squadra del Fanta e, solo se confermi, qualche azione: creare o entrare in una lega, salvare una notizia, accendere i promemoria. E ti porto alla telemetria, al Fanta o alla Community. Il resto lo fa Google.";
 const SESSION_NAMES = { FP1: "Prove libere 1", FP2: "Prove libere 2", FP3: "Prove libere 3", SQ: "Qualifiche Sprint", SPRINT: "Sprint", QUALI: "Qualifiche", RACE: "Gara" };
 const TZ = "Europe/Rome";
 
@@ -56,12 +62,34 @@ const W = {
   community: ["community", "comunity", "=chat", "tifosi", "chiacchier", "sondagg"],
 };
 
+// Azioni da fare nell'app (con conferma). "come creo una lega" resta una domanda: porta al Fanta.
+function actionOf(text, t) {
+  if (/\bcome\b/.test(t)) return null;
+  const code = /\bBT-[A-Z0-9]{4,6}\b/i.exec(String(text));
+  if (/\b(entra|entrare|unisci|unirmi|iscrivimi|partecipa|aggiungimi)\b/.test(t) && /\bleg(a|he)\b/.test(t)) return { intent: "act_league_join", code: code ? code[0].toUpperCase() : null };
+  if (/\b(crea|creami|creare|fai|fammi|fare|apri|aprimi)\b/.test(t) && /\bleg(a|he)\b/.test(t)) {
+    const m = /\bleg(?:a|he)\s+(?:chiamata\s+|di nome\s+|che si chiama\s+|col nome\s+|nome\s+)?[:"«“']?\s*(.+?)[\s"»”']*$/i.exec(String(text).replace(/\s+/g, " ").trim());
+    const name = m ? m[1].trim().slice(0, 40) : "";
+    return { intent: "act_league_create", name: /^(nuova|mia|con i miei amici|per i miei amici|per gli amici)$/i.test(name) ? "" : name };
+  }
+  if (/\b(salva|salvami|salvare|segna|metti)\b/.test(t) && /notizi|articol|preferit/.test(t)) return { intent: "act_save_news" };
+  if (/\b(attiva|attivami|accendi|abilita|avvisami|mandami)\b/.test(t) && /promemoria|ricordar|notific|avvis|gp|gara/.test(t)) return { intent: "act_reminders" };
+  if (/\b(elimina|eliminare|cancella|cancellare|cancellami)\b/.test(t) && /\baccount\b|\bprofilo\b/.test(t)) return { intent: "act_delete" };
+  if (/\bpremium\b/.test(t)) return { intent: "act_premium" };
+  return null;
+}
+
 function understand(text) {
   const t = norm(text), words = t ? t.split(" ") : [];
   const has = key => words.some(w => W[key].some(s => like(w, s)));
   if (!words.length) return { intent: "unknown" };
+  const act = actionOf(text, t);
+  if (act) return act;
   if (has("help") || /\b(cosa|che) (sai|puoi) fare\b|\bcome funzion/.test(t)) return { intent: "capabilities" };
   if (has("strongTime") || ((has("when") || /\ba che ora\b/.test(t)) && has("race"))) return { intent: "gp_times" };
+  if (/\bvend(ere|o|i|iamo|erlo|erla)\b|\bcedere\b/.test(t)) return { intent: "fanta_sell", text: String(text) };
+  if (/\b(vale|valore|valgono|valutazione)\b/.test(t) && /squadr|scuderi|team|fanta|piloti/.test(t)) return { intent: "fanta_value" };
+  if (/\bbudget\b|\bsoldi\b|\bcrediti\b|\bmilioni\b|quanto (mi )?(resta|rimane|avanza|rimangono)/.test(t) && !/\bcome\b/.test(t)) return { intent: "fanta_budget" };
   if (has("fanta")) return { intent: "go", target: "fanta" };
   if (has("rank") && has("teams")) return { intent: "standings_teams" };
   if (has("rank")) return { intent: "standings_drivers" };
@@ -118,7 +146,7 @@ function gpTimes(data, now) {
   return { steps, text, sources: [{ label: "Fonte: calendario dell'app, orari ufficiali del weekend" }], card: { kind: "gp", lead: lead + ".", title: next.name, sub, sprint: !!next.sprint, rows } };
 }
 
-function standings(teams, data) {
+function standings(teams, data, gaps = false) {
   const st = data.standings || null;
   const jol = !!st && st.source === "jolpica";
   const steps = ["Leggo la classifica " + (jol ? "di Jolpica F1" : "dell'app")];
@@ -136,7 +164,10 @@ function standings(teams, data) {
     else if (r) favLine = `\n${teams ? "La tua" : "Il tuo"} ${who}: ${r.position}° con ${pts(r.points)} pt.`;
     else if (who) favLine = `\n${teams ? "La tua" : "Il tuo"} ${who} in questa classifica non c'è.`;
   }
-  const text = `Classifica ${teams ? "costruttori" : "piloti"}, te la leggo io:\n` + list.slice(0, 3).map(r => `${r.position}° ${r.name}, ${pts(r.points)} pt`).join("\n") + favLine;
+  const lead = list[0], gap = x => Math.round((lead.points - x) * 10) / 10;
+  const text = gaps
+    ? `Classifica ${teams ? "costruttori" : "piloti"}, il primo e i distacchi:\n` + list.slice(0, 3).map((r, i) => `${r.position}° ${r.name}, ${pts(r.points)} pt` + (i ? `, a ${pts(gap(r.points))} dal primo` : "")).join("\n") + favLine
+    : `Classifica ${teams ? "costruttori" : "piloti"}, te la leggo io:\n` + list.slice(0, 3).map(r => `${r.position}° ${r.name}, ${pts(r.points)} pt`).join("\n") + favLine;
   const note = lcFirst(String((st && st.note) || "").replace(/\s*·\s*dati Jolpica F1\s*$/i, "").trim());
   return { steps, text, sources: [{ label: "Fonte: classifica " + (jol ? "Jolpica F1" : "dell'app") + (note ? ", " + note : "") }] };
 }
@@ -157,6 +188,164 @@ function news(data) {
   };
 }
 
+// ---- Conti del Fanta: solo i numeri veri della squadra (pagato = quanto è costato, oggi = prezzo di adesso) ----
+const r1 = v => Math.round((Number(v) || 0) * 10) / 10;
+const money = v => "$" + r1(v).toFixed(1) + "M";   // come lo scrive il Fanta
+const signed = v => { const r = r1(v); return (r > 0 ? "+" : r < 0 ? "-" : "") + "$" + Math.abs(r).toFixed(1) + "M"; };
+const priceIn = (st, kind, id) => (id && st && st[kind] && st[kind][id] ? Number(st[kind][id].price) || 0 : 0);
+const NO_SQUAD = "Una squadra nel Fanta non ce l'hai ancora, quindi i conti non li so fare. Falla e poi ne riparliamo.";
+const FANTA_SRC = [{ label: "Fonte: la tua squadra nel Fanta, prezzi di oggi dell'app" }];
+
+function fantaView(d) {
+  const f = d && d.fanta;
+  if (!f || !f.squad || !f.stats) return null;
+  const sq = { ...f.squad, drivers: Array.isArray(f.squad.drivers) ? f.squad.drivers : [], teams: Array.isArray(f.squad.teams) ? f.squad.teams : [] };
+  const listing = f.listing || f.stats;
+  const members = [];
+  for (const kind of ["drivers", "teams"]) {
+    for (const id of sq[kind].filter(Boolean)) {
+      const p = sq.paid && sq.paid[kind] ? sq.paid[kind][id] : undefined;
+      const name = (f.names && f.names[id]) || String(id);
+      members.push({ kind, id, name, short: kind === "drivers" ? name.split(" ").pop() : name, paid: typeof p === "number" && isFinite(p) ? p : priceIn(listing, kind, id), now: priceIn(f.stats, kind, id) });
+    }
+  }
+  if (!members.length) return null;
+  return { f, sq, listing, members, budget: Number(f.budget) || 0, bank: BtLogic.bank(sq, f.stats, Number(f.budget) || 0, listing), tr: f.base !== undefined ? BtLogic.transfers(f.base, sq, f.freeTransfers) : null };
+}
+const noSquad = () => ({ steps: ["Cerco la tua squadra nel Fanta", "Non c'è"], text: NO_SQUAD, sources: [], offer: { label: "Apri il Fanta", go: Enzo.DEMO.fanta } });
+const pad = (s, n) => s + " ".repeat(Math.max(0, n - s.length));
+const FANTA_STEPS = ["Leggo la tua squadra nel Fanta", "Prendo quanto hai pagato e i prezzi di oggi"];
+
+function fantaValue(d) {
+  const v = fantaView(d);
+  if (!v) return noSquad();
+  const w = Math.max(...v.members.map(m => m.short.length));
+  const paid = r1(v.members.reduce((s, m) => s + m.paid, 0)), now = r1(v.members.reduce((s, m) => s + m.now, 0)), diff = r1(now - paid);
+  const lines = v.members.map(m => `${pad(m.short, w)}  ${money(m.paid)} → ${money(m.now)}  ${signed(m.now - m.paid)}`)
+    .concat(["", `pagato      ${money(paid)}`, `oggi        ${money(now)}`, `differenza  ${signed(diff)}`]);
+  const lead = diff > 0 ? `La tua squadra oggi vale di più di quando l'hai comprata: ${signed(diff)}. Ecco i conti.`
+    : diff < 0 ? `La tua squadra oggi vale di meno di quando l'hai comprata: ${signed(diff)}. Ecco i conti.` : "La tua squadra vale esattamente quanto l'hai pagata. Che noia. Ecco i conti.";
+  return { steps: [...FANTA_STEPS, "Faccio la somma e la differenza"], text: lead, sources: FANTA_SRC, card: { kind: "calc", lead, lines } };
+}
+
+function fantaBudget(d) {
+  const v = fantaView(d);
+  if (!v) return noSquad();
+  const paid = r1(v.members.reduce((s, m) => s + m.paid, 0)), gain = r1(v.sq.gain);
+  const lines = [`budget      ${money(v.budget)}`, `guadagni    ${signed(gain)}`, `pagato     -${money(paid)}`, `libero      ${money(v.bank)}`];
+  const free = v.tr && !v.tr.unlimited ? ` Cambi gratis: ${Math.max(0, v.tr.free - v.tr.used)} di ${v.tr.free}.` : "";
+  const lead = (v.bank >= 0 ? `Ti restano ${money(v.bank)} da spendere.` : `Sei sotto di ${money(-v.bank)}: troppo.`) + free + " Ecco i conti.";
+  return { steps: [...FANTA_STEPS, "Sottraggo quanto hai pagato dal budget"], text: lead, sources: FANTA_SRC, card: { kind: "calc", lead, lines } };
+}
+
+function fantaSell(d, query) {
+  const v = fantaView(d);
+  if (!v) return noSquad();
+  const words = norm(query).split(" ");
+  const match = name => norm(name).split(" ").some(nw => nw.length >= 4 && words.some(w => like(w, nw)));
+  const m = v.members.find(x => match(x.name));
+  if (!m) {
+    const other = Object.values((v.f.names) || {}).find(match);
+    return { steps: [...FANTA_STEPS, "Cerco chi vuoi vendere"], text: other ? `${other} nella tua squadra non c'è, quindi non c'è niente da vendere.` : "Chi vuoi vendere? Dimmi il nome di uno dei tuoi, tipo «conviene vendere Russell?».", sources: FANTA_SRC };
+  }
+  const diff = r1(m.now - m.paid);
+  const lines = [m.short, `pagato        ${money(m.paid)}`, `oggi          ${money(m.now)}`, `guadagno      ${signed(diff)}`, `libero dopo   ${money(v.bank + m.now)}`];
+  if (v.tr && !v.tr.unlimited) lines.push(`cambi gratis  ${Math.max(0, v.tr.free - v.tr.used)} di ${v.tr.free}`);
+  const lead = `Vendendo ${m.name} oggi incassi ${money(m.now)}, ${diff ? signed(diff) + " rispetto a quanto l'hai pagato" : "quanto l'hai pagato"}. Se conviene dipende da come andranno le prossime gare e quello non lo so: è una scommessa, non un consiglio. Ti do solo i numeri.`;
+  return { steps: [...FANTA_STEPS, "Trovo " + m.name, "Guardo quanto incasseresti oggi"], text: lead, sources: FANTA_SRC, card: { kind: "calc", lead, lines } };
+}
+
+// ---- Allegati dell'app (solo dati dell'app, niente foto o file del telefono) ----
+function attach(u, d, now) {
+  switch (u.kind) {
+    case "squad": return fantaValue(d);
+    case "drivers": return standings(false, d, true);
+    case "teams": return standings(true, d, true);
+    case "gp": return gpTimes(d, now);
+    case "news": {
+      const a = (Array.isArray(d.news) ? d.news : []).find(x => x && String(x.id) === String(u.id));
+      const steps = ["Leggo la notizia che hai allegato"];
+      if (!a) return { steps, text: "Quella notizia nell'app non c'è più. Non guardare me.", sources: [] };
+      steps.push("Copio la prima frase");
+      const item = { id: String(a.id), title: a.title, author: a.author || "", first: firstSentence(a.text) };
+      return { steps, text: "La notizia che hai allegato, con la prima frase copiata pari pari. Il resto leggilo tu.", sources: [{ label: `Fonte: notizia «${a.title}»`, articleId: item.id }], card: { kind: "news", items: [item] } };
+    }
+    default: return { steps: ["Cerco tra le cose che so fare"], text: UNKNOWN, sources: [] };
+  }
+}
+
+// ---- Azioni con conferma: 20 al giorno (giorno di Roma), 50 con Premium. Risposte e navigazione non contano. ----
+const LIMIT_FREE = 20, LIMIT_PREMIUM = 50;
+const limitFor = premium => (premium ? LIMIT_PREMIUM : LIMIT_FREE);
+const dayKey = now => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
+// rec = { day, n } come lo tiene l'app per ogni account: da un altro giorno si riparte da zero
+const usedToday = (rec, now) => (rec && rec.day === dayKey(now) && Number.isInteger(rec.n) && rec.n > 0 ? rec.n : 0);
+const bump = (rec, now) => ({ day: dayKey(now), n: usedToday(rec, now) + 1 });
+const CANCEL = "Va bene, non faccio niente. Il mio lavoro preferito.";
+
+const ACTIONS = {
+  act_league_create: { kind: "league_create", title: "Creo la lega", counts: true, manual: { label: "Apri il Fanta", tab: "fanta" } },
+  act_league_join: { kind: "league_join", title: "Entro nella lega", counts: true, manual: { label: "Apri il Fanta", tab: "fanta" } },
+  act_save_news: { kind: "save_news", title: "Salvo la notizia", counts: true },
+  act_reminders: { kind: "reminders", title: "Accendo i promemoria dei GP", counts: true, manual: { label: "Apri le notifiche", view: "notifiche" } },
+  act_premium: { kind: "premium", title: "Apro la pagina Premium", counts: false, nav: { premium: true } },
+  act_delete: { kind: "delete", title: "Ti porto alla pagina dell'account", counts: false, nav: { view: "profilo", sel: "[data-delete-account]" } },
+};
+
+function newestNews(d) {
+  const at = a => { const v = Date.parse(a.date); return isFinite(v) ? v : -Infinity; };
+  return (Array.isArray(d.news) ? d.news : []).filter(a => a && a.id != null && a.title).map((a, i) => ({ a, i })).sort((x, y) => at(y.a) - at(x.a) || x.i - y.i).map(x => x.a)[0] || null;
+}
+
+function actionAnswer(u, d) {
+  const def = ACTIONS[u.intent];
+  const steps = ["Capisco cosa vuoi fare"];
+  const limit = Number.isInteger(d.acts && d.acts.limit) ? d.acts.limit : limitFor(d.isPremium), used = Math.max(0, (d.acts && d.acts.used) || 0);
+  if (u.intent === "act_delete" && d.guest) return { steps, text: "Da ospite un account da eliminare non ce l'hai. Una cosa in meno da fare.", sources: [] };
+  if (d.guest) return { steps: [...steps, "Controllo se sei dentro: no"], text: "Per questo serve l'account: da ospite non posso salvarti niente, nemmeno la pazienza.", sources: [], action: { kind: def.kind, title: def.title, lines: [], needsLogin: true } };
+  steps.push(def.counts ? `Controllo le azioni di oggi: ${used} su ${limit}` : "Controllo se posso: questa è solo una pagina da aprire");
+  if (def.counts && used >= limit) {
+    return { steps, text: `Oggi di azioni ne ho fatte ${used} su ${limit}: basta così, ho una reputazione da svogliato. Se hai fretta, falla tu dalla pagina.`, sources: [], action: { kind: def.kind, title: def.title, lines: [], atLimit: true, used, limit, manual: def.manual } };
+  }
+  const base = { kind: def.kind, title: def.title, counts: def.counts, used, limit, nav: def.nav || null, manual: def.manual || null, lines: [] };
+  const ready = (text, extra) => ({ steps: [...steps, "Preparo la scheda: non faccio niente finché non confermi"], text, sources: [], action: { ...base, ...extra } });
+  switch (u.intent) {
+    case "act_league_create": {
+      const name = String(u.name || "").trim().slice(0, 40);
+      if (!name) return { steps, text: "Come la chiamiamo? Scrivimi il nome, oppure dimmi «annulla».", sources: [], ask: "league_name" };
+      return ready(`Una lega chiamata «${name}». Prima di farla mi serve il tuo sì.`, { name, lines: [`Creo la lega «${name}»`, "Il codice da dare agli amici te lo mostro dopo"] });
+    }
+    case "act_league_join": {
+      const code = /^BT-[A-Z0-9]{4,6}$/.test(String(u.code || "")) ? u.code : "";
+      if (!code) return { steps, text: u.retry ? "Questo non sembra un codice: sono fatti così, BT-AB12. Riprova, oppure dimmi «annulla»." : "Mi serve il codice della lega, fatto così: BT-AB12. Scrivilo qui, oppure dimmi «annulla».", sources: [], ask: "league_code" };
+      return ready(`Entro nella lega con il codice ${code}. Aspetto il tuo sì.`, { code, lines: [`Entro nella lega con il codice ${code}`, "Gli altri vedranno il nome e la squadra che hai nel Fanta"] });
+    }
+    case "act_save_news": {
+      const a = newestNews(d);
+      if (!a) return { steps, text: "Notizie nell'app adesso non ce ne sono: niente da salvare.", sources: [] };
+      if (Array.isArray(d.saved) && d.saved.map(String).includes(String(a.id))) return { steps, text: `«${a.title}» è già tra i tuoi preferiti. Hai già fatto, non farmi lavorare.`, sources: [{ label: `Fonte: notizia «${a.title}»`, articleId: String(a.id) }] };
+      return ready("L'ultima notizia, cioè questa. La salvo se dici sì.", { id: String(a.id), lines: [`Salvo tra i preferiti: «${a.title}»`] });
+    }
+    case "act_reminders":
+      if (d.reminders === true) return { steps, text: "I promemoria dei GP sono già accesi. Pensa che bello, ho già fatto.", sources: [] };
+      return ready("I promemoria dei GP: ti avviso prima delle sessioni. Se dici sì.", { lines: ["Accendo i promemoria dei GP nelle notifiche"] });
+    case "act_premium":
+      if (d.isPremium) return { steps, text: "Sei già Premium. Io non devo fare niente, finalmente.", sources: [] };
+      return ready("Ti apro la pagina Premium. Pagare, se vuoi, lo fai tu: io i soldi non li tocco.", { lines: ["Apro la pagina Premium", "Non pago e non compro niente: decidi tu lì"] });
+    default:
+      return ready("Ti porto alla pagina dell'account. Eliminarlo lo confermi tu lì: io non cancello niente.", { lines: ["Ti porto alla pagina dell'account", "Eliminarlo non lo faccio io: lo confermi tu, lì"] });
+  }
+}
+
+// Risposta di chi doveva dirmi il nome della lega o il codice (ask = "league_name" | "league_code")
+function followUp(ask, text) {
+  const t = norm(text);
+  if (/^(annulla|lascia stare|lascia perdere|niente|no|basta|stop|ferma)$/.test(t)) return { intent: "cancel" };
+  if (ask === "league_name") return { intent: "act_league_create", name: String(text || "").replace(/\s+/g, " ").trim().replace(/^["«“']+|["»”']+$/g, "").slice(0, 40) };
+  const m = /\bBT-[A-Z0-9]{4,6}\b/i.exec(String(text));
+  return { intent: "act_league_join", code: m ? m[0].toUpperCase() : null, retry: !m };
+}
+
 function answer(intent, data = {}, now = Date.now()) {
   const u = typeof intent === "string" ? { intent } : intent || { intent: "unknown" };
   const d = data || {};
@@ -167,10 +356,16 @@ function answer(intent, data = {}, now = Date.now()) {
     case "standings_drivers": return standings(false, d);
     case "standings_teams": return standings(true, d);
     case "news": return news(d);
+    case "fanta_value": return fantaValue(d);
+    case "fanta_budget": return fantaBudget(d);
+    case "fanta_sell": return fantaSell(d, u.text);
+    case "attach": return attach(u, d, now);
+    case "cancel": return { steps: [], text: CANCEL, sources: [] };
+    case "act_league_create": case "act_league_join": case "act_save_news": case "act_reminders": case "act_premium": case "act_delete": return actionAnswer(u, d);
     case "go": if (Enzo.ANSWER[u.target]) return { steps: ["Cerco dove sta nell'app"], text: Enzo.ANSWER[u.target], sources: [], go: Enzo.DEMO[u.target] };
     // falls through: scheda che non c'è
     default: return { steps: ["Cerco tra le cose che so fare"], text: UNKNOWN, sources: [] };
   }
 }
 
-module.exports = { understand, answer, firstSentence, norm, like, UNKNOWN, CAN, SESSION_NAMES };
+module.exports = { understand, answer, followUp, firstSentence, norm, like, limitFor, dayKey, usedToday, bump, money, signed, LIMIT_FREE, LIMIT_PREMIUM, CANCEL, UNKNOWN, CAN, SESSION_NAMES };

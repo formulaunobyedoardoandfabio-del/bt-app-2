@@ -136,5 +136,151 @@ t('fuori tema, saluto, cosa so fare, vai nella scheda: frasi oneste e del copion
   assert.strictEqual(B.answer(null, DATA, NOW).text, B.UNKNOWN);
 });
 
+// ---- 13/12 (job B): conti del Fanta, allegati, azioni con conferma, limite al giorno ----
+// Squadra finta: Russell pagato 28,0 e oggi 28,6; Antonelli 24,0 → 23,8; Mercedes 30,0 → 30,5; guadagno già incassato 0,5.
+const FSQ = { drivers: ['russell', 'antonelli', null, null, null], teams: ['mercedes', null], boost: 'russell', paid: { drivers: { russell: 28, antonelli: 24 }, teams: { mercedes: 30 } }, gain: 0.5 };
+const FST = { drivers: { russell: { price: 28.6 }, antonelli: { price: 23.8 }, hamilton: { price: 22 } }, teams: { mercedes: { price: 30.5 } } };
+const FANTA = { squad: FSQ, stats: FST, listing: FST, budget: 100, base: { drivers: ['russell', 'antonelli', null, null, null], teams: ['mercedes', null] }, freeTransfers: 2, names: { russell: 'George Russell', antonelli: 'Andrea Kimi Antonelli', hamilton: 'Lewis Hamilton', mercedes: 'Mercedes' } };
+const FD = { ...DATA, fanta: FANTA, guest: false, isPremium: false, acts: { used: 3, limit: 20 }, saved: [], reminders: false };
+
+t('intenzioni nuove: conti del Fanta e azioni (le domande "come si fa" restano domande)', () => {
+  assert.strictEqual(I('la mia squadra vale di più o di meno?'), 'fanta_value');
+  assert.strictEqual(I('quanto vale la mia scuderia'), 'fanta_value');
+  assert.strictEqual(I('quanto budget mi resta'), 'fanta_budget');
+  assert.strictEqual(I('quanti soldi mi restano nel fanta'), 'fanta_budget');
+  assert.strictEqual(I('conviene vendere Russell?'), 'fanta_sell');
+  assert.deepStrictEqual(B.understand('crea una lega Amici'), { intent: 'act_league_create', name: 'Amici' });
+  assert.deepStrictEqual(B.understand('Crea una lega chiamata «Amici di Monza»'), { intent: 'act_league_create', name: 'Amici di Monza' });
+  assert.deepStrictEqual(B.understand('crea una lega'), { intent: 'act_league_create', name: '' });
+  assert.deepStrictEqual(B.understand('entra nella lega bt-ab12'), { intent: 'act_league_join', code: 'BT-AB12' });
+  assert.strictEqual(I('salva l\'ultima notizia'), 'act_save_news');
+  assert.strictEqual(I('attiva i promemoria dei GP'), 'act_reminders');
+  assert.strictEqual(I('apri la pagina premium'), 'act_premium');
+  assert.strictEqual(I('voglio eliminare il mio account'), 'act_delete');
+  assert.deepStrictEqual(B.understand('come creo una lega'), { intent: 'go', target: 'fanta' });
+  assert.deepStrictEqual(B.understand('Fanta F1'), { intent: 'go', target: 'fanta' });
+});
+
+t('conti: quanto vale la squadra (pagato → oggi, totale e differenza, tutto dai dati)', () => {
+  const a = B.answer('fanta_value', FD, NOW);
+  assert.deepStrictEqual(a.card.lines, [
+    'Russell    $28.0M → $28.6M  +$0.6M',
+    'Antonelli  $24.0M → $23.8M  -$0.2M',
+    'Mercedes   $30.0M → $30.5M  +$0.5M',
+    '', 'pagato      $82.0M', 'oggi        $82.9M', 'differenza  +$0.9M']);
+  assert.ok(/vale di più/.test(a.text) && a.card.kind === 'calc' && a.steps.length === 3, a.text);
+  assert.deepStrictEqual(a.sources, [{ label: 'Fonte: la tua squadra nel Fanta, prezzi di oggi dell\'app' }]);
+  const down = B.answer('fanta_value', { ...FD, fanta: { ...FANTA, stats: { ...FST, drivers: { ...FST.drivers, russell: { price: 26 } } } } }, NOW);
+  assert.ok(/vale di meno/.test(down.text) && /differenza  -\$/.test(down.card.lines.join('\n')), down.text);
+  const none = B.answer('fanta_value', { ...FD, fanta: { ...FANTA, squad: { drivers: [null], teams: [null] } } }, NOW);
+  assert.ok(/non ce l'hai ancora/.test(none.text) && none.offer && none.offer.go === Enzo.DEMO.fanta && !none.card, none.text);
+  assert.ok(/non ce l'hai ancora/.test(B.answer('fanta_value', { ...FD, fanta: null }, NOW).text), 'senza squadra (ospite)');
+});
+
+t('conti: budget che resta = budget + guadagni - pagato, e i cambi gratis', () => {
+  const a = B.answer('fanta_budget', FD, NOW);
+  assert.deepStrictEqual(a.card.lines, ['budget      $100.0M', 'guadagni    +$0.5M', 'pagato     -$82.0M', 'libero      $18.5M']);
+  assert.ok(/Ti restano \$18\.5M/.test(a.text) && /Cambi gratis: 2 di 2/.test(a.text), a.text);
+  assert.strictEqual(a.card.lines[3].trim().split(/\s+/)[1], B.money(100 + 0.5 - 82));
+  const over = B.answer('fanta_budget', { ...FD, fanta: { ...FANTA, budget: 80 } }, NOW);
+  assert.ok(/Sei sotto di \$1\.5M/.test(over.text), over.text);
+});
+
+t('conti: "conviene vendere X" dà i numeri e dice che è una scommessa, non un consiglio', () => {
+  const a = B.answer(B.understand('conviene vendere Russell?'), FD, NOW);
+  assert.deepStrictEqual(a.card.lines, ['Russell', 'pagato        $28.0M', 'oggi          $28.6M', 'guadagno      +$0.6M', 'libero dopo   $47.1M', 'cambi gratis  2 di 2']);
+  assert.ok(/è una scommessa, non un consiglio/.test(a.text) && !/conviene vendere|ti consiglio|devi vendere/i.test(a.text), a.text);
+  const typo = B.answer(B.understand('vendo Antonelly?'), FD, NOW);
+  assert.ok(/Andrea Kimi Antonelli oggi incassi \$23\.8M, -\$0\.2M/.test(typo.text), typo.text);
+  assert.ok(/Lewis Hamilton nella tua squadra non c'è/.test(B.answer(B.understand('vendo Hamilton'), FD, NOW).text));
+  assert.ok(/Chi vuoi vendere\?/.test(B.answer(B.understand('conviene vendere?'), FD, NOW).text));
+  assert.ok(/non ce l'hai ancora/.test(B.answer(B.understand('vendo Russell'), { ...FD, fanta: null }, NOW).text));
+});
+
+t('allegati (solo dati dell\'app): squadra → conti; classifiche → primo e distacchi; GP → ora di Roma; notizia → titolo, fonte, prima frase', () => {
+  assert.deepStrictEqual(B.answer({ intent: 'attach', kind: 'squad' }, FD, NOW).card, B.answer('fanta_value', FD, NOW).card);
+  const d = B.answer({ intent: 'attach', kind: 'drivers' }, FD, NOW);
+  assert.strictEqual(d.text, 'Classifica piloti, il primo e i distacchi:\n1° Kimi Antonelli, 302 pt\n2° George Russell, 236 pt, a 66 dal primo\n3° Lewis Hamilton, 199 pt, a 103 dal primo\nIl tuo Charles Leclerc: 5° con 179,5 pt.');
+  assert.ok(/^Classifica costruttori, il primo e i distacchi:\n1° Mercedes, 538 pt\n2° Ferrari, 378 pt, a 160 dal primo/.test(B.answer({ intent: 'attach', kind: 'teams' }, FD, NOW).text));
+  const gp = B.answer({ intent: 'attach', kind: 'gp' }, FD, NOW);
+  assert.deepStrictEqual(gp, B.answer('gp_times', FD, NOW));
+  assert.ok(gp.card.rows.some(r => r.key === 'RACE' && r.time === '14:00'), 'gara alle 14:00 ora di Roma');
+  const n = B.answer({ intent: 'attach', kind: 'news', id: 'a2' }, FD, NOW);
+  assert.deepStrictEqual(n.card.items, [{ id: 'a2', title: 'Leclerc in pole', author: 'Redazione', first: 'Leclerc ha fatto la pole a Baku!' }]);
+  assert.deepStrictEqual(n.sources, [{ label: 'Fonte: notizia «Leclerc in pole»', articleId: 'a2' }]);
+  assert.ok(/non c'è più/.test(B.answer({ intent: 'attach', kind: 'news', id: 'zz' }, FD, NOW).text));
+  assert.strictEqual(B.answer({ intent: 'attach', kind: 'foto' }, FD, NOW).text, B.UNKNOWN);
+});
+
+t('azioni: Enzo prepara la scheda (nome, cosa succede, azioni di oggi) e non fa niente da solo', () => {
+  const c = B.answer(B.understand('crea una lega Amici'), FD, NOW);
+  assert.strictEqual(c.action.kind, 'league_create'); assert.strictEqual(c.action.name, 'Amici');
+  assert.deepStrictEqual([c.action.counts, c.action.used, c.action.limit, c.action.needsLogin, c.action.atLimit], [true, 3, 20, undefined, undefined]);
+  assert.ok(/Creo la lega «Amici»/.test(c.action.lines[0]) && c.steps.some(s => /azioni di oggi: 3 su 20/.test(s)) && !c.go, JSON.stringify(c));
+  const ask = B.answer(B.understand('crea una lega'), FD, NOW);
+  assert.ok(ask.ask === 'league_name' && !ask.action, 'senza nome lo chiede');
+  assert.deepStrictEqual(B.followUp('league_name', '  «Amici F1» '), { intent: 'act_league_create', name: 'Amici F1' });
+  assert.strictEqual(B.answer(B.followUp('league_name', 'Amici F1'), FD, NOW).action.name, 'Amici F1');
+  assert.deepStrictEqual(B.followUp('league_name', 'annulla'), { intent: 'cancel' });
+  assert.strictEqual(B.answer({ intent: 'cancel' }, FD, NOW).text, B.CANCEL);
+  const j = B.answer(B.understand('entra nella lega BT-AB12'), FD, NOW);
+  assert.ok(j.action.kind === 'league_join' && j.action.code === 'BT-AB12');
+  const j0 = B.answer(B.understand('entra in una lega'), FD, NOW);
+  assert.strictEqual(j0.ask, 'league_code');
+  assert.strictEqual(B.answer(B.followUp('league_code', 'boh'), FD, NOW).ask, 'league_code');
+  assert.strictEqual(B.answer(B.followUp('league_code', 'è bt-zz99'), FD, NOW).action.code, 'BT-ZZ99');
+  const s = B.answer('act_save_news', FD, NOW);
+  assert.ok(s.action.id === 'a4' && /Salvo tra i preferiti: «Meteo a Singapore»/.test(s.action.lines[0]), 'la più recente');
+  assert.ok(/già tra i tuoi preferiti/.test(B.answer('act_save_news', { ...FD, saved: ['a4'] }, NOW).text));
+  assert.ok(B.answer('act_reminders', FD, NOW).action.kind === 'reminders');
+  assert.ok(/già accesi/.test(B.answer('act_reminders', { ...FD, reminders: true }, NOW).text));
+});
+
+t('azioni: Premium ed eliminazione account sono solo pagine da aprire (mai pagare né cancellare), e non contano', () => {
+  const p = B.answer('act_premium', FD, NOW).action;
+  assert.deepStrictEqual([p.kind, p.counts, p.nav], ['premium', false, { premium: true }]);
+  assert.ok(/non li tocco/.test(B.answer('act_premium', FD, NOW).text));
+  const dl = B.answer('act_delete', FD, NOW).action;
+  assert.deepStrictEqual([dl.kind, dl.counts, dl.nav.view], ['delete', false, 'profilo']);
+  assert.ok(/non cancello niente/.test(B.answer('act_delete', FD, NOW).text));
+  // anche al limite pieno si possono aprire (non sono azioni contate)
+  assert.ok(B.answer('act_premium', { ...FD, acts: { used: 20, limit: 20 } }, NOW).action.nav, 'navigazione non limitata');
+  assert.ok(/già Premium/.test(B.answer('act_premium', { ...FD, isPremium: true }, NOW).text));
+  for (const k of ['act_league_create', 'act_league_join', 'act_save_news', 'act_reminders']) assert.ok(!/\b(pago|pagherò|rimborso|disdico|elimino)\b/i.test(JSON.stringify(B.answer({ intent: k, name: 'A', code: 'BT-AB12' }, FD, NOW))), k);
+});
+
+t('azioni: l\'ospite vede la scheda con Accedi (niente Conferma); al limite offre di farlo a mano', () => {
+  const g = B.answer(B.understand('crea una lega Amici'), { ...FD, guest: true }, NOW);
+  assert.ok(g.action.needsLogin && !g.action.name && /serve l'account/.test(g.text), JSON.stringify(g.action));
+  assert.ok(/non ce l'hai/.test(B.answer('act_delete', { ...FD, guest: true }, NOW).text));
+  const lim = B.answer(B.understand('crea una lega Amici'), { ...FD, acts: { used: 20, limit: 20 } }, NOW);
+  assert.ok(lim.action.atLimit && lim.action.manual.label === 'Apri il Fanta' && lim.action.manual.tab === 'fanta' && /20 su 20/.test(lim.text), lim.text);
+  assert.strictEqual(B.answer('act_save_news', { ...FD, acts: { used: 50, limit: 50 }, isPremium: true }, NOW).action.atLimit, true);
+  assert.strictEqual(B.answer('act_reminders', { ...FD, acts: { used: 20, limit: 20 } }, NOW).action.manual.view, 'notifiche');
+  // sotto il limite (19 su 20) si può ancora
+  assert.ok(!B.answer(B.understand('crea una lega Amici'), { ...FD, acts: { used: 19, limit: 20 } }, NOW).action.atLimit);
+  // senza acts nei dati vale il limite di chi non è Premium / di chi lo è
+  assert.strictEqual(B.answer('act_reminders', { ...FD, acts: undefined }, NOW).action.limit, 20);
+  assert.strictEqual(B.answer('act_reminders', { ...FD, acts: undefined, isPremium: true }, NOW).action.limit, 50);
+});
+
+t('limite giornaliero: 20 (50 con Premium) per giorno di Roma; da un altro giorno si riparte', () => {
+  assert.deepStrictEqual([B.limitFor(false), B.limitFor(true), B.LIMIT_FREE, B.LIMIT_PREMIUM], [20, 50, 20, 50]);
+  // 7/10 alle 21:59 UTC = 23:59 a Roma; 22:00 UTC = mezzanotte: nuovo giorno
+  const late = Date.parse('2026-10-07T21:59:00Z'), midnight = Date.parse('2026-10-07T22:00:00Z');
+  assert.deepStrictEqual([B.dayKey(late), B.dayKey(midnight)], ['2026-10-07', '2026-10-08']);
+  let rec = null;
+  assert.strictEqual(B.usedToday(rec, late), 0);
+  for (let i = 0; i < 20; i++) rec = B.bump(rec, late);
+  assert.deepStrictEqual(rec, { day: '2026-10-07', n: 20 });
+  assert.strictEqual(B.usedToday(rec, late), 20);
+  assert.strictEqual(B.usedToday(rec, midnight), 0, 'a mezzanotte di Roma si riparte');
+  assert.deepStrictEqual(B.bump(rec, midnight), { day: '2026-10-08', n: 1 });
+  assert.strictEqual(B.usedToday({ day: '2026-10-07', n: 'x' }, late), 0);
+  // 20 azioni: la 21ª di chi non è Premium è bloccata; con Premium no (fino a 50)
+  const at = n => B.answer('act_reminders', { ...FD, acts: { used: B.usedToday(rec, late), limit: B.limitFor(n) } }, late);
+  assert.ok(at(false).action.atLimit && !at(true).action.atLimit);
+});
+
 console.log(`\n${pass} passati, ${fail} falliti`);
 if (fail) process.exit(1);
