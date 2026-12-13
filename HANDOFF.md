@@ -2333,3 +2333,10 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Limite: 20 azioni confermate per giorno di Roma (50 con Premium), contate sul telefono per account (`bt-enzo-acts:<aid>` = { day, n }); risposte e pagine aperte non contano. "Azioni di oggi: 3 su 20" nella scheda; al limite Enzo lo dice e offre il tasto per farlo a mano dalla pagina.
 - Edoardo non deve configurare nulla. Il limite sta solo sul telefono (non su server): chi cancella i dati dell'app lo azzera.
 - Verified: `node test/unit/enzo-brain.test.js && node test/unit/fantaleague.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run157-enzo run117-enzo-giro run116-effetti`
+
+## Enzo nel campo di ricerca, via il pallino (13/12)
+- Tolto il pallino tondo di Enzo in Home (`EnzoBubble`, commit 3c7f9e9). Nel campo "Cerca o chiedi a Enzo…" della Home (ULTIME NEWS) c'è a destra un pulsante tondo scuro da 40 px con la faccia di Enzo (`EnzoFace` in `src/ui/guida.jsx`, `aria-label="Chiedi a Enzo"`, `data-enzo-search`). Apre Enzo; se nel campo c'è del testo, quel testo è la prima domanda (il campo resta com'era). Filtrare le notizie scrivendo funziona come prima. I tre tocchi restano.
+- `EnzoChat` ha la prop `start` ({ ask } o { attach }), `enzoOpen(arg)` la riempie: serve anche al menu delle schede.
+- Prove: `run157-enzo` aggiornata (il pulsante al posto del pallino) con un caso nuovo (scrivo "quando è la prossima gara", tocco il pulsante, Enzo risponde).
+- Edoardo non deve configurare nulla.
+- Verified: `node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run157-enzo`

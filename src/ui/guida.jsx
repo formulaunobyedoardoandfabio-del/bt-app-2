@@ -245,15 +245,9 @@ const CHIPS = [
 const NO_ATT = "Dall'app non ho niente da allegare per ora. Per una volta non è colpa mia.";
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
-// Il pallino di Enzo in Home (in basso a destra, sopra la barra): si apre Enzo. Con "Rimuovi animazioni" non pulsa.
-export function EnzoBubble({ onOpen, accent = "#E10600" }) {
-  return (
-    <button type="button" className="press" data-enzo-bubble="" aria-label="Apri Enzo" onClick={onOpen} style={{ position: "absolute", right: 16, bottom: 14, zIndex: 40, width: 64, height: 64, padding: 0, borderRadius: "50%", background: SHEET, border: `2px solid ${accent}`, boxShadow: `0 0 0 4px ${accent}2E, 0 0 22px ${accent}66, 0 10px 24px rgba(0,0,0,.5)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <style>{ENZO_CSS}</style>
-      <span aria-hidden="true" className="bt-enzo-pulse" style={{ position: "absolute", left: -2, top: -2, right: -2, bottom: -2, borderRadius: "50%", border: `2px solid ${accent}`, pointerEvents: "none" }} />
-      <LiveOrb size={42} variant="red" label="Enzo" interactive={false} />
-    </button>
-  );
+// La faccia di Enzo di adesso (la stessa del foglio), piccola: per chi apre Enzo da un altro punto dell'app
+export function EnzoFace({ size = 28 }) {
+  return <LiveOrb size={size} variant="red" label="Enzo" interactive={false} />;
 }
 
 function GpCard({ card, accent }) {
@@ -370,7 +364,7 @@ function ThinkCard({ m, onToggle }) {
 
 // getAttachments(): solo cose dell'app che esistono per chi scrive [{ kind, id?, label }]; onAction(azione) la fa davvero
 // (solo dopo Conferma) e risponde { ok, text }; onNav(dove) apre una pagina e chiude Enzo; onLogin() apre l'accesso.
-export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, getAttachments = null, onAction = null, onNav = null, onLogin = null }) {
+export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null }) {
   const [shown, setShown] = useState(reduced());   // entra salendo dal basso
   const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
   const [att, setAtt] = useState(null), [attList, setAttList] = useState(null);
@@ -418,8 +412,8 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     }, () => { if (!gone.current) patch(m.id, () => ({ st: "fail" })); });
   };
   const cancelAction = m => { patch(m.id, () => ({ st: "no" })); add({ who: "enzo", text: Brain.CANCEL }); };
-  const ask = (raw, useAtt = false) => {
-    const q = String(raw || "").trim(), at = useAtt ? att : null;
+  const ask = (raw, useAtt = false, atX = null) => {
+    const q = String(raw || "").trim(), at = atX || (useAtt ? att : null);
     if ((!q && !at) || leaving || busy) return;
     add({ who: "me", text: q || at.label, att: at ? at.label : null }); setInput(""); setSpot(null); setAtt(null); setAttList(null);
     let u;
@@ -445,6 +439,9 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   useEffect(() => {
     add({ who: "enzo", text: Enzo.greeting({ raceToday }) });
     if (offline) add({ who: "enzo", text: Enzo.BUG });
+    // aperto da una scheda o dal campo di ricerca: parte già con la domanda (o con l'allegato) di quella pagina
+    if (start && start.ask) ask(start.ask);
+    else if (start && start.attach) { const f = (getAttachments ? getAttachments() : []).find(x => x.kind === start.attach); if (f) ask("", false, f); }
     const raf = requestAnimationFrame(() => setShown(true));
     // finestra: il fuoco resta dentro (Tab), Esc chiude; alla chiusura il fuoco torna dov'era
     const before = document.activeElement;

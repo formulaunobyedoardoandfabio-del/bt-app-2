@@ -26,18 +26,18 @@ run({
     const { ctx, p, errs } = await open(b, { seed: SEED });
     await login(p); await w(p, 900);
     const bub = await p.evaluate(() => {
-      const e = document.querySelector('[data-enzo-bubble]'), n = document.querySelector('[data-bottom-nav]');
-      if (!e || !n) return null;
-      const a = e.getBoundingClientRect(), r = n.getBoundingClientRect();
-      return { tag: e.tagName, label: e.getAttribute('aria-label'), above: a.bottom <= r.top + 1 && a.bottom > r.top - 60, right: a.left > innerWidth / 2 && innerWidth - a.right < 30, face: !!e.querySelector('[data-live-orb="red"]'), pulse: getComputedStyle(e.querySelector('.bt-enzo-pulse')).animationName };
+      const e = document.querySelector('[data-enzo-search]'), f = document.querySelector('#newsSearch');
+      if (!e || !f) return null;
+      const a = e.getBoundingClientRect(), r = f.getBoundingClientRect(), box = e.parentElement.getBoundingClientRect();
+      return { tag: e.tagName, label: e.getAttribute('aria-label'), inside: a.left >= r.right - 1 && a.right <= box.right + 9 && a.top >= box.top - 8 && a.bottom <= box.bottom + 8, size: Math.round(a.width), face: !!e.querySelector('[data-live-orb="red"]'), placeholder: f.placeholder, floating: !!document.querySelector('[data-enzo-bubble]') };
     });
     await shot(p, '1-home');
-    await tapSel(p, '[data-enzo-bubble]'); await w(p, 700);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
     const sheet = await p.evaluate(() => ({
       dialog: !!document.querySelector('[data-enzo][role="dialog"][aria-modal="true"]'),
       chips: [...document.querySelectorAll('[data-enzo-chip]')].filter(e => e.getBoundingClientRect().height > 0).map(e => e.getAttribute('data-enzo-chip')),
       face: !!document.querySelector('[data-enzo-ball] [data-live-orb="red"]'), title: (document.querySelector('[data-enzo-intro]') || {}).textContent,
-      status: document.querySelector('[data-enzo-status]').textContent, bubble: !!document.querySelector('[data-enzo-bubble]'),
+      status: document.querySelector('[data-enzo-status]').textContent, bubble: false,
       nav: getComputedStyle(document.querySelector('[data-bottom-nav]')).opacity, focus: !!document.activeElement.closest('[data-enzo]'),
     }));
     const hi = await lastEnzo(p);
@@ -62,9 +62,9 @@ run({
     const stopped = await p.evaluate(() => ({ news: !!document.querySelector('[data-enzo-card="news"]'), think: document.querySelectorAll('[data-enzo-think]').length }));
     await shot(p, '5-ferma');
     await p.keyboard.press('Escape'); await w(p, 600);
-    const closed = await p.evaluate(() => ({ gone: !document.querySelector('[data-enzo]'), nav: getComputedStyle(document.querySelector('[data-bottom-nav]')).opacity, bubble: !!document.querySelector('[data-enzo-bubble]') }));
+    const closed = await p.evaluate(() => ({ gone: !document.querySelector('[data-enzo]'), nav: getComputedStyle(document.querySelector('[data-bottom-nav]')).opacity, bubble: !!document.querySelector('[data-enzo-search]') }));
     await ctx.close();
-    assert(bub && bub.tag === 'BUTTON' && bub.label === 'Apri Enzo' && bub.above && bub.right && bub.face && bub.pulse !== 'none', 'pallino di Enzo in basso a destra sopra la barra, con la sua faccia, che pulsa: ' + JSON.stringify(bub));
+    assert(bub && bub.tag === 'BUTTON' && bub.label === 'Chiedi a Enzo' && bub.inside && bub.size === 40 && bub.face && !bub.floating && bub.placeholder === 'Cerca o chiedi a Enzo…', 'pulsante tondo di Enzo dentro il campo di ricerca, con la sua faccia, nessun pallino che fluttua: ' + JSON.stringify(bub));
     assert(sheet.dialog && sheet.face && !sheet.bubble && sheet.nav === '0' && sheet.focus, 'foglio di Enzo (finestra con il fuoco dentro), pallino e barra nascosti: ' + JSON.stringify(sheet));
     assert(JSON.stringify(sheet.chips) === JSON.stringify(['Telemetria live', 'Fanta F1', 'Orari GP', 'News', 'Community', "Allega dall'app"]), 'le 6 cose che sa fare: ' + sheet.chips);
     assert(/Sono Enzo\. Purtroppo\./.test(sheet.title) && /sono Enzo/.test(hi) && sheet.status === 'di malavoglia • online', 'presentazione e saluto: ' + JSON.stringify([sheet.title, hi, sheet.status]));
@@ -83,7 +83,6 @@ run({
   async 'tre tocchi lo aprono ancora; con Rimuovi animazioni niente pulsazione e passi subito; notizie con la fonte che apre l\'articolo; il fuoco resta dentro; indietro chiude'(b) {
     const { ctx, p, errs } = await open(b, { seed: SEED, reducedMotion: 'reduce', capacitor });
     await login(p); await w(p, 900);
-    const pulse = await p.evaluate(() => { const e = document.querySelector('[data-enzo-bubble] .bt-enzo-pulse'); return e ? getComputedStyle(e).animationName : null; });
     await triple(p);
     const opened = await p.evaluate(() => !!document.querySelector('[data-enzo][role="dialog"]'));
     let inside = true;
@@ -100,9 +99,8 @@ run({
     await triple(p);
     const again = await p.evaluate(() => !!document.querySelector('[data-enzo]'));
     await p.evaluate(() => window.__back()); await w(p, 500);
-    const backClosed = await p.evaluate(() => !document.querySelector('[data-enzo]') && !!document.querySelector('[data-enzo-bubble]'));
+    const backClosed = await p.evaluate(() => !document.querySelector('[data-enzo]') && !!document.querySelector('[data-enzo-search]'));
     await ctx.close();
-    assert(pulse === 'none', 'con Rimuovi animazioni il pallino non pulsa: ' + pulse);
     assert(opened, 'tre tocchi sulla scheda aprono Enzo');
     assert(inside, 'con Tab il fuoco resta dentro il foglio');
     assert(t && t.state === 'done', 'con Rimuovi animazioni la risposta arriva subito: ' + JSON.stringify(t));
@@ -114,13 +112,31 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
+  async 'campo di ricerca: scrivo "quando è la prossima gara", tocco il pulsante di Enzo → Enzo risponde; il campo resta com\'era; con campo vuoto Enzo si apre e basta'(b) {
+    const { ctx, p, errs } = await open(b, { seed: SEED, reducedMotion: 'reduce' });
+    await login(p); await w(p, 900);
+    await p.fill('#newsSearch', 'quando è la prossima gara'); await w(p, 200);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 900);
+    const r = await p.evaluate(() => ({ me: (document.querySelector('[data-enzo-msg="me"]') || {}).textContent, rows: document.querySelectorAll('[data-enzo-card="gp"] [data-enzo-session]').length, last: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent }));
+    await shot(p, '12-ricerca');
+    await p.keyboard.press('Escape'); await w(p, 600);
+    const field = await p.evaluate(() => document.querySelector('#newsSearch').value);
+    await tapSel(p, '#newsSearch'); await p.fill('#newsSearch', ''); await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    const empty = await p.evaluate(() => ({ open: !!document.querySelector('[data-enzo]'), asked: !!document.querySelector('[data-enzo-msg="me"]') }));
+    await ctx.close();
+    assert(r.me === 'quando è la prossima gara' && r.rows === 5 && /Singapore/.test(r.last), 'la domanda scritta nel campo arriva a Enzo che risponde: ' + JSON.stringify(r));
+    assert(field === 'quando è la prossima gara', 'il campo resta com\'era: ' + field);
+    assert(empty.open && !empty.asked, 'campo vuoto: Enzo si apre senza domande: ' + JSON.stringify(empty));
+    assert(!errs.length, errs.join(' | '));
+  },
+
   // ---- job B (13/12): allegati dell'app, conti del Fanta, azioni con conferma ----
   async 'allegato "La mia squadra" → scheda "Enzo fa i conti" coi numeri veri della squadra; budget uguale a quello del Fanta; l\'allegato si toglie'(b) {
     const SQ = { drivers: ['russell', 'antonelli', 'stroll', 'perez', 'bottas'], teams: ['mercedes', 'audi'] };
     const USER = { name: 'Tester', email: 'a@b.it', about: { birth: null, follow: 2, fan: 'vivo' }, app2: { squad: { name: 'Squadra del Tester', ...SQ, boost: 'russell', paid: { drivers: { russell: 27.5, antonelli: 27.4, stroll: 3, perez: 3, bottas: 3.6 }, teams: { mercedes: 33, audi: 9.2 } }, gain: 0.4 }, squadBase: SQ } };
     const { ctx, p, errs } = await open(b, { seed: { addDocs: { ...SEED.addDocs, 'users/a@b.it': USER } } });
     await login(p); await w(p, 1500);
-    await tapSel(p, '[data-enzo-bubble]'); await w(p, 700);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
     await tapSel(p, '[data-enzo-attach]'); await w(p, 250);
     const items = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-att-item]')].map(e => e.textContent));
     await tapSel(p, '[data-enzo-att-item="squad"]'); await w(p, 200);
@@ -158,7 +174,7 @@ run({
     const { ctx, p, errs } = await open(b, { seed: SEED });
     await login(p); await w(p, 1500);
     const leagues = () => p.evaluate(() => Object.entries(window.firebase.__fake.docs()).filter(([k]) => /^fanta\/lega-/.test(k)).map(([, v]) => v.name));
-    await tapSel(p, '[data-enzo-bubble]'); await w(p, 700);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
     await p.fill('[data-enzo-input]', 'crea una lega Amici'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
     const card = await p.evaluate(() => { const c = document.querySelector('[data-enzo-action="league_create"]'); return c ? { text: c.textContent, state: c.getAttribute('data-enzo-action-state'), acts: (c.querySelector('[data-enzo-acts]') || {}).textContent, confirm: !!c.querySelector('[data-enzo-confirm]'), cancel: !!c.querySelector('[data-enzo-cancel]') } : null; });
     const before = await leagues();
@@ -188,7 +204,7 @@ run({
   async 'azioni da ospite: la scheda dice che serve l\'accesso e ha "Accedi" al posto di Conferma; Accedi apre l\'accesso'(b) {
     const { ctx, p, errs } = await open(b, { seed: SEED });
     await w(p, 2600); await tapText(p, 'ENTRA COME OSPITE'); await w(p, 700); await skipTour(p); await w(p, 400);
-    await tapSel(p, '[data-enzo-bubble]'); await w(p, 700);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
     await p.fill('[data-enzo-input]', 'crea una lega Amici'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
     const card = await p.evaluate(() => { const c = document.querySelector('[data-enzo-action="league_create"]'); return c ? { state: c.getAttribute('data-enzo-action-state'), login: !!c.querySelector('[data-enzo-login]'), confirm: !!c.querySelector('[data-enzo-confirm]'), said: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent } : null; });
     await shot(p, '11-ospite');

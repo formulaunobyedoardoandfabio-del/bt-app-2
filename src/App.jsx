@@ -26,7 +26,7 @@ import PairLogic from "./logic/pair";   // 21/11: Collega PC (pair/<codice>)
 import QR from "./logic/qr";   // 21/11: QR del PC, senza librerie
 import Invite from "./logic/invite";   // 22/11: inviti in lega (QR, link, NFC)
 import { LiveOrb, TypeText, VanishCanvas, RollingText } from "./ui/effetti";
-import { AppGuide, EnzoChat, EnzoBubble, DuoGuide, FlashSpot } from "./ui/guida";
+import { AppGuide, EnzoChat, EnzoFace, DuoGuide, FlashSpot } from "./ui/guida";
 import { LoginTrack, LOGIN_ART } from "./ui/loginArt";
 import { createArchive } from "./services/archive";
 import BtTrophyPro from "./logic/trophypro";
@@ -2878,7 +2878,7 @@ function TyreFilter({ value, onChange }) {
 }
 
 const NEWS_PAGE = 10;   // 29/11: notizie per volta nella Home ("Carica altre 10")
-function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, holidayTop = null, pitSwipe = null, social = [], onOpenSocial = null, ig, onOpenIg, highlights = [], ytHighlights = [], articles, tagFilter, onTag, onClearTag, onOpenArticle, isPremium, onPremium, onToast, onLiveTrack, onGoFanta, saved = [], onToggleSave, savedOnly = false, setSavedOnly, onOpenCircuit, homePoll = null, homeVote = null, onVote, hidden = [], onHide, onUnhideAll, onSwipeSave, onRefresh }) {
+function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenArchive = null, holidayTop = null, pitSwipe = null, social = [], onOpenSocial = null, ig, onOpenIg, highlights = [], ytHighlights = [], articles, tagFilter, onTag, onClearTag, onOpenArticle, isPremium, onPremium, onToast, onLiveTrack, onGoFanta, saved = [], onToggleSave, savedOnly = false, setSavedOnly, onOpenCircuit, homePoll = null, homeVote = null, onVote, hidden = [], onHide, onUnhideAll, onSwipeSave, onRefresh }) {
   const [q, setQ] = useState("");
   const homeRef = useRef(null);
   const pullRev = usePullRefresh(homeRef, onRefresh);
@@ -2984,7 +2984,8 @@ function HomeScreen({ onNovita = null, novitaNew = false, onOpenArchive = null, 
         <label htmlFor="newsSearch" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>Cerca articoli</label>
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 14px", borderRadius: 14, background: C.card, border: `1px solid ${C.border}` }}>
           <Icon name="search" size={15} color={C.dim} />
-          <input id="newsSearch" type="search" placeholder="Cerca articoli, piloti, scuderie…" value={q} onChange={e => setQ(e.target.value)} style={{ flex: 1, minWidth: 0, border: "none", background: "none", outline: "none", fontFamily: F_BODY, fontSize: 13, color: C.text }} />
+          <input id="newsSearch" type="search" placeholder={onEnzo ? "Cerca o chiedi a Enzo…" : "Cerca articoli, piloti, scuderie…"} value={q} onChange={e => setQ(e.target.value)} style={{ flex: 1, minWidth: 0, border: "none", background: "none", outline: "none", fontFamily: F_BODY, fontSize: 13, color: C.text }} />
+          {onEnzo && <button type="button" className="press" data-enzo-search="" aria-label="Chiedi a Enzo" onClick={() => onEnzo(q.trim())} style={{ width: 40, height: 40, margin: "-7px -8px -7px 0", flexShrink: 0, padding: 0, borderRadius: "50%", background: "#0B0B0E", border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center" }}><EnzoFace size={28} /></button>}
         </div>
       </div>
       {/* 7/11 sera (Edoardo): tolti dalla Home la Pit Lane e le gomme (filtri G09 e G10); i filtri restano spenti. */}
@@ -11479,6 +11480,7 @@ function App() {
   // (AppData.sharedCached), invece di aspettare Firebase con lo splash davanti; Firebase li aggiorna appena risponde.
   const [bootCache] = useState(() => { try { return AppData.sharedCached(nowMs()); } catch (e) { return { values: {}, kinds: [], complete: false }; } });
   const [shared0] = useState(() => { const v = { ...AppData.sharedDefaults(nowMs()), ...bootCache.values }; addStandingsGuests(v.standings.guests); return v; });
+  const [enzoStart, setEnzoStart] = useState(null);   // 13/12: Enzo aperto da un punto dell'app, con la domanda già pronta
   const [redOrb, setRedOrb] = useState(false);   // 15/11: pallino rosso (tre tocchi sulla stessa scheda)
   const [tvMode, setTvMode] = useState(() => local.get("bt-tv") === true);   // 15/11: modalità TV (schermo sempre acceso)
   useKeepAwake(tvMode);
@@ -12924,7 +12926,7 @@ function App() {
   };
   const toggleEmergency = () => { let on = false; return commitShared("flags", d => { on = !(d && d.maintenance); return { ...(d || {}), maintenance: on }; }).then(ok => { if (!ok) throw new Error("non salvato"); return on; }); };
   // 15/11: Enzo come coi tre tocchi (la barra in basso diventa la palla) e il registro delle novità che porta alle funzioni
-  const enzoOpen = () => { const el = navPillRef.current, r = el && el.getBoundingClientRect(); setRedOrb(r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : true); fx.play("tick"); fx.buzz("success"); };
+  const enzoOpen = arg => { setEnzoStart(arg && typeof arg === "object" && (arg.ask || arg.attach) ? arg : null); const el = navPillRef.current, r = el && el.getBoundingClientRect(); setRedOrb(r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : true); fx.play("tick"); fx.buzz("success"); };
   // 13/12: i dati veri con cui Enzo risponde (src/logic/enzo-brain.js): il calendario con gli orari ufficiali del weekend,
   // le classifiche che mostra l'app, le notizie pubblicate (le Premium, se non sei Premium, solo con il sommario).
   const enzoRaceToday = () => !!realLiveRace || races.some(r => { const d = Date.parse((r.date || "") + "T12:00:00Z"), n = nowMs(); return n > d - 2.6 * 86400000 && n < d + 0.6 * 86400000; });
@@ -13531,7 +13533,6 @@ function App() {
   const [adH, setAdH] = useState(adBannerBus.h);
   useEffect(() => { adBannerBus.subs.add(setAdH); return () => { adBannerBus.subs.delete(setAdH); }; }, []);
   const overlay = useOverlayOpen(!!adMobPlugin());
-  const enzoOverlay = useOverlayOpen(view === "tab" && tab === "home" && !redOrb);   // 13/12: il pallino di Enzo si nasconde sotto fogli e finestre
   const appShown = !(account === undefined && !guest) && !((!authed || loginHold) && !guest) && !(loginOpen && (!authed || loginHold));
   const adsPaused = splash || !termsAccepted || !appShown || overlay || premiumOpen || !!selectedDriver || liveTrackOpen || ssOpen || !!lapList || !!telemetry
     || !!infoModal || helmetOpen || themeOpen || promoOpen || !!picker || termsOpen || feedbackOpen;
@@ -14411,7 +14412,7 @@ function App() {
   // 7/11: il contenuto di una scheda della barra (anche di quella accanto, che si vede durante lo swipe come su WhatsApp).
   function tabBodyFor(tab) {
     let body = null;
-    if (tab === "home") body = <HomeScreen onNovita={duoOpen} novitaNew={novitaSeen !== NOVITA_VER} onOpenArchive={openArchive} holidayTop={withWrapCard(holiday ? <HolidayCard id={holiday} onOpen={holidayOpen(holiday)} extra={holiday === "natale" ? { label: "SCRIVI A BABBO NATALE", onClick: () => { fx.play("bell"); setView("lettera"); } } : null} /> : null)}
+    if (tab === "home") body = <HomeScreen onNovita={duoOpen} onEnzo={q => enzoOpen(q ? { ask: q } : null)} novitaNew={novitaSeen !== NOVITA_VER} onOpenArchive={openArchive} holidayTop={withWrapCard(holiday ? <HolidayCard id={holiday} onOpen={holidayOpen(holiday)} extra={holiday === "natale" ? { label: "SCRIVI A BABBO NATALE", onClick: () => { fx.play("bell"); setView("lettera"); } } : null} /> : null)}
       social={socialPosts} onOpenSocial={p => { fx.buzz("select"); setSocialOpen(p); }}
       pitSwipe={<>
         {onboardShow && <OnboardCard steps={onboardSteps} onHide={() => setSwipe(s => ({ ...s, onb: "off" }))} />}
@@ -14477,7 +14478,6 @@ function App() {
         </div>
         {miniPitShow && !offMode && <MiniPitBoard st={liveSt} driverId={favDriver} onOpen={() => { setView("tab"); if (tab !== "race") switchTab("race"); }} onClose={() => { setMiniPitHidden(miniPitKey); fx.play("tick"); }} onEgg={psEgg} />}
         {/* 13/12: il pallino di Enzo in Home, sopra la barra a destra (non con fogli, giro guidato, Novità o Mini Pit Board) */}
-        {showBottomNav && view === "tab" && tab === "home" && !redOrb && !enzoOverlay && !tourOn && !duoOn && !(miniPitShow && !offMode) && <div style={{ position: "relative", height: 0, flexShrink: 0 }}><EnzoBubble accent={C.accent} onOpen={enzoOpen} /></div>}
         {/* 29/10: lo swipe cambia scheda anche partendo dalla barra in basso. */}
         {showBottomNav && <div data-nav-swipe="" style={{ flexShrink: 0 }}
           onTouchStart={showBottomNav ? e => { const k = e.touches[0]; if (e.touches.length === 1) swipeStart(k.clientX, k.clientY, e.timeStamp, e.target, e.currentTarget); else swipeCancel(); } : undefined}
@@ -14489,7 +14489,7 @@ function App() {
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
           <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} /></div>}
-      {redOrb && <EnzoChat accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
+      {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
         {showBottomNav && adH > 0 && <div data-ad-space="" aria-hidden="true" style={{ height: adH + AD_GAP, flexShrink: 0 }} />}
         {pumpkinAt && holiday === "halloween" && view === "tab" && pumpkinAt.tab === tab && (
           <button className="press hol-wob" data-pumpkin={pumpkinAt.spot} aria-label="Una zucca!" onClick={() => {
