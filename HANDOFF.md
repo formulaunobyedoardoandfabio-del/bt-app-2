@@ -2306,3 +2306,22 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Il DRS è spiegato come usato fino al 2025; per il 2026 ci sono ali attive e spinta elettrica extra. Niente MGU-H né numeri.
 - Edoardo non deve configurare nulla.
 - Verified: `node test/unit/glossary.test.js` (16 passati, 0 falliti); `JOBS=1 bash test/logs/run-some.sh run156-glossario run57-articolo run112-salvati`.
+
+## Enzo nuovo: foglio dal basso, pallino in Home, risposte vere senza AI (13/12)
+- Nuovo `src/logic/enzo-brain.js` (puro, CommonJS): `understand(testo)` → { intent, target } con parole chiave italiane
+  (accenti ed errori di battitura tollerati): greet, capabilities, gp_times, standings_drivers, standings_teams, news, go
+  (schede ANSWER/DEMO di enzo.js), unknown. `answer(intent, data, now)` → { steps, text, sources, go?, card? } solo dai dati
+  passati da App.jsx (`enzoData`): prossimo GP con gli orari ufficiali (CIRCUIT_INFO.weekend) in ora di Roma col giorno,
+  classifiche mostrate in app (primi 3 + pilota/scuderia del cuore), ultime 3 notizie (titolo, autore, prima frase copiata;
+  le Premium per chi non è Premium dal sommario). Quello che non sa lo dice ("Questa non la so: chiedimi orari, classifiche,
+  notizie o il Fanta. ..."). Senza orari ufficiali dice solo il giorno della gara; a fine calendario lo dice.
+- `EnzoChat` (src/ui/guida.jsx) rifatto come nel disegno: foglio dal basso con la faccia di sempre (LiveOrb rossa), 6
+  riquadri (Allega dall'app e la graffetta dicono "In arrivo": gli allegati sono il job B), "Sto pensando…" con i passi veri
+  ogni 250 ms (subito con Rimuovi animazioni), "Ferma" (tiene i passi fatti), fonte in fondo (quella di una notizia la apre).
+  Finestra con il fuoco dentro; Esc, tasto indietro e tocco fuori chiudono subito, la X con la frase di congedo del copione.
+  Quando porta in una scheda il foglio si fa piccolo dalla parte con più posto (run117 ora passa: su HEAD falliva perché il
+  foglio copriva la squadra del Fanta). Tolta la barra che diventava palla (BarMorph).
+- `EnzoBubble`: pallino di Enzo in Home in basso a destra sopra la barra (nascosto con fogli e finestre aperte, giro guidato,
+  Novità, Mini Pit Board); con Rimuovi animazioni non pulsa. I tre tocchi e la Novità "enzo" aprono Enzo come prima.
+- Edoardo non deve configurare nulla.
+- Verified: `node test/unit/enzo-brain.test.js && node test/unit/enzo.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run157-enzo run117-enzo-giro run116-effetti run121-novita-vai`

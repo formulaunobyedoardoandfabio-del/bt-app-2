@@ -3,13 +3,15 @@
 // - AppGuide: giro guidato a tappe in tutta l'app. Ogni tappa apre la sua scheda (onGo), evidenzia il pezzo, il testo
 //   si scrive mentre lo leggi e il pallino (bianco sul fondo scuro) vola vicino al pezzo e lo guarda. Le tappe con un
 //   pezzo che non c'è (es. ospite) si saltano da sole; finché il pezzo non è trovato il riquadro del testo non si vede.
-// - EnzoChat: Enzo, l'assistente svogliato (copione in src/logic/enzo.js): mentre risponde l'app va nella scheda giusta
-//   e il pezzo si illumina.
+// - EnzoChat: Enzo, l'assistente svogliato, nel foglio dal basso (13/12): risponde con i dati veri dell'app
+//   (src/logic/enzo-brain.js) e con il copione (src/logic/enzo.js); quando ti porta in una scheda il pezzo si illumina.
+// - EnzoBubble: il pallino di Enzo in Home che lo apre.
 // - DuoGuide: le novità raccontate da Dot ed Enzo insieme (bottone Novità in Home).
 // Solo transform/opacity; con "Rimuovi animazioni" niente voli e niente scrittura.
 import React, { useEffect, useRef, useState } from "react";
 import { LiveOrb, TypeText } from "./effetti";
 import Enzo from "../logic/enzo";
+import Brain from "../logic/enzo-brain";
 
 const reduced = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = "'Manrope', 'Work Sans', system-ui, sans-serif";
@@ -203,84 +205,271 @@ export function DuoGuide({ steps, onGo, onDone, useBack = null, accent = "#E1060
   );
 }
 
-// 15/11: la barra in basso si stacca e diventa Enzo (e al congedo torna barra). Solo transform/opacity: la barra è fatta di
-// due tappi tondi e un pezzo in mezzo; i tappi vanno al centro e il pezzo si stringe → resta un cerchio, che diventa
-// rosso e vola al posto di Enzo (e al contrario quando se ne va).
-function BarMorph({ from, to, size, barColor, accent, back = false, onDone }) {
-  const [go, setGo] = useState(back);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => setGo(!back)));
-    const tm = setTimeout(onDone, reduced() ? 0 : 560);
-    return () => { cancelAnimationFrame(id); clearTimeout(tm); };
-  }, []);
-  const h = from.height, w = from.width, cx = from.left + w / 2, cy = from.top + h / 2;
-  const s = size / h, tx = to.x + size / 2 - cx, ty = to.y + size / 2 - cy;
-  const ease = reduced() ? "none" : "transform 520ms cubic-bezier(.6,0,.2,1), opacity 520ms ease";
-  const piece = { position: "absolute", top: -h / 2, height: h, background: barColor, transition: ease };
+// 13/12 (disegno nuovo di Edoardo): Enzo in un foglio dal basso. Risponde solo con i dati veri dell'app
+// (src/logic/enzo-brain.js, niente AI): prima i passi veri che fa il codice ("Sto pensando…", uno ogni 250 ms, tutti
+// insieme con "Rimuovi animazioni"; "Ferma" si ferma e tiene quello che c'è), poi la risposta e la fonte. Quando ti
+// porta in una scheda il foglio si fa piccolo e si sposta, così il pezzo acceso si vede. La faccia è sempre la sua
+// (LiveOrb rossa). Si chiude con la X (con la frase di congedo), con Esc, con il tasto indietro o toccando fuori.
+const TITLE = "'Titillium Web', sans-serif";
+const SHEET = "#141417", CARD = "#1c1c21", EDGE = "#26262c", MUTED = "#8e8e96", AMBER = "#F5B83D";
+const STEP_MS = 250;
+const ENZO_CSS = "[data-enzo-list]>*{flex-shrink:0}"   // i pezzi della chat non si schiacciano: scorre la lista
+  + "@keyframes btEnzoIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}.bt-enzo-in{animation:btEnzoIn .22s ease-out both}"
+  + "@keyframes btEnzoPulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.4);opacity:0}}.bt-enzo-pulse{animation:btEnzoPulse 2.2s ease-out infinite}"
+  + "@media (prefers-reduced-motion: reduce){.bt-enzo-in{animation:none}.bt-enzo-pulse{animation:none;opacity:0}}";
+const ICONS = {
+  pulse: "M3 12h4l3-8 4 16 3-8h4",
+  trophy: "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4",
+  clock: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0z",
+  news: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
+  chat: "M4 5h16v11H9l-5 4z",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+  clip: "M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7",
+  bulb: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z",
+  send: "M12 19V5M5 12l7-7 7 7",
+  close: "M6 6l12 12M18 6L6 18",
+  chev: "M6 15l6-6 6 6",
+  cal: "M4 6h16v14H4zM4 10h16M9 3v4M15 3v4",
+};
+const Ico = ({ d, size = 16, color = "currentColor" }) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[d]} /></svg>;
+// Cose che so fare: q = la domanda che fa il riquadro (soon: arriva con gli allegati, job B)
+const CHIPS = [
+  { title: "Telemetria live", sub: "tempi, gomme, distacchi", icon: "pulse", color: "#6EA8FE", q: "Telemetria live" },
+  { title: "Fanta F1", sub: "squadra, budget, leghe", icon: "trophy", color: AMBER, q: "Fanta F1" },
+  { title: "Orari GP", sub: "in ora italiana", icon: "clock", color: "#FF6B6B", q: "Orari GP" },
+  { title: "News", sub: "le ultime, con la fonte", icon: "news", color: "#C9C9D1", q: "News" },
+  { title: "Community", sub: "la chat dei tifosi", icon: "chat", color: "#4ADE80", q: "Community" },
+  { title: "Allega dall'app", sub: "in arrivo", icon: "image", color: "#C084FC", soon: true },
+];
+const SOON = "Allegare cose dall'app? In arrivo. Per ora mi risparmio la fatica.";
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
+// Il pallino di Enzo in Home (in basso a destra, sopra la barra): si apre Enzo. Con "Rimuovi animazioni" non pulsa.
+export function EnzoBubble({ onOpen, accent = "#E10600" }) {
   return (
-    <div data-enzo-morph={back ? "back" : "in"} aria-hidden="true" style={{ position: "fixed", left: cx, top: cy, width: 0, height: 0, zIndex: 97, pointerEvents: "none", transform: go ? `translate(${tx}px, ${ty}px) scale(${s})` : "none", transition: ease }}>
-      <div style={{ ...piece, left: -w / 2, width: h, borderRadius: "50%", transform: go ? `translateX(${w / 2 - h / 2}px)` : "none" }} />
-      <div style={{ ...piece, left: -w / 2 + h / 2, width: Math.max(0, w - h), transformOrigin: "center", transform: go ? "scaleX(0)" : "none" }} />
-      <div style={{ ...piece, left: w / 2 - h, width: h, borderRadius: "50%", transform: go ? `translateX(${-(w / 2 - h / 2)}px)` : "none" }} />
-      <div style={{ ...piece, left: -h / 2, width: h, borderRadius: "50%", background: accent, opacity: go ? 1 : 0 }} />
+    <button type="button" className="press" data-enzo-bubble="" aria-label="Apri Enzo" onClick={onOpen} style={{ position: "absolute", right: 16, bottom: 14, zIndex: 40, width: 64, height: 64, padding: 0, borderRadius: "50%", background: SHEET, border: `2px solid ${accent}`, boxShadow: `0 0 0 4px ${accent}2E, 0 0 22px ${accent}66, 0 10px 24px rgba(0,0,0,.5)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <style>{ENZO_CSS}</style>
+      <span aria-hidden="true" className="bt-enzo-pulse" style={{ position: "absolute", left: -2, top: -2, right: -2, bottom: -2, borderRadius: "50%", border: `2px solid ${accent}`, pointerEvents: "none" }} />
+      <LiveOrb size={42} variant="red" label="Enzo" interactive={false} />
+    </button>
+  );
+}
+
+function GpCard({ card, accent }) {
+  return (
+    <div data-enzo-card="gp" className="bt-enzo-in" style={{ alignSelf: "stretch", background: CARD, border: `1px solid ${EDGE}`, borderRadius: 18, overflow: "hidden" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 14px 12px" }}>
+        <div style={{ width: 42, height: 42, borderRadius: 12, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: accent + "22", border: `1px solid ${accent}55` }}><Ico d="cal" size={18} color={accent} /></div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontFamily: TITLE, fontStyle: "italic", fontWeight: 900, fontSize: 17, color: "#fff" }}>{card.title}</div>
+          <div style={{ fontSize: 12, color: MUTED }}>{card.sub ? card.sub + " · " : ""}ora italiana</div>
+        </div>
+        {card.sprint && <span style={{ flexShrink: 0, padding: "3px 7px", borderRadius: 6, background: AMBER, color: "#1A1400", fontSize: 11, fontWeight: 800 }}>SPRINT</span>}
+      </div>
+      {card.rows.map(r => (
+        <div key={r.key} data-enzo-session={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 14px", borderTop: `1px solid ${EDGE}` }}>
+          <div style={{ width: 34, textAlign: "center", flexShrink: 0 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: MUTED }}>{r.dow}</div>
+            <div style={{ fontSize: 19, fontWeight: 800, color: "#fff", lineHeight: 1.1 }}>{r.day}</div>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: "#fff" }}>{r.name}</div>
+            <div style={{ fontSize: 12.5, color: MUTED }}><b style={{ color: "#fff" }}>{r.time}</b> ora italiana{r.started ? " · già iniziata" : ""}</div>
+          </div>
+        </div>
+      ))}
+      <div style={{ padding: "10px 14px 12px", borderTop: `1px solid ${EDGE}`, fontSize: 11.5, color: MUTED }}>Orari ufficiali del weekend. Possono ancora cambiare.</div>
     </div>
   );
 }
 
-const CHIPS = [["Live Telemetry", "Live Telemetry"], ["Fanta F1", "Fanta F1"], ["News", "News"], ["Community", "Community"]];
-export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", fromRect = null, barColor = "#1B1B20" }) {
-  const [phase, setPhase] = useState(fromRect && !reduced() ? "in" : "on");   // in → on → out
-  const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false);
-  const streak = useRef(0), id = useRef(0), list = useRef(null);
-  const say = (who, text) => setMsgs(m => [...m, { who, text, id: ++id.current }]);
-  useEffect(() => { say("enzo", Enzo.greeting({ raceToday })); if (offline) say("enzo", Enzo.BUG); }, []);
-  useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; });
-  const bye = () => (fromRect && !reduced() ? setPhase("out") : onClose());
-  const leave = text => { if (leaving) return; setLeaving(true); setSpot(null); const t = text || Enzo.closing(); say("enzo", t); setTimeout(bye, reduced() ? 0 : Math.min(6500, 1500 + t.length * 22)); };   // tempo per leggere
-  const send = raw => {
-    const r = Enzo.reply(raw, { streak: streak.current });
-    if (!r || leaving) return;
-    say("me", raw.trim()); setInput("");
-    streak.current = r.intent === "off" || r.intent === "long" ? streak.current + 1 : 0;
-    if (r.intent === "bye") { leave(r.text); return; }
-    setTimeout(() => say("enzo", r.text), 250);
-    if (r.demo && onDemo) { setSpot(null); onDemo(r.demo); setTimeout(() => setSpot({ sel: r.demo.sel, k: id.current + 1 }), 450); }
+function NewsCard({ card, onOpen }) {
+  return (
+    <div data-enzo-card="news" className="bt-enzo-in" style={{ alignSelf: "stretch", display: "flex", flexDirection: "column", gap: 8 }}>
+      {card.items.map(x => (
+        <button key={x.id} type="button" data-enzo-news={x.id} disabled={!onOpen} onClick={() => onOpen && onOpen(x.id)} style={{ textAlign: "left", padding: "11px 13px", borderRadius: 14, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT }}>
+          <div style={{ fontSize: 14, fontWeight: 800, lineHeight: "19px" }}>{x.title}</div>
+          {x.author && <div style={{ fontSize: 11.5, color: MUTED, marginTop: 2 }}>{x.author}</div>}
+          {x.first && <div style={{ fontSize: 13, lineHeight: "18px", color: "#D4D4D8", marginTop: 4 }}>{x.first}</div>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ThinkCard({ m, onToggle }) {
+  const steps = m.a.steps.slice(0, m.n);
+  const label = m.state === "run" ? "Sto pensando…" : m.state === "stopped" ? "Fermato" : "Ho controllato";
+  return (
+    <div data-enzo-think={m.state} style={{ alignSelf: "stretch", background: CARD, border: `1px solid ${EDGE}`, borderRadius: 16 }}>
+      <button type="button" data-enzo-think-toggle="" aria-expanded={m.open ? "true" : "false"} onClick={onToggle} style={{ width: "100%", minHeight: 44, display: "flex", alignItems: "center", gap: 10, padding: "6px 14px", background: "none", border: "none", color: "#fff", fontFamily: FONT }}>
+        <span style={{ width: 26, height: 26, borderRadius: "50%", background: "#26262c", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="bulb" size={14} color={AMBER} /></span>
+        <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 800, color: m.state === "run" ? "#D4D4D8" : "#fff" }}>{label}</span>
+        <span style={{ display: "flex", transform: m.open ? "none" : "rotate(180deg)", color: MUTED }}><Ico d="chev" size={16} /></span>
+      </button>
+      {m.open && steps.length > 0 && <ol style={{ listStyle: "none", margin: 0, padding: "0 14px 12px" }}>
+        {steps.map((s, i) => (
+          <li key={i} data-enzo-step="" className="bt-enzo-in" style={{ display: "flex", gap: 10, padding: "5px 0" }}>
+            <span style={{ width: 26, display: "flex", justifyContent: "center", paddingTop: 2 }}><Ico d="bulb" size={14} color={AMBER} /></span>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: MUTED }}>Passo {i + 1}</div>
+              <div style={{ fontSize: 13.5, color: "#fff" }}>{s}</div>
+            </div>
+          </li>
+        ))}
+      </ol>}
+    </div>
+  );
+}
+
+export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null }) {
+  const [shown, setShown] = useState(reduced());   // entra salendo dal basso
+  const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
+  const id = useRef(0), spotN = useRef(0), list = useRef(null), sheet = useRef(null), timer = useRef(0), gone = useRef(false), closeRef = useRef(null);
+  const add = m => { const k = ++id.current; setMsgs(v => [...v, { ...m, id: k }]); return k; };
+  const patch = (k, f) => setMsgs(v => v.map(m => (m.id === k ? { ...m, ...f(m) } : m)));
+  const close = () => {
+    if (gone.current) return;
+    gone.current = true; clearTimeout(timer.current);
+    if (reduced()) { onClose(); return; }
+    setShown(false); setTimeout(onClose, 260);
   };
+  closeRef.current = close;
+  if (useBack) useBack(true, close);
+  const stop = () => { clearTimeout(timer.current); if (busy) patch(busy, () => ({ state: "stopped" })); setBusy(0); };
+  const leave = text => {
+    if (leaving) return;
+    setLeaving(true); stop(); setSpot(null);
+    const t = text || Enzo.closing();
+    add({ who: "enzo", text: t });
+    setTimeout(close, reduced() ? 0 : Math.min(6500, 1500 + t.length * 22));   // tempo per leggere
+  };
+  const finish = a => {
+    if (!a.go || !onDemo) return;
+    onDemo(a.go);
+    setTimeout(() => { if (!gone.current) setSpot({ sel: a.go.sel, k: ++spotN.current }); }, 450);
+  };
+  const ask = raw => {
+    const q = String(raw || "").trim();
+    if (!q || leaving || busy) return;
+    add({ who: "me", text: q }); setInput(""); setSpot(null);
+    const u = Brain.understand(q);
+    if (u.intent === "unknown" && (Enzo.reply(q) || {}).intent === "bye") { leave(); return; }
+    const a = Brain.answer(u, getData ? getData() : {}, now());
+    const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: true });
+    if (!a.steps.length || reduced()) { patch(k, () => ({ n: a.steps.length, state: "done", open: false })); finish(a); return; }
+    setBusy(k);
+    let n = 0;
+    const tick = () => {
+      n += 1;
+      if (n <= a.steps.length) { patch(k, () => ({ n })); timer.current = setTimeout(tick, STEP_MS); return; }
+      patch(k, () => ({ state: "done", open: false })); setBusy(0); finish(a);
+    };
+    tick();   // il primo passo subito
+  };
+  useEffect(() => {
+    add({ who: "enzo", text: Enzo.greeting({ raceToday }) });
+    if (offline) add({ who: "enzo", text: Enzo.BUG });
+    const raf = requestAnimationFrame(() => setShown(true));
+    // finestra: il fuoco resta dentro (Tab), Esc chiude; alla chiusura il fuoco torna dov'era
+    const before = document.activeElement;
+    try { if (sheet.current) sheet.current.focus({ preventScroll: true }); } catch (e) { /* vecchi browser */ }
+    const onKey = e => {
+      const el = sheet.current;
+      if (e.key === "Escape") { e.preventDefault(); closeRef.current(); return; }
+      if (e.key !== "Tab" || !el) return;
+      const f = [...el.querySelectorAll(FOCUSABLE)].filter(x => x.getClientRects().length);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1], at = document.activeElement;
+      if (!el.contains(at) || (e.shiftKey && (at === first || at === el)) || (!e.shiftKey && at === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(raf); clearTimeout(timer.current); document.removeEventListener("keydown", onKey);
+      try { if (before && before.focus && document.contains(before)) before.focus({ preventScroll: true }); } catch (e) { /* niente */ }
+    };
+  }, []);
+  useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; });
   const { rect } = useSpot(spot && spot.sel, spot ? spot.k : 0, "start");
+  // ti sta mostrando un pezzo dell'app: foglio piccolo, dalla parte dove c'è più posto, alto quanto quel posto (al
+  // massimo il 44% dello schermo, almeno 200 px) così il pezzo acceso non resta sotto
+  const compact = !!spot, H = vh();
+  const room = rect ? { up: rect.top - 22, down: H - (rect.top + rect.height) - 22 } : null;
+  const top = compact && !!room && room.up > room.down;
+  const maxH = Math.round(room ? Math.max(200, Math.min(H * 0.44, top ? room.up : room.down)) : H * 0.44);
+  const asked = msgs.some(m => m.who === "me");
+  const status = busy ? "sta pensando, controvoglia" : compact ? "sta lavorando, si vede che soffre" : "di malavoglia • " + (offline ? "offline" : "online");
+  const move = reduced() ? "none" : "transform 300ms cubic-bezier(.2,.8,.2,1), opacity 200ms ease";
+  const place = compact ? { left: 8, right: 8, maxHeight: maxH, borderRadius: 22, ...(top ? { top: 8 } : { bottom: 8 }) } : { left: 0, right: 0, bottom: 0, top: "max(72px, 10vh)", borderRadius: "24px 24px 0 0" };
+  const bubble = { alignSelf: "flex-start", maxWidth: "88%", padding: "11px 14px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontSize: 14.5, lineHeight: "21px", whiteSpace: "pre-line" };
   const lastEnzo = [...msgs].reverse().find(m => m.who === "enzo");
-  // il pezzo da mostrare sta in basso (sotto il foglio): il foglio di Enzo va in alto
-  const top = !!rect && rect.top + rect.height > vh() * 0.52;
-  const BALL = 58, ballAt = { x: 14, y: top ? 64 : vh() - BALL - 26 };
-  if (phase === "in") return <BarMorph from={fromRect} to={ballAt} size={BALL} barColor={barColor} accent={accent} onDone={() => setPhase("on")} />;
-  if (phase === "out") return <BarMorph back from={fromRect} to={ballAt} size={BALL} barColor={barColor} accent={accent} onDone={onClose} />;
+  const say = (m, text) => <div data-enzo-msg="enzo" className="bt-enzo-in" style={bubble}>{lastEnzo && m.id === lastEnzo.id ? <TypeText key={m.id + (m.state || "")} text={text} cps={60} cursorColor={accent} /> : text}</div>;
   return (
     <>
+      <style>{ENZO_CSS}</style>
       {rect && <div data-enzo-spot="" aria-hidden="true" style={{ position: "fixed", left: 0, top: 0, zIndex: 94, width: rect.width + 12, height: rect.height + 12, transform: `translate(${rect.left - 6}px, ${rect.top - 6}px)`, borderRadius: 14, border: `3px solid ${accent}`, boxShadow: `0 0 0 6px ${accent}40, 0 0 30px ${accent}80`, pointerEvents: "none", transition: reduced() ? "none" : "transform 300ms ease-out" }} />}
-      <style>{BOB_CSS}</style>
-      <div data-enzo-ball="" className="bt-dot-bob" style={{ position: "fixed", left: ballAt.x, top: ballAt.y, zIndex: 97 }}>
-        <LiveOrb size={BALL} variant="red" label="Enzo" lookAt={rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null} />
-      </div>
-      <section data-enzo="" data-red-orb="" data-enzo-dock={top ? "top" : "bottom"} role="dialog" aria-label="Enzo, l'assistente di Sector 4" style={{ position: "fixed", left: ballAt.x + BALL + 10, right: 12, ...(top ? { top: ballAt.y } : { bottom: vh() - ballAt.y - BALL }), zIndex: 96, maxHeight: "48vh", display: "flex", flexDirection: "column", background: "#0F0F12", border: `1px solid ${accent}55`, borderRadius: top ? "6px 20px 20px 20px" : "20px 20px 20px 6px", boxShadow: "0 18px 40px rgba(0,0,0,.55)", fontFamily: FONT }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px 6px 14px" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 800, fontSize: 16, color: "#fff" }}>Enzo</div>
-            <div style={{ fontSize: 11.5, color: "#8E8E96" }}>assistente di Sector 4, di malavoglia</div>
+      {!compact && <div data-enzo-backdrop="" aria-hidden="true" onClick={close} style={{ position: "fixed", left: 0, top: 0, right: 0, bottom: 0, zIndex: 95, background: "rgba(0,0,0,.62)", opacity: shown ? 1 : 0, transition: reduced() ? "none" : "opacity 220ms ease" }} />}
+      <section ref={sheet} tabIndex={-1} data-enzo="" data-red-orb="" data-enzo-dock={compact ? (top ? "top" : "bottom") : "sheet"} role="dialog" aria-modal={compact ? undefined : "true"} aria-label="Enzo, l'assistente di Sector 4"
+        style={{ position: "fixed", zIndex: 96, ...place, display: "flex", flexDirection: "column", boxSizing: "border-box", background: SHEET, border: `1px solid ${EDGE}`, borderBottom: compact ? undefined : "none", boxShadow: "0 -14px 40px rgba(0,0,0,.55)", fontFamily: FONT, outline: "none", transform: shown ? "none" : `translateY(${top ? "-115%" : "105%"})`, opacity: shown ? 1 : 0, transition: move }}>
+        {!compact && <div aria-hidden="true" style={{ alignSelf: "center", width: 38, height: 4, borderRadius: 2, background: "#3a3a42", marginTop: 8 }} />}
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: compact ? "8px 10px 6px 12px" : "10px 14px 12px 16px", borderBottom: `1px solid ${EDGE}` }}>
+          <div data-enzo-ball="" style={{ position: "relative", width: 46, height: 46, flexShrink: 0, borderRadius: "50%", background: CARD, border: `1px solid ${EDGE}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <LiveOrb size={34} variant="red" label="Enzo" interactive={false} lookAt={rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null} />
+            <span aria-hidden="true" style={{ position: "absolute", right: -1, bottom: -1, width: 12, height: 12, borderRadius: "50%", background: offline ? MUTED : AMBER, border: `2px solid ${SHEET}` }} />
           </div>
-          <button type="button" data-enzo-close="" aria-label="Chiudi Enzo" onClick={() => leave()} style={{ width: 44, height: 44, borderRadius: 12, background: "#1B1B20", border: "1px solid #2A2A30", color: "#fff", fontSize: 18, lineHeight: 1 }}>×</button>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontFamily: TITLE, fontStyle: "italic", fontWeight: 900, fontSize: 21, lineHeight: "24px", color: "#fff" }}>Enzo</div>
+            <div data-enzo-status="" aria-live="polite" style={{ fontSize: 12.5, color: MUTED }}>{status}</div>
+          </div>
+          <button type="button" data-enzo-close="" aria-label="Chiudi Enzo" onClick={() => leave()} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: CARD, border: `1px solid ${EDGE}`, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="close" size={18} /></button>
         </div>
-        <div ref={list} data-enzo-list="" aria-live="polite" style={{ flex: 1, minHeight: 90, overflowY: "auto", padding: "4px 12px 8px", display: "flex", flexDirection: "column", gap: 8 }}>
-          {msgs.map(m => (
-            <div key={m.id} data-enzo-msg={m.who} style={{ alignSelf: m.who === "me" ? "flex-end" : "flex-start", maxWidth: "86%", padding: "9px 12px", borderRadius: m.who === "me" ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: m.who === "me" ? accent : "#1B1B20", color: "#fff", fontSize: 14, lineHeight: "20px" }}>
-              {m.who === "enzo" && lastEnzo && m.id === lastEnzo.id ? <TypeText key={m.id} text={m.text} cps={50} cursorColor={accent} /> : m.text}
+        <div ref={list} data-enzo-list="" aria-live="polite" style={{ flex: 1, minHeight: compact ? 56 : 90, overflowY: "auto", padding: "14px 16px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
+          {asked ? <div aria-hidden="true" style={{ flex: "1 0 auto" }} /> : <div data-enzo-intro="" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: "10px 0 6px" }}>
+            <div style={{ width: 84, height: 84, borderRadius: "50%", background: CARD, border: `1px solid ${EDGE}`, display: "flex", alignItems: "center", justifyContent: "center" }}><LiveOrb size={60} variant="red" label="Enzo" interactive={false} /></div>
+            <div style={{ fontFamily: TITLE, fontStyle: "italic", fontWeight: 900, fontSize: 20, color: "#fff" }}>Sono Enzo. Purtroppo.</div>
+          </div>}
+          {msgs.map(m => {
+            if (m.who === "me") return <div key={m.id} data-enzo-msg="me" className="bt-enzo-in" style={{ alignSelf: "flex-end", maxWidth: "84%", padding: "10px 14px", borderRadius: 16, background: accent, color: "#fff", fontSize: 14.5, lineHeight: "21px" }}>{m.text}</div>;
+            if (m.kind !== "answer") return <React.Fragment key={m.id}>{say(m, m.text)}</React.Fragment>;
+            const a = m.a;
+            return (
+              <React.Fragment key={m.id}>
+                {a.steps.length > 0 && <ThinkCard m={m} onToggle={() => patch(m.id, x => ({ open: !x.open }))} />}
+                {m.state === "done" && <>
+                  {say(m, (a.card && a.card.lead) || a.text)}
+                  {a.card && a.card.kind === "gp" && <GpCard card={a.card} accent={accent} />}
+                  {a.card && a.card.kind === "news" && <NewsCard card={a.card} onOpen={onOpenArticle} />}
+                  {a.sources.length > 0 && <div data-enzo-sources="" className="bt-enzo-in" style={{ alignSelf: "stretch", display: "flex", flexDirection: "column", gap: 2 }}>
+                    {a.sources.map((s, i) => (s.articleId && onOpenArticle
+                      ? <button key={i} type="button" data-enzo-source={s.articleId} onClick={() => onOpenArticle(s.articleId)} style={{ alignSelf: "flex-start", minHeight: 32, padding: 0, background: "none", border: "none", color: MUTED, fontFamily: FONT, fontSize: 12, textAlign: "left", textDecoration: "underline" }}>{s.label}</button>
+                      : <div key={i} data-enzo-source="" style={{ fontSize: 12, color: MUTED }}>{s.label}</div>))}
+                  </div>}
+                </>}
+              </React.Fragment>
+            );
+          })}
+          {!asked && <>
+            <div style={{ fontSize: 12, fontWeight: 700, color: MUTED, marginTop: 4 }}>Cose che so fare</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+              {CHIPS.map(c => (
+                <button key={c.title} type="button" data-enzo-chip={c.title} disabled={leaving} onClick={() => (c.soon ? add({ who: "enzo", text: SOON }) : ask(c.q))} style={{ minHeight: 64, display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, textAlign: "left" }}>
+                  <span style={{ width: 34, height: 34, flexShrink: 0, borderRadius: 10, background: "#26262c", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d={c.icon} size={16} color={c.color} /></span>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 800, lineHeight: "18px" }}>{c.title}</span>
+                    <span style={{ display: "block", fontSize: 11.5, color: MUTED, lineHeight: "15px" }}>{c.sub}</span>
+                  </span>
+                </button>
+              ))}
             </div>
-          ))}
+          </>}
         </div>
-        <div style={{ display: "flex", gap: 6, overflowX: "auto", padding: "0 16px 8px", scrollbarWidth: "none" }}>
-          {CHIPS.map(([label, q]) => <button key={label} type="button" data-enzo-chip={label} disabled={leaving} onClick={() => send(q)} style={{ flexShrink: 0, minHeight: 36, padding: "0 12px", borderRadius: 18, background: "#1B1B20", border: "1px solid #2A2A30", color: "#fff", fontFamily: FONT, fontWeight: 700, fontSize: 12.5 }}>{label}</button>)}
-        </div>
-        <form onSubmit={e => { e.preventDefault(); send(input); }} style={{ display: "flex", gap: 8, padding: "0 12px 14px 16px" }}>
-          <input data-enzo-input="" value={input} onChange={e => setInput(e.target.value)} disabled={leaving} placeholder="Chiedi a Enzo (se proprio devi)" aria-label="Scrivi a Enzo" style={{ flex: 1, minWidth: 0, minHeight: 44, padding: "0 14px", borderRadius: 12, background: "#16161A", border: "1px solid #2A2A30", color: "#fff", fontFamily: FONT, fontSize: 14, outline: "none" }} />
-          <button type="submit" data-enzo-send="" disabled={leaving || !input.trim()} style={{ minHeight: 44, padding: "0 16px", borderRadius: 12, background: accent, border: "none", color: "#fff", fontFamily: FONT, fontWeight: 800, fontSize: 14, opacity: input.trim() ? 1 : 0.5 }}>Invia</button>
+        <form onSubmit={e => { e.preventDefault(); ask(input); }} style={{ padding: compact ? "8px 10px 10px" : "10px 12px calc(12px + env(safe-area-inset-bottom))", borderTop: `1px solid ${EDGE}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 4, minHeight: 52, padding: "0 5px 0 4px", borderRadius: 26, background: CARD, border: `1px solid ${EDGE}` }}>
+            <button type="button" data-enzo-attach="" aria-label="Allega dall'app" disabled={leaving} onClick={() => add({ who: "enzo", text: SOON })} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: "none", border: "none", color: MUTED, display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="clip" size={18} /></button>
+            <input data-enzo-input="" value={input} onChange={e => setInput(e.target.value)} disabled={leaving} placeholder="Chiedi a Enzo…" aria-label="Scrivi a Enzo" enterKeyHint="send" style={{ flex: 1, minWidth: 0, height: 44, padding: 0, background: "none", border: "none", color: "#fff", fontFamily: FONT, fontSize: 15, outline: "none" }} />
+            {busy ? <button type="button" data-enzo-stop="" onClick={stop} style={{ height: 40, flexShrink: 0, display: "flex", alignItems: "center", gap: 8, padding: "0 14px", borderRadius: 20, background: accent + "14", border: `1.5px solid ${accent}`, color: "#FF6B74", fontFamily: FONT, fontWeight: 800, fontSize: 14 }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, background: "#FF6B74" }} />Ferma</button>
+              : <button type="submit" data-enzo-send="" aria-label="Invia" disabled={leaving || !input.trim()} style={{ width: 40, height: 40, flexShrink: 0, borderRadius: "50%", background: input.trim() ? accent : "#2c2c33", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="send" size={17} /></button>}
+          </div>
         </form>
       </section>
     </>
