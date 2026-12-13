@@ -1,6 +1,7 @@
 // 22/11 (icona dell'app che si sceglie): scripts/prepare_android.py su un progetto Android finto, come lo crea Capacitor.
 // Controlla che MainActivity perda la categoria LAUNCHER, che ci sia un alias per icona (acceso solo "classica"), che le
-// risorse ci siano e che il plugin BtIcon sia registrato. Uso: node test/unit/prepare-android-icons.test.js
+// risorse ci siano e che il plugin BtIcon sia registrato. 13/12: e che onResume limiti la grandezza del testo al 130%.
+// Uso: node test/unit/prepare-android-icons.test.js
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -76,6 +77,17 @@ const tests = {
     execFileSync('python3', ['-I', 'scripts/prepare_android.py'], { cwd: tmp, encoding: 'utf8' });
     const again = fs.readFileSync(path.join(main, 'AndroidManifest.xml'), 'utf8');
     assert.strictEqual((again.match(/<activity-alias/g) || []).length, aliases.length);
+  },
+  // 13/12: la grandezza del carattere del telefono (textZoom della WebView) tra 85 e 130, rimessa a ogni onResume
+  'MainActivity: textZoom limitato al 130% in onResume, una volta sola anche rifatto': () => {
+    const act = fs.readFileSync(path.join(main, 'java/it/bt/app/MainActivity.java'), 'utf8');
+    assert.strictEqual((act.match(/public void onResume\(\)/g) || []).length, 1, act);
+    assert.strictEqual((act.match(/setTextZoom/g) || []).length, 1, act);
+    assert(act.includes('super.onResume();'), act);
+    assert(act.includes('if (getBridge() != null && getBridge().getWebView() != null)'), act);
+    assert(act.includes('setTextZoom(Math.max(85, Math.min(130, Math.round(getResources().getConfiguration().fontScale * 100))))'), act);
+    assert(act.indexOf('super.onCreate(savedInstanceState);') < act.indexOf('public void onResume()'), 'onResume va dopo onCreate');
+    assert.strictEqual((act.match(/\{/g) || []).length, (act.match(/\}/g) || []).length, 'graffe non bilanciate');
   },
 };
 let ok = 0, ko = 0;

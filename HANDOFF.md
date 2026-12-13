@@ -2194,3 +2194,24 @@ weekend, run103-push, run11, run117-enzo-giro, run134-schermo-pc, run50-colori, 
 run97-calcolatrice, smoke (es. smoke cerca ancora "ACCEDI", il login nuovo del 5/12 dice "Continua con email"). Da
 sistemare in un lavoro a parte. run146-diretta-pc fallisce solo con la macchina carica (da sola 3/3).
 Verified: `node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run114-archivio run99-automatici run101-tv run14 run115-replay-mappa run129-quadrante-box run133-a-capo run40-openf1` (tutte ok)
+
+## 13/12 Job 6: testo grande del telefono (QA, Alta)
+Su Android la WebView ingrandisce tutti i testi con la grandezza del carattere del telefono: al 150-200% tasti, barra
+in basso e numeri grandi si sovrapponevano.
+- APK (`scripts/prepare_android.py`, sezione "13/12 TESTO GRANDE"): MainActivity ha un `onResume` che rimette textZoom
+  tra 85 e 130 (fontScale x 100), ogni volta che l'app torna davanti. Chi usa il testo grande lo ha fino al 130%, mai
+  di più. Se MainActivity non ha l'onCreate atteso lo script si ferma con un ERRORE. Prova sul progetto Android finto:
+  `test/unit/prepare-android-icons.test.js` (onResume una volta sola, anche rifacendo lo script).
+- App, a 130% su 360 px: il gradino del podio (classifiche Piloti e Costruttori) ha un'altezza minima e non più fissa
+  (il numero del 3° si tagliava); il titolo "ESPLORA IL CIRCUITO" può andare a capo (finiva sotto la freccia); nel
+  Circuit Spec Clash le colonne dei numeri si allargano se serve ("342 km/h" usciva dalla scheda). Al 100% non cambia
+  niente a 360 e 390 px (schermate prima e dopo uguali); a 320 px il titolo rosso va su 2 righe invece di uscire di
+  qualche px dal suo spazio.
+- Prova nuova `test/e2e/run154-testo-grande.js`: testo per 1,3 come la WebView (anche le grandezze in cqw), controlla
+  Home con la barra in basso, Race con le classifiche, pagina del circuito (programma del weekend) e Profilo: niente
+  testo tagliato, fuori dal suo tasto o riquadro, coperto o sovrapposto, niente pagina che scorre di lato, nomi delle
+  schede separati. Schermate in `test/logs/run154/`; `ZOOM=0` le rifà al 100%. Sul codice di prima trovava 8 problemi.
+- Da fare a parte: nel Fanta (squadra) a 130% il prezzo e la variazione delle carte dei piloti ("$0.3M") e il tasto
+  "Riempi" si tagliano; il Fanta e il Wrapped non sono ancora nella prova.
+Cosa deve fare Edoardo: niente da configurare; il limite al 130% vale dal prossimo APK.
+Verified: `python3 -m py_compile scripts/prepare_android.py && node test/unit/prepare-android-icons.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run154-testo-grande run62-podio run128-trackside run144-copertine-gp run147-mappa-app run15 run22 run87-campione run133-a-capo`

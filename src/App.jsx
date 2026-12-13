@@ -6486,14 +6486,15 @@ function GuideMini({ circuitId, size = 34, color = "#fff" }) {
   const { d } = guideProject(g, 100, 100, 8);
   return <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true"><path d={d} fill="none" stroke={color} strokeWidth="7" strokeLinejoin="round" /></svg>;
 }
-// Al posto di "Mostra di più": un invito grande e rosso alla pagina del circuito.
+// Al posto di "Mostra di più": un invito grande e rosso alla pagina del circuito. 13/12: il titolo può andare a capo (col
+// testo grande del telefono finiva sotto la freccia); di solito sta su una riga come prima.
 function CircuitCta({ circuitId, onOpen }) {
   const has = !!GUIDE()[circuitId];
   return (
     <button className="press cta-shine" data-circuit-cta={circuitId} onClick={onOpen} style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 62, marginTop: 14, padding: "10px 12px 10px 10px", borderRadius: 14, overflow: "hidden", background: `linear-gradient(100deg, ${C.accent} 0%, ${shade(C.accent, .79)} 58%, ${shade(C.accent, .5)} 100%)`, border: "1px solid rgba(255,255,255,.22)", boxShadow: `0 10px 24px -8px ${alpha(C.accent, .65)}`, textAlign: "left" }}>
       <span style={{ width: 44, height: 44, borderRadius: 12, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.22)" }}><GuideMini circuitId={circuitId} size={34} /></span>
       <span style={{ flex: 1, minWidth: 0, containerType: "inline-size" }}>
-        <b style={{ display: "block", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: "min(16px, 9.4cqw)", color: "#fff", letterSpacing: .3 }}>ESPLORA IL CIRCUITO</b>
+        <b style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: "min(16px, 9.4cqw)", color: "#fff", letterSpacing: .3 }}>ESPLORA IL CIRCUITO</b>
         <span style={{ display: "block", marginTop: 1, fontFamily: F_BODY, fontWeight: 600, fontSize: 11.5, color: "rgba(255,255,255,.88)" }}>{has ? "Guida 2D delle curve · staccate · momenti storici" : "Numeri, programma del weekend e curiosità"}</span>
       </span>
       <span style={{ width: 32, height: 32, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff" }}><Icon name="chevron" size={15} color={C.accent} sw={2.8} /></span>
@@ -6589,10 +6590,11 @@ function SpecClashNow({ a: a0, b: b0, races }) {
         <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13, color: C.gold }}>VS</span>
         {sel("clashB", b, setB)}<span style={{ width: 10, height: 10, borderRadius: 3, background: C.gold, flexShrink: 0 }} />
       </div>
+      {/* 13/12: le colonne dei numeri larghe almeno 58 px e di più se il numero non ci sta (testo grande del telefono) */}
       {rows.map(([k, l, va, vb, u, max0]) => { const max = max0 || Math.max(1, va || 0, vb || 0); return (
         <div key={k} data-clash-row={k} data-a={va == null ? "" : va} data-b={vb == null ? "" : vb} style={{ marginBottom: 10 }}>
           <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.muted, textAlign: "center", marginBottom: 4 }}>{l}</div>
-          <div style={{ display: "grid", gridTemplateColumns: "58px 1fr 1fr 58px", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(58px, max-content) 1fr 1fr minmax(58px, max-content)", alignItems: "center", gap: 6 }}>
             <b style={{ fontFamily: F_HEAD, fontSize: 13.5, color: C.text, textAlign: "right", whiteSpace: "nowrap" }}>{fmt(va, u)}</b>
             <span style={{ height: 10, borderRadius: 5, background: "rgba(255,255,255,.06)", display: "flex", justifyContent: "flex-end", overflow: "hidden" }}><span style={{ width: (va == null ? 0 : Math.min(100, va / max * 100)) + "%", background: C.accentInk, borderRadius: 5 }} /></span>
             <span style={{ height: 10, borderRadius: 5, background: "rgba(255,255,255,.06)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: (vb == null ? 0 : Math.min(100, vb / max * 100)) + "%", background: C.gold, borderRadius: 5 }} /></span>
@@ -8190,7 +8192,7 @@ const MEDAL = { 1: "#E7B34C", 2: "#C9CDD4", 3: "#CD8A4E" };
 const PODIUM_LIFT = { 3: 1, 2: 2, 1: 3 };
 const PODIUM_LIFT_GAP_S = .38;
 function Podium({ items, label }) {
-  const H = { 1: 70, 2: 50, 3: 34 };
+  const H = { 1: 70, 2: 50, 3: 34 };   // altezza minima dei gradini (13/12: col testo grande del telefono crescono, il numero non si taglia)
   return (
     <div key={label} role="list" aria-label={label} data-podium={label} style={{ display: "flex", alignItems: "flex-end", gap: 6, overflow: "hidden" }}>
       {[2, 1, 3].map(place => {
@@ -8207,7 +8209,7 @@ function Podium({ items, label }) {
                 </>;
                 return it.onClick ? <button className="press" onClick={it.onClick} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", minWidth: 0, padding: 0, background: "none" }}>{body}</button> : body;
               })()}
-              <div data-podium-step={place} style={{ width: "100%", height: H[place], borderRadius: "10px 10px 0 0", background: `linear-gradient(180deg, ${MEDAL[place]}59, ${MEDAL[place]}12)`, borderTop: `3px solid ${MEDAL[place]}`, display: "flex", justifyContent: "center", paddingTop: 5, boxSizing: "border-box" }}>
+              <div data-podium-step={place} style={{ width: "100%", minHeight: H[place], borderRadius: "10px 10px 0 0", background: `linear-gradient(180deg, ${MEDAL[place]}59, ${MEDAL[place]}12)`, borderTop: `3px solid ${MEDAL[place]}`, display: "flex", justifyContent: "center", paddingTop: 5, boxSizing: "border-box" }}>
                 <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: place === 1 ? 28 : 22, lineHeight: 1, color: MEDAL[place] }}>{place}</span>
               </div>
             </div>

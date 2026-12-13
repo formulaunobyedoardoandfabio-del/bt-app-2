@@ -299,6 +299,30 @@ if "BtNfcPlugin" not in src:
     open(main_act, "w", encoding="utf-8").write(src)
 print("Plugin NFC registrato in MainActivity")
 
+# ── 13/12 TESTO GRANDE: la grandezza del carattere del telefono al massimo al 130% ──
+# La WebView ingrandisce tutti i testi con la grandezza del carattere scelta nelle impostazioni di Android (textZoom =
+# fontScale x 100): al 150-200% tasti, barra in basso e numeri grandi si sovrapponevano. Ogni volta che l'app torna
+# davanti (onResume, anche dopo aver cambiato l'impostazione) textZoom si rimette tra 85 e 130: chi ha bisogno di testo
+# più grande lo ha fino al 130%, mai di più. L'app è fatta per stare bene fino al 130% (test/e2e/run154-testo-grande.js).
+src = open(main_act, encoding="utf-8").read()
+if "setTextZoom" not in src:
+    m = re.search(r"super\.onCreate\(savedInstanceState\);\s*\}", src)
+    if not m:
+        sys.exit(f"ERRORE: onCreate di MainActivity non trovato in {main_act}, grandezza del testo non limitata")
+    src = src[:m.end()] + (
+        "\n\n"
+        "    // 13/12: testo grande del telefono al massimo al 130% (e almeno all'85%), vedi scripts/prepare_android.py\n"
+        "    @Override\n"
+        "    public void onResume() {\n"
+        "        super.onResume();\n"
+        "        if (getBridge() != null && getBridge().getWebView() != null) {\n"
+        "            getBridge().getWebView().getSettings().setTextZoom(Math.max(85, Math.min(130, Math.round(getResources().getConfiguration().fontScale * 100))));\n"
+        "        }\n"
+        "    }"
+    ) + src[m.end():]
+    open(main_act, "w", encoding="utf-8").write(src)
+print("Grandezza del testo limitata al 130% (onResume di MainActivity)")
+
 # Manifest: permessi, funzioni, servizio di emulazione e filtro per i link del sito
 manifest = open(MANIFEST).read()
 if "android.permission.NFC" not in manifest:
