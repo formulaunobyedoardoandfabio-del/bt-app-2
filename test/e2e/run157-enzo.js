@@ -306,4 +306,49 @@ run({
     assert(!unlocks || unlocks === '[]', 'nessuno sblocco: ' + unlocks);
     assert(!errs.length, errs.join(' | '));
   },
+
+  async 'domanda che Enzo non sa: la chiede all\'AI (api/enzo-ai finta) con il gettone e il CONTEXT, senza email; risposta con "Risposta AI (Groq)" e il tasto della pagina; al limite lo dice; ospite senza AI'(b) {
+    const calls = [];
+    let reply = { ok: true, text: 'Senna ha vinto tre mondiali. Adesso lasciami dormire.', provider: 'Groq', go: 'fanta' };
+    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai': async r => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'POST, OPTIONS' } });
+      calls.push({ auth: r.request().headers().authorization || '', body: r.request().postData() || '' });
+      await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(reply) });
+    } };
+    const { ctx, p, errs } = await open(b, { seed: SEED, reducedMotion: 'reduce', routes });
+    await login(p); await w(p, 900);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    await p.fill('[data-enzo-input]', 'chi era Ayrton Senna?'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1200);
+    const got = await p.evaluate(() => ({ src: [...document.querySelectorAll('[data-enzo-source]')].map(e => e.textContent), offer: (document.querySelector('[data-enzo-offer]') || {}).textContent || '', steps: [...document.querySelectorAll('[data-enzo-think]')].pop().getAttribute('data-enzo-think') }));
+    const said = await lastEnzo(p);
+    await shot(p, 'ai-risposta');
+    reply = { ok: false, reason: 'limit' };
+    await p.fill('[data-enzo-input]', 'e Alain Prost?'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1200);
+    const limit = await lastEnzo(p);
+    await p.fill('[data-enzo-input]', 'quando è la prossima gara'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 900);
+    const n = calls.length;
+    await ctx.close();
+    const body = calls[0] ? JSON.parse(calls[0].body) : {};
+    assert(calls.length >= 1 && /^Bearer fake-id-/.test(calls[0].auth), 'chiamata col gettone: ' + JSON.stringify(calls.map(c => c.auth)));
+    assert(body.text === 'chi era Ayrton Senna?' && body.context && Array.isArray(body.context.news) && body.context.news[0].title === 'Notizia numero 6', 'testo e CONTEXT coi dati veri: ' + calls[0].body);
+    assert(!/a@b\.it/.test(calls[0].body), 'niente email nella richiesta');
+    assert(said === 'Senna ha vinto tre mondiali. Adesso lasciami dormire.', 'il testo dell\'AI nel fumetto di Enzo: ' + said);
+    assert(got.src.includes('Risposta AI (Groq)') && got.src.includes('Dati: app Sector 4') && got.offer === 'Apri il Fanta' && got.steps === 'done', 'fonte AI e tasto: ' + JSON.stringify(got));
+    assert(/60 cose/.test(limit), 'al limite lo dice: ' + limit);
+    assert(n === 2, 'le domande che Enzo sa non vanno all\'AI: ' + n);
+    assert(!errs.length, errs.join(' | '));
+    // ospite: nessuna chiamata, la risposta onesta di sempre
+    const calls0 = calls.length;
+    const g = await open(b, { seed: SEED, reducedMotion: 'reduce', routes, welcome: true, init: () => { try { localStorage.setItem('bt_bt-entry', JSON.stringify('door')); } catch (e) {} } });
+    await tapSel(g.p, '[data-door-guest]'); await w(g.p, 900);
+    await skipTour(g.p); await w(g.p, 700);
+    const hasSearch = await g.p.evaluate(() => !!document.querySelector('[data-enzo-search]'));
+    assert(hasSearch, 'ospite in Home col campo di Enzo');
+    await tapSel(g.p, '[data-enzo-search]'); await w(g.p, 700);
+    await g.p.fill('[data-enzo-input]', 'chi era Ayrton Senna?'); await g.p.press('[data-enzo-input]', 'Enter'); await w(g.p, 900);
+    const gs = await lastEnzo(g.p);
+    await g.ctx.close();
+    assert(gs.startsWith('Questa non la so'), 'ospite: senza AI: ' + gs);
+    assert(calls.length === calls0, 'ospite: nessuna chiamata all\'AI');
+  },
 });

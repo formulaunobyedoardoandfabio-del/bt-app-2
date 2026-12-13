@@ -240,6 +240,17 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
     if (!r.ok) throw fsErr();
     return true;
   }
+  // 13/12 (api/enzo-ai.js): contatore <col>/<id>.<field> + 1 in una sola scrittura (increment di Firestore, crea il
+  // documento se non c'è); il valore nuovo.
+  async function bump(col, id, field = "n") {
+    const name = `projects/${account().project_id}/databases/(default)/documents/${col}/${id}`;
+    const r = await fetchImpl(`${base()}:commit`, { method: "POST", headers: await auth(), body: JSON.stringify({ writes: [{ transform: { document: name, fieldTransforms: [{ fieldPath: field, increment: { integerValue: "1" } }] } }] }) });
+    if (!r.ok) throw fsErr();
+    const j = await r.json(), tr = j && j.writeResults && j.writeResults[0] && j.writeResults[0].transformResults;
+    const v = Number(unval(tr && tr[0]));
+    if (!Number.isFinite(v)) throw fsErr();
+    return v;
+  }
   // Toglie l'account da Authentication (come l'Admin SDK): true anche se non c'era più.
   async function deleteAuthUser(uid) {
     const r = await fetchImpl(`https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(account().project_id)}/accounts:delete`, { method: "POST", headers: await auth(), body: JSON.stringify({ localId: String(uid) }) });
@@ -257,7 +268,7 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
     try { j = await r.json(); } catch (e) { j = null; }
     return { ok: !!r.ok, status: r.status, json: j };
   }
-  return { token, patchUser, getShared, claim, release, fcm, getDoc, getDocMeta, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash, queryDocs, pullFromArray, patchDoc, deleteAuthUser, playApi };
+  return { token, patchUser, getShared, claim, release, fcm, getDoc, getDocMeta, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash, queryDocs, pullFromArray, patchDoc, bump, deleteAuthUser, playApi };
 }
 
 // ── 12/12 revisione A: il Premium da più fonti ──

@@ -261,6 +261,11 @@ function TermCard({ m, onIg, onPanel }) {
   );
 }
 const NO_ATT = "Dall'app non ho niente da allegare per ora. Per una volta non è colpa mia.";
+// 13/12 Enzo con l'AI (api/enzo-ai.js): solo per le domande che il cervello non sa. La pagina che l'AI può suggerire
+// viene solo da questo elenco (le schede di enzo.js) e diventa un tasto.
+const AI_STEPS = ["Cerco tra le cose che so fare", "Non la so: chiedo all'AI"];
+const AI_GO = { telemetry: "Apri la telemetria", fanta: "Apri il Fanta", news: "Apri le notizie", community: "Apri la Community" };
+const AI_LIMIT = "Oggi all'AI ho già chiesto 60 cose per te: basta così, anche lei ha diritto al riposo. Senza AI ti dico solo orari, classifiche, notizie e il Fanta.";
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 // La faccia di Enzo di adesso (la stessa del foglio), piccola: per chi apre Enzo da un altro punto dell'app
@@ -382,7 +387,7 @@ function ThinkCard({ m, onToggle }) {
 
 // getAttachments(): solo cose dell'app che esistono per chi scrive [{ kind, id?, label }]; onAction(azione) la fa davvero
 // (solo dopo Conferma) e risponde { ok, text }; onNav(dove) apre una pagina e chiude Enzo; onLogin() apre l'accesso.
-export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null }) {
+export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null, askAi = null }) {
   const [shown, setShown] = useState(reduced());   // entra salendo dal basso
   const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
   const [att, setAtt] = useState(null), [attList, setAttList] = useState(null), [termMode, setTermMode] = useState(false);
@@ -398,7 +403,8 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   };
   closeRef.current = close;
   if (useBack) useBack(true, close);
-  const stop = () => { clearTimeout(timer.current); if (busy) patch(busy, () => ({ state: "stopped" })); setBusy(0); };
+  const aiSeq = useRef(0);
+  const stop = () => { clearTimeout(timer.current); aiSeq.current += 1; if (busy) patch(busy, () => ({ state: "stopped" })); setBusy(0); };
   const leave = text => {
     if (leaving) return;
     setLeaving(true); stop(); setSpot(null);
@@ -444,6 +450,22 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     const io = { say: lines => patch(k, m => ({ lines: [...m.lines, ...lines].slice(-40) })), setState: () => {}, shake: () => {}, setVideo: v => { if (v) patch(k, () => ({ video: true })); }, opening, guard: () => {} };
     if (terminal.run(q, io)) setInput(""); else setMsgs(v => v.filter(m => m.id !== k));
   };
+  // I passi sono veri: "chiedo all'AI" resta finché il server non risponde; poi chi ha risposto (o che non ha risposto).
+  const askAiNow = (q, squad) => {
+    const k = add({ who: "enzo", kind: "answer", a: { steps: AI_STEPS, text: "", sources: [] }, n: reduced() ? 2 : 1, state: "run", open: true });
+    setBusy(k);
+    if (!reduced()) timer.current = setTimeout(() => patch(k, () => ({ n: 2 })), STEP_MS);
+    const seq = ++aiSeq.current;
+    Promise.resolve().then(() => askAi(q, { squad })).catch(() => null).then(r => {
+      if (gone.current || seq !== aiSeq.current) return;   // chiuso o fermato
+      clearTimeout(timer.current);
+      const go = r && r.ok && AI_GO[r.go] && Enzo.DEMO[r.go] ? r.go : null;
+      const a = r && r.ok
+        ? { steps: [...AI_STEPS, "Risposta di " + r.provider], text: r.text, sources: [{ label: `Risposta AI (${r.provider})` }, { label: "Dati: app Sector 4" }], ...(go ? { offer: { label: AI_GO[go], go: Enzo.DEMO[go] } } : {}) }
+        : { steps: [...AI_STEPS, r && r.reason === "limit" ? "Domande all'AI di oggi: finite" : "L'AI non risponde"], text: r && r.reason === "limit" ? AI_LIMIT : Brain.UNKNOWN, sources: [] };
+      patch(k, () => ({ a, n: a.steps.length, state: "done", open: false })); setBusy(0);
+    });
+  };
   const ask = (raw, useAtt = false, atX = null) => {
     const q = String(raw || "").trim(), at = atX || (useAtt ? att : null);
     if (terminal && termMode && !at && q) { runTerm(q); return; }
@@ -457,6 +479,9 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     } else if (awaiting.current) { u = Brain.followUp(awaiting.current, q); awaiting.current = null; }
     else u = Brain.understand(q);
     if (u.intent === "unknown" && (Enzo.reply(q) || {}).intent === "bye") { leave(); return; }
+    // domanda che il cervello non sa (anche con la squadra allegata): la chiede all'AI (solo con l'account, App passa askAi)
+    const sq = at && at.kind === "squad" && q && Brain.understand(q).intent === "unknown";
+    if (askAi && q && (u.intent === "unknown" || sq)) { askAiNow(q, !!sq); return; }
     const a = Brain.answer(u, getData ? getData() : {}, now());
     awaiting.current = a.ask || null;
     const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: true });
