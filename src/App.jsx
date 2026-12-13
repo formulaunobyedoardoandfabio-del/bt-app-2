@@ -48,6 +48,7 @@ import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
 import { createLettera } from "./services/lettera";
 import { poleFromSession, gridWithPenalties } from "./logic/pole";
+import { findTerms, byId as glossaryById } from "./logic/glossary";
 import { local, IMG_REF, uploadImage, loadImage as loadStoredImage, dropImage, errLog, dbGet, dbSet, dbDelete } from "./services/firebase";
 import ErrLogMod from "./services/errlog";
 // 15/11 (codice 06): console, errori non presi e rete finiscono nel registro degli errori del telefono
@@ -3266,9 +3267,20 @@ function SocialSheet({ post, onClose }) {
   );
 }
 
-function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = null, adBusy = false, onTag, saved = false, onToggleSave, onShare, vote = null, onVote }) {
+function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = null, adBusy = false, onTag, saved = false, onToggleSave, onShare, vote = null, onVote, fan = null }) {
   const [zoomed, setZoomed] = useState(false);   // foto a tutto schermo, con lo zoom
   useBack(zoomed, () => setZoomed(false));
+  const [gl, setGl] = useState(null);   // glossario al tocco: { id, el } con la parola toccata
+  const closeGl = () => { setGl(g => { if (g && g.el && g.el.isConnected) setTimeout(() => g.el.focus(), 0); return null; }); };
+  useBack(!!gl, closeGl);
+  useEffect(() => {
+    if (!gl) return undefined;
+    const k = e => { if (e.key === "Escape") closeGl(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [!!gl]);
+  const glSimple = fan === "matricola" || fan === "nuovo";   // per chi comincia, accanto al termine le parole semplici
+  const glTerms = useMemo(() => (article.body ? findTerms(article.body) : []), [article.body]);
   const photo = useImageSrc(article.image);       // foto salvata su Firebase (fsimg:) o link: finché non arriva, il riquadro B&T
   const locked = article.premium && !isPremium;
   const tags = articleTags(article);
@@ -3322,9 +3334,23 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
             <button className="press cta-shine" onClick={onPremium} style={{ position: "relative", overflow: "hidden", padding: "12px 22px", borderRadius: 12, background: C.gold, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 13, color: "#141414" }}>SBLOCCA CON PREMIUM</button>
           </div>
         ) : (
-          article.body.split("\n\n").map((p, i) => (
-            <p key={i} style={{ fontFamily: F_BODY, fontSize: 14.5, color: "#D8D8DA", lineHeight: 1.75, margin: "0 0 14px", whiteSpace: "pre-line" }}>{p}</p>
-          ))
+          (() => {
+            let off = 0;
+            return article.body.split("\n\n").map((p, i) => {
+              const from = off; off += p.length + 2;
+              const parts = []; let at = 0;
+              glTerms.filter(t => t.start >= from && t.end <= from + p.length).forEach(t => {
+                const g = glossaryById(t.id), a = t.start - from, b = t.end - from;
+                if (a > at) parts.push(p.slice(at, a));
+                const word = p.slice(a, b);
+                parts.push(<button key={t.id} data-gl={t.id} aria-label={"Cos'è " + word} onClick={e => setGl({ id: t.id, el: e.currentTarget })} style={{ display: "inline", padding: 0, border: 0, background: "none", font: "inherit", color: "inherit", textDecoration: "underline dotted", textUnderlineOffset: 4, cursor: "pointer" }}>{word}</button>);
+                if (glSimple) parts.push(<span key={t.id + "s"} data-gl-simple={t.id} style={{ fontSize: 12, color: C.muted }}> ({g.simple})</span>);
+                at = b;
+              });
+              if (at < p.length) parts.push(p.slice(at));
+              return <p key={i} style={{ fontFamily: F_BODY, fontSize: 14.5, color: "#D8D8DA", lineHeight: 1.75, margin: "0 0 14px", whiteSpace: "pre-line" }}>{parts}</p>;
+            });
+          })()
         )}
         {article.poll && !locked && <div style={{ margin: "4px 0 14px" }}><PollCard poll={articlePoll(article)} vote={vote} onVote={onVote} /></div>}
         {article.social && !locked && <div data-article-social="" style={{ margin: "4px 0 14px" }}><SocialEmbed url={article.social} /></div>}
@@ -3339,6 +3365,24 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
         </div>
       </div>
       {zoomed && photo && <ImageViewer src={photo} onClose={() => setZoomed(false)} />}
+      {gl && <GlossarySheet term={glossaryById(gl.id)} onClose={closeGl} />}
+    </div>
+  );
+}
+
+// Glossario al tocco: foglio dal basso con il termine e la spiegazione. Nessuna animazione.
+function GlossarySheet({ term, onClose }) {
+  const btn = useRef(null);
+  useEffect(() => { if (btn.current) btn.current.focus(); }, []);
+  return (
+    <div data-gl-sheet={term.id} role="dialog" aria-modal="true" aria-label={term.words[0]} onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 560, display: "flex", alignItems: "flex-end" }}>
+      <div style={{ width: "100%", boxSizing: "border-box", background: "#111114", borderTop: "1px solid rgba(255,255,255,.12)", borderRadius: "24px 24px 0 0", padding: "10px 20px 22px" }}>
+        <div aria-hidden="true" style={{ margin: "0 auto 12px", width: 40, height: 5, borderRadius: 3, background: "rgba(255,255,255,.22)" }} />
+        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text }}>{term.words[0]}</div>
+        <div style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, margin: "2px 0 10px" }}>In parole semplici: {term.simple}</div>
+        <p style={{ fontFamily: F_BODY, fontSize: 14.5, color: "#D8D8DA", lineHeight: 1.65, margin: "0 0 16px" }}>{term.text}</p>
+        <button ref={btn} className="press" onClick={onClose} style={{ width: "100%", padding: "12px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: "#fff" }}>Chiudi</button>
+      </div>
     </div>
   );
 }
@@ -14258,7 +14302,7 @@ function App() {
   };
 
   let body;
-  if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} />;
+  if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} fan={aboutMe && aboutMe.fan} />;
   else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} onMap={(id, title) => setMapSheet({ mode: "circuito", circuitId: id, title })} />;
   else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => openInstagram(ig && ig.handle)} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
   else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} onMigrateLegacy={() => Account.idToken().then(t => Billing.migrateLegacy(t))} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;

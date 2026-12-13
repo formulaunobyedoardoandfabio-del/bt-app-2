@@ -2296,3 +2296,13 @@ Verified: `node test/unit/account.test.js && node test/unit/oauth-login.test.js 
 - Da guardare: run103-push fallisce già su HEAD (iscrizione al tema), invariata.
 Cosa deve fare Edoardo: niente da configurare. pushday/ e pushlog/ restano senza regole (solo il server le usa).
 Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.test.js && node test/unit/push-client.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run99-automatici`
+
+## Glossario al tocco nelle notizie (13/12)
+- Nuovo `src/logic/glossary.js`: 43 termini di F1 (id, parole da riconoscere, parole semplici, spiegazione) e `findTerms(testo)`
+  (prima occorrenza di ogni termine, parole intere, termine più lungo prima, al massimo 8 per articolo).
+- `ArticleScreen` (src/App.jsx): nel testo dell'articolo i termini sono pulsanti sottolineati ("Cos'è <termine>") che aprono
+  un foglio dal basso (spiegazione, "Chiudi", Escape, tocco fuori, tasto indietro; il fuoco torna sulla parola, nessuna animazione).
+  Per i tipi di tifoso "matricola" e "nuovo" accanto compaiono le parole semplici tra parentesi.
+- Il DRS è spiegato come usato fino al 2025; per il 2026 ci sono ali attive e spinta elettrica extra. Niente MGU-H né numeri.
+- Edoardo non deve configurare nulla.
+- Verified: `node test/unit/glossary.test.js` (16 passati, 0 falliti); `JOBS=1 bash test/logs/run-some.sh run156-glossario run57-articolo run112-salvati`.
