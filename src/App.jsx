@@ -12987,9 +12987,7 @@ function App() {
   // niente riquadro, "terminale" è una frase come un'altra e i codici scritti a Enzo sono testo normale. Le azioni sono le
   // stesse del terminale (HackTerminal); se una cambia pagina, Enzo si chiude prima. Il limite delle azioni di Enzo non vale.
   const enzoTerminal = !!account && Account.isAdmin() ? {
-    boot: HACK_BOOT, panelOpen: adminUnlocked,
-    openIg: () => { setRedOrb(false); openInstagram(ig && ig.handle); },
-    openPanel: () => { setRedOrb(false); setAdminUnlocked(true); setView("admin"); },
+    isCode: raw => BoxTerminal.isCode(raw, { isAdmin: true, custom: termCodes }),
     run: (raw, io) => BoxTerminal.run(raw, {
       isAdmin: true, unlocks, custom: termCodes, onToggle: toggleUnlock, onPromo: redeemPromo, onReset: forceReset, onNotify: notifyTest, onEmergency: toggleEmergency,
       onAdmin: () => { setRedOrb(false); setAdminUnlocked(true); setView("admin"); },
@@ -14557,7 +14555,7 @@ function App() {
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
           <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} menuOf={tabMenuOf} /></div>}
-      {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} terminal={enzoTerminal} askAi={guest || !account ? null : (q, o) => EnzoAi.ask(q, enzoAiContext(enzoData(), nowMs(), o))} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
+      {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} terminal={enzoTerminal} askAi={guest || !account ? null : (q, o, model) => EnzoAi.ask(q, enzoAiContext(enzoData(), nowMs(), o), model)} listModels={() => EnzoAi.models()} premium={accPaid || isAdminNow} adult={!!account && !!account.about && !!account.about.birthDate && !under18(account.about, nowMs())} onPremium={() => { setRedOrb(false); setPremiumOpen(true); }} modelPref={guest || !account ? "" : local.get("bt-enzo-model:" + (account.aid || "x")) || ""} onModelPref={v => { if (account) local.set("bt-enzo-model:" + (account.aid || "x"), v); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onClose={() => setRedOrb(false)} />}
         {showBottomNav && adH > 0 && <div data-ad-space="" aria-hidden="true" style={{ height: adH + AD_GAP, flexShrink: 0 }} />}
         {pumpkinAt && holiday === "halloween" && view === "tab" && pumpkinAt.tab === tab && (
           <button className="press hol-wob" data-pumpkin={pumpkinAt.spot} aria-label="Una zucca!" onClick={() => {

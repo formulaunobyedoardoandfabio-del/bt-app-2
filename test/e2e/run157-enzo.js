@@ -239,54 +239,60 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'admin: "Terminale" tra le cose che so fare; stesse righe del terminale del Box (06); "esci"; il blocco dopo 5 errori vale anche nel terminale vero'(b) {
-    const { ctx, p, errs } = await open(b, { seed: SEED });
-    await p.evaluate(() => window.firebase.__fake.setDoc('admins/a@b.it', { ruolo: 'admin' }));   // prima dell'accesso: l'admin si legge lì
+  async 'admin: nessun riquadro Terminale; un codice scritto a Enzo (06) si esegue con le stesse righe del terminale del Box; il resto è un messaggio normale e non fa bloccare; 080824 apre il pannello; il diag dell\'AI come passi'(b) {
+    const calls = [];
+    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
+      const m = r.request().method();
+      if (m === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
+      if (m === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, models: [] }) });
+      calls.push(r.request().postData() || '');
+      await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: false, reason: 'none', diag: ['Groq (llama-3.1-8b-instant): http 404 model not found', 'Cloudflare: no-key'] }) });
+    } };
+    const { ctx, p, errs } = await open(b, { seed: { ...SEED, admin: true }, routes, reducedMotion: 'reduce' });
     await login(p); await w(p, 1500);
     await tapSel(p, '[data-enzo-search]'); await w(p, 700);
     const chips = await p.evaluate(() => [...document.querySelectorAll('[data-enzo-chip]')].map(e => e.getAttribute('data-enzo-chip')));
-    await tapSel(p, '[data-enzo-chip="Terminale"]'); await w(p, 400);
-    const entered = await p.evaluate(() => ({ status: document.querySelector('[data-enzo-status]').textContent, card: !!document.querySelector('[data-enzo-term]'), boot: document.querySelectorAll('[data-enzo-term-line]').length, ig: !!document.querySelector('[data-enzo-term-ig]') }));
     await p.fill('[data-enzo-input]', '06'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 500);
     const enzoLines = await p.evaluate(() => [...[...document.querySelectorAll('[data-enzo-term]')].pop().querySelectorAll('[data-enzo-term-line]')].map(e => e.textContent));
     const noMe = await p.evaluate(() => document.querySelectorAll('[data-enzo-msg="me"]').length);
-    await shot(p, '13-terminale');
-    await p.fill('[data-enzo-input]', 'esci'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 500);
-    const out = await p.evaluate(() => ({ status: document.querySelector('[data-enzo-status]').textContent, last: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent }));
-    await p.fill('[data-enzo-input]', 'terminale'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 400);
-    const again = await p.evaluate(() => document.querySelector('[data-enzo-status]').textContent);
-    await tapSel(p, '[data-enzo-chip="Terminale"]'); await w(p, 400);
-    const chipOff = await p.evaluate(() => document.querySelector('[data-enzo-status]').textContent);
-    // lo stesso codice nel terminale vero
+    const status = await p.evaluate(() => document.querySelector('[data-enzo-status]').textContent);
+    await shot(p, '13-codice-in-enzo');
+    // frasi e codici sbagliati: messaggi normali (all'AI finta), mai un blocco
+    const said = [];
+    for (const q of ['terminale', 'esci', 'ZZZ1', 'ZZZ2', 'ZZZ3', 'ZZZ4', 'ZZZ5', 'ZZZ6']) {
+      await p.fill('[data-enzo-input]', q); await p.press('[data-enzo-input]', 'Enter'); await w(p, 450);
+      said.push(await p.evaluate(() => ({ me: [...document.querySelectorAll('[data-enzo-msg="me"]')].pop().textContent, last: [...document.querySelectorAll('[data-enzo-msg="enzo"]')].pop().textContent })));
+    }
+    const diag = await p.evaluate(() => { const t = [...document.querySelectorAll('[data-enzo-think]')].pop(); return { state: t.getAttribute('data-enzo-think'), steps: [...t.querySelectorAll('[data-enzo-step]')].map(e => e.textContent) }; });
+    await shot(p, '14-diag');
+    // lo stesso codice nel terminale vero: stesse righe, e nessun blocco dovuto alle frasi scritte a Enzo
     await p.keyboard.press('Escape'); await w(p, 700);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 600);
     await tapSel(p, '[data-hack-open]'); await w(p, 1800);
+    const stateBefore = await p.evaluate(() => document.querySelector('[data-hack-term]').getAttribute('data-hack-state'));
     await p.fill('[data-hack-input]', '06'); await p.press('[data-hack-input]', 'Enter'); await w(p, 3500);
     const real = await p.evaluate(() => [...document.querySelectorAll('[data-hack-line] > span:nth-child(2)')].map(e => e.textContent));
     await tapSel(p, '[aria-label="Indietro"]'); await w(p, 700);
     await tapSel(p, '[aria-label="Indietro"]'); await w(p, 700);   // dal Profilo alla Home
-    // 5 codici sbagliati in Enzo → il terminale vero è bloccato
+    // il codice admin scritto a Enzo apre il pannello
     await tapSel(p, '[data-nav-tab="home"]'); await w(p, 600);
     await tapSel(p, '[data-enzo-search]'); await w(p, 700);
-    await tapSel(p, '[data-enzo-chip="Terminale"]'); await w(p, 300);
-    for (let k = 1; k <= 5; k++) { await p.fill('[data-enzo-input]', 'ZZZ' + k); await p.press('[data-enzo-input]', 'Enter'); await w(p, 250); }
-    const lock = await p.evaluate(() => [...[...document.querySelectorAll('[data-enzo-term]')].pop().querySelectorAll('[data-enzo-term-line]')].map(e => e.textContent));
-    await p.keyboard.press('Escape'); await w(p, 700);
-    await tapSel(p, '[aria-label="Profilo"]'); await w(p, 600);
-    await tapSel(p, '[data-hack-open]'); await w(p, 1500);
-    const locked = await p.evaluate(() => document.querySelector('[data-hack-term]').getAttribute('data-hack-state'));
+    await p.fill('[data-enzo-input]', '080824'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 2600);
+    const opened = await p.evaluate(() => [...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'NOTIFICHE') && !document.querySelector('[data-enzo]'));
     await ctx.close();
-    assert(chips.length === 7 && chips[6] === 'Terminale', 'admin: il riquadro Terminale c\'è: ' + chips);
-    assert(entered.status === 'modalità terminale' && entered.card && entered.boot >= 6 && entered.ig, 'entra in modalità terminale: ' + JSON.stringify(entered));
+    assert(chips.length === 6 && !chips.includes('Terminale'), 'niente riquadro Terminale: ' + chips);
     assert(enzoLines[0] === '> **' && enzoLines[1] === "ESEGUITO: ERRORI DELL'APP" && enzoLines[2] === 'ultimi errori registrati su questo telefono:', 'righe del codice 06 come nel terminale: ' + JSON.stringify(enzoLines));
-    assert(noMe === 0, 'il codice non resta scritto nella chat');
+    assert(noMe === 0 && status !== 'modalità terminale', 'il codice non resta scritto nella chat e non c\'è una modalità: ' + status);
+    assert(said.every((x, i) => x.me === ['terminale', 'esci', 'ZZZ1', 'ZZZ2', 'ZZZ3', 'ZZZ4', 'ZZZ5', 'ZZZ6'][i] && x.last.startsWith('Questa non la so')), 'messaggi normali, nessun blocco: ' + JSON.stringify(said));
+    assert(calls.length === 8, 'le 8 frasi vanno all\'AI: ' + calls.length);
+    assert(diag.steps.some(x => x.endsWith('Groq (llama-3.1-8b-instant): http 404 model not found')) && diag.steps.some(x => x.endsWith('Cloudflare: no-key')), 'il diag tra i passi: ' + JSON.stringify(diag));
+    assert(stateBefore !== 'locked', 'il terminale vero non è bloccato: ' + stateBefore);
     const tail = real.slice(real.length - enzoLines.length);
     assert(JSON.stringify(tail) === JSON.stringify(enzoLines), 'stesso testo di quello che scrive il terminale vero: ' + JSON.stringify([enzoLines, tail]));
-    assert(out.status !== 'modalità terminale' && /terminale/i.test(out.last) && again === 'modalità terminale' && chipOff !== 'modalità terminale', '"esci", "terminale" e il riquadro di nuovo: ' + JSON.stringify([out, again, chipOff]));
-    assert(lock[lock.length - 1] === 'FIREWALL ATTIVO: terminale chiuso per 30 s', 'al quinto sbagliato il blocco: ' + JSON.stringify(lock.slice(-3)));
-    assert(locked === 'locked', 'il blocco fatto in Enzo vale anche nel terminale del Box: ' + locked);
+    assert(opened, '080824 scritto a Enzo apre il pannello admin');
     assert(!errs.length, errs.join(' | '));
   },
+
 
   async 'non admin: niente riquadro Terminale; "terminale" e i codici sono testo normale e Enzo non dice niente sui codici'(b) {
     const { ctx, p, errs } = await open(b, { seed: SEED, reducedMotion: 'reduce' });
@@ -310,8 +316,9 @@ run({
   async 'domanda che Enzo non sa: la chiede all\'AI (api/enzo-ai finta) con il gettone e il CONTEXT, senza email; risposta con "Risposta AI (Groq)" e il tasto della pagina; al limite lo dice; ospite senza AI'(b) {
     const calls = [];
     let reply = { ok: true, text: 'Senna ha vinto tre mondiali. Adesso lasciami dormire.', provider: 'Groq', go: 'fanta' };
-    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai': async r => {
-      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'POST, OPTIONS' } });
+    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
+      if (r.request().method() === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, models: [] }) });
       calls.push({ auth: r.request().headers().authorization || '', body: r.request().postData() || '' });
       await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(reply) });
     } };
@@ -350,5 +357,70 @@ run({
     await g.ctx.close();
     assert(gs.startsWith('Questa non la so'), 'ospite: senza AI: ' + gs);
     assert(calls.length === calls0, 'ospite: nessuna chiamata all\'AI');
+  },
+
+  async 'selettore del modello: senza Premium i modelli hanno il lucchetto e aprono la pagina Premium; Esc chiude solo il menu; con Premium scelgo Groq e l\'API finta riceve model; la scelta resta; Gemini nascosto ai minorenni'(b) {
+    const posts = [];
+    const MODELS = [{ id: 'groq', name: 'Groq', model: 'Llama 3.1 8B', adult: false }, { id: 'cloudflare', name: 'Cloudflare', model: 'Llama 3.3 70B', adult: false }, { id: 'gemini', name: 'Gemini', model: '3.5 Flash-Lite', adult: true }];
+    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
+      const m = r.request().method();
+      const h = { 'access-control-allow-origin': '*' };
+      if (m === 'OPTIONS') return r.fulfill({ status: 204, headers: { ...h, 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
+      if (m === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify({ ok: true, models: MODELS }) });
+      posts.push(JSON.parse(r.request().postData() || '{}'));
+      await r.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify({ ok: true, text: 'Risposta finta.', provider: 'Groq' }) });
+    } };
+    const menuItems = p => p.evaluate(() => [...document.querySelectorAll('[data-enzo-models] [role="menuitemradio"]')].map(e => ({ id: e.getAttribute('data-enzo-model'), on: e.getAttribute('aria-checked'), lock: !!e.querySelector('[data-enzo-model-lock]'), text: e.textContent })));
+    const pill = p => p.evaluate(() => { const e = document.querySelector('[data-enzo-model-btn]'); return e ? { text: e.textContent, label: e.getAttribute('aria-label'), exp: e.getAttribute('aria-expanded'), popup: e.getAttribute('aria-haspopup'), left: e.getBoundingClientRect().right <= document.querySelector('[data-enzo-send],[data-enzo-stop]').getBoundingClientRect().left + 1 } : null; });
+    // senza Premium
+    const f = await open(b, { seed: SEED, routes, reducedMotion: 'reduce' });
+    await login(f.p); await w(f.p, 1200);
+    await tapSel(f.p, '[data-enzo-search]'); await w(f.p, 900);
+    const pillFree = await pill(f.p);
+    await tapSel(f.p, '[data-enzo-model-btn]'); await w(f.p, 250);
+    const menuFree = await menuItems(f.p);
+    const role = await f.p.evaluate(() => ({ menu: !!document.querySelector('[data-enzo-models][role="menu"]'), groups: [...document.querySelectorAll('[data-enzo-model-group]')].map(e => e.textContent), seps: document.querySelectorAll('[data-enzo-models] [role="separator"]').length }));
+    await shot(f.p, '15-modelli');
+    await f.p.keyboard.press('Escape'); await w(f.p, 250);
+    const afterEsc = await f.p.evaluate(() => ({ menu: !!document.querySelector('[data-enzo-models]'), enzo: !!document.querySelector('[data-enzo]') }));
+    await tapSel(f.p, '[data-enzo-model-btn]'); await w(f.p, 250);
+    await tapSel(f.p, '[data-enzo-model="groq"]'); await w(f.p, 900);
+    const premiumPage = await f.p.evaluate(() => ({ sheet: !!document.querySelector('[data-premium-sheet]'), enzo: !!document.querySelector('[data-enzo]') }));
+    await f.ctx.close();
+    // con Premium (utente col Premium scritto dal server)
+    const USER = { name: 'Tester', email: 'a@b.it', about: { birth: 1990, birthDate: '1990-05-01', follow: 2, fan: 'vivo' }, isPremium: true, plan: 'stagione', premiumSource: 'stripe', premiumUntil: Date.parse('2030-01-01T00:00:00Z') };
+    const g = await open(b, { seed: { addDocs: { ...SEED.addDocs, 'users/a@b.it': USER } }, routes, reducedMotion: 'reduce' });
+    await login(g.p); await w(g.p, 1500);
+    await tapSel(g.p, '[data-enzo-search]'); await w(g.p, 900);
+    await tapSel(g.p, '[data-enzo-model-btn]'); await w(g.p, 250);
+    const menuPrem = await menuItems(g.p);
+    await tapSel(g.p, '[data-enzo-model="groq"]'); await w(g.p, 250);
+    const pillPrem = await pill(g.p);
+    const pref1 = await g.p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('bt_bt-enzo-model:')).map(k => [k, JSON.parse(localStorage.getItem(k))]));
+    await g.p.fill('[data-enzo-input]', 'chi era Ayrton Senna?'); await g.p.press('[data-enzo-input]', 'Enter'); await w(g.p, 1000);
+    await tapSel(g.p, '[data-enzo-model-btn]'); await w(g.p, 250);
+    await tapSel(g.p, '[data-enzo-model="auto"]'); await w(g.p, 250);
+    await g.p.fill('[data-enzo-input]', 'e Alain Prost?'); await g.p.press('[data-enzo-input]', 'Enter'); await w(g.p, 1000);
+    const pref = await g.p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('bt_bt-enzo-model:')).map(k => [k, JSON.parse(localStorage.getItem(k))]));
+    await g.ctx.close();
+    // minorenne con Premium: niente Gemini nel menu
+    const KID = { ...USER, about: { birth: 2012, birthDate: '2012-01-01', follow: 2, fan: 'vivo' } };
+    const k = await open(b, { seed: { addDocs: { ...SEED.addDocs, 'users/a@b.it': KID } }, routes, reducedMotion: 'reduce' });
+    await login(k.p); await w(k.p, 1500);
+    await tapSel(k.p, '[data-enzo-search]'); await w(k.p, 900);
+    await tapSel(k.p, '[data-enzo-model-btn]'); await w(k.p, 250);
+    const menuKid = await menuItems(k.p);
+    await k.ctx.close();
+    assert(pillFree && pillFree.text.trim() === 'Auto' && pillFree.popup === 'menu' && pillFree.exp === 'false' && pillFree.left, 'pillola "Auto" a sinistra di Invia: ' + JSON.stringify(pillFree));
+    assert(menuFree.map(x => x.id).join() === 'auto,groq,cloudflare' && menuFree[0].on === 'true' && !menuFree[0].lock && menuFree.slice(1).every(x => x.lock && x.on === 'false'), 'senza Premium: Automatico scelto, gli altri col lucchetto: ' + JSON.stringify(menuFree));
+    assert(role.menu && role.groups.join() === 'Groq,Cloudflare' && role.seps === 2, 'menu con gruppi e separatori: ' + JSON.stringify(role));
+    assert(!afterEsc.menu && afterEsc.enzo, 'Esc chiude solo il menu: ' + JSON.stringify(afterEsc));
+    assert(premiumPage.sheet && !premiumPage.enzo, 'senza Premium un modello apre la pagina Premium: ' + JSON.stringify(premiumPage));
+    assert(menuPrem.map(x => x.id).join() === 'auto,groq,cloudflare,gemini' && menuPrem.every(x => !x.lock), 'con Premium e maggiorenne: niente lucchetti, c\'è Gemini: ' + JSON.stringify(menuPrem));
+    assert(pillPrem && pillPrem.text.trim() === 'Groq' && /Groq/.test(pillPrem.label), 'la pillola dice Groq: ' + JSON.stringify(pillPrem));
+    assert(posts.length === 2 && posts[0].model === 'groq' && !('model' in posts[1]), 'l\'API finta riceve model "groq", poi con Automatico niente: ' + JSON.stringify(posts.map(x => x.model)));
+    assert(pref1.length === 1 && pref1[0][1] === 'groq', 'scelta salvata per account: ' + JSON.stringify(pref1));
+    assert(pref.length === 1 && pref[0][1] === '', 'scelta salvata per account (ora Automatico): ' + JSON.stringify(pref));
+    assert(menuKid.map(x => x.id).join() === 'auto,groq,cloudflare', 'ai minorenni niente Gemini: ' + JSON.stringify(menuKid));
   },
 });

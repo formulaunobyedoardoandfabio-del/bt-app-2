@@ -12,12 +12,15 @@ const t = (name, fn) => tests.push([name, fn]);
 const NOW = Date.parse('2026-12-13T10:00:00Z');
 const ALL_KEYS = { GROQ_API_KEY: 'g', Cloudfare: 'c', CLOUDFLARE_ACCOUNT_ID: 'acc', Gemini_API_Key: 'm', ChatGPT_API_Key: 'o' };
 
-function fakeGoogle({ birth = '1990-05-01', user = { uid: 'u1', email: 'mario.rossi@gmail.com', disabled: false } } = {}) {
+function fakeGoogle({ birth = '1990-05-01', admin = false, premium = false, user = { uid: 'u1', email: 'mario.rossi@gmail.com', disabled: false } } = {}) {
   const counters = {};
   return {
     counters,
     async userOfToken(tok) { return tok === 'good-token' ? user : null; },
-    async getDoc(col, id) { return col === 'users' && id === user.email ? { about: birth ? { birthDate: birth } : {} } : null; },
+    async getDoc(col, id) {
+      if (col === 'admins') return admin && id === user.email ? { ruolo: 'admin' } : null;
+      return col === 'users' && id === user.email ? { about: birth ? { birthDate: birth } : {}, ...(premium ? { isPremium: true } : {}) } : null;
+    },
     async bump(col, id) { const k = col + '/' + id; counters[k] = (counters[k] || 0) + 1; return counters[k]; },
   };
 }
@@ -31,6 +34,8 @@ function fakeFetch(fail = {}) {
     const f = fail[id];
     if (f === 'throw') throw new Error('timeout');
     if (typeof f === 'number') return { ok: false, status: f, json: async () => ({ error: 'x' }) };
+    if (f && typeof f === 'object') return { ok: false, status: f.status, text: async () => f.body, json: async () => JSON.parse(f.body) };
+    if (typeof f === 'function' && f(body)) return { ok: false, status: 404, text: async () => 'The model `' + body.model + '` does not exist', json: async () => ({}) };
     const content = f === 'empty' ? '' : `Risposta da ${id}. [VAI:fanta]`;
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) };
   };
@@ -44,7 +49,7 @@ function call(handler, { auth = 'Bearer good-token', body = { text: 'Chi era Sen
 }
 const make = (o = {}) => {
   const google = o.google || fakeGoogle(o), f = o.fetch || fakeFetch(o.fail);
-  return { google, f, h: createEnzoAi({ fetchImpl: f.fn, env: { ...(o.env || ALL_KEYS) }, now: () => NOW, google }) };
+  return { google, f, h: createEnzoAi({ fetchImpl: f.fn, env: { ...(o.env || ALL_KEYS) }, now: () => NOW, google, log: () => {} }) };
 };
 
 t('ordine: risponde Groq per primo, con la pagina suggerita dall\'elenco', async () => {
@@ -175,6 +180,83 @@ t('app: buildContext dai dati di Enzo e ask con il gettone (ospite senza rete)',
   assert.strictEqual(net, 0);
   const down = Svc.createEnzoAi({ idToken: async () => 'tok', fetchImpl: async () => { throw new Error('rete'); } });
   assert.deepStrictEqual(await down.ask('x', {}), { ok: false, reason: 'rete' });
+});
+
+t('diag: solo agli admin, una riga per tentativo, chiavi e gettoni lunghi ripuliti; il non admin non lo riceve', async () => {
+  const secret = 'gsk_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const fail = { groq: { status: 401, body: '{"error":"Invalid API Key ' + secret + '"}' }, cloudflare: 'throw', gemini: 429 };
+  const a = make({ admin: true, fail, env: { GROQ_API_KEY: 'g', Cloudfare: 'c', CLOUDFLARE_ACCOUNT_ID: 'acc', Gemini_API_Key: 'm' } });
+  const r = (await call(a.h)).json;
+  assert.strictEqual(r.ok, false);
+  assert.ok(Array.isArray(r.diag) && r.diag.length >= 4, JSON.stringify(r.diag));
+  assert.ok(r.diag.some(x => /^Groq \(llama-3.1-8b-instant\): http 401 /.test(x)), JSON.stringify(r.diag));
+  assert.ok(r.diag.some(x => /^Cloudflare .*: timeout/.test(x)) && r.diag.some(x => /^Gemini .*: http 429/.test(x)) && r.diag.some(x => /^OpenAI: no-key/.test(x)), JSON.stringify(r.diag));
+  assert.ok(!JSON.stringify(r).includes(secret) && JSON.stringify(r.diag).includes('***'), 'chiave ripulita');
+  const n = make({ fail, env: { GROQ_API_KEY: 'g', Cloudfare: 'c', CLOUDFLARE_ACCOUNT_ID: 'acc', Gemini_API_Key: 'm' } });
+  const rn = (await call(n.h)).json;
+  assert.strictEqual(rn.diag, undefined, 'il non admin non riceve diag');
+  assert.ok(!JSON.stringify(rn).includes('http 401'));
+  const ok = (await call(make({ admin: true }).h)).json;
+  assert.ok(ok.ok && ok.diag.includes('Groq (llama-3.1-8b-instant): ok'), JSON.stringify(ok));
+  assert.strictEqual(require('../../api/enzo-ai').redact('x ' + secret + ' y'), 'x *** y');
+});
+t('modello: 404 che parla del modello → si prova il modello di riserva (una volta); altro 404 → fornitore saltato', async () => {
+  const a = make({ fail: { groq: body => body.model === 'llama-3.1-8b-instant' } });
+  const r = (await call(a.h)).json;
+  assert.strictEqual(r.provider, 'Groq');
+  assert.deepStrictEqual(a.f.calls.map(c => c.body.model), ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile']);
+  const b = make({ fail: { groq: { status: 404, body: 'pagina non trovata' } } });
+  assert.strictEqual((await call(b.h)).json.provider, 'Cloudflare');
+  assert.strictEqual(b.f.calls.filter(c => c.id === 'groq').length, 1, 'senza "model" nel corpo non si riprova');
+  const c = make({ fail: { groq: () => true } });
+  await call(c.h);
+  assert.strictEqual(c.f.calls.filter(x => x.id === 'groq').length, 2);
+});
+t('variabili: nomi senza badare alle maiuscole, modello da GROQ_MODEL / CLOUDFLARE_MODEL / GEMINI_MODEL / OPENAI_MODEL', async () => {
+  const env = { groq_api_key: 'gg', cloudfare: 'cc', Cloudflare_Account_Id: 'acc', gemini_api_key: 'mm', openai_api_key: 'oo', GROQ_MODEL: 'mio-modello', openai_model: 'gpt-x' };
+  const a = make({ env, fail: { groq: 500, cloudflare: 500, gemini: 500 } });
+  const r = (await call(a.h)).json;
+  assert.strictEqual(r.provider, 'OpenAI');
+  assert.deepStrictEqual(a.f.calls.map(c => [c.id, c.auth, c.body.model]), [['groq', 'Bearer gg', 'mio-modello'], ['cloudflare', 'Bearer cc', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'], ['gemini', 'Bearer mm', 'gemini-3.5-flash-lite'], ['openai', 'Bearer oo', 'gpt-x']]);
+  assert.ok(/accounts\/acc\/ai/.test(a.f.calls[1].url));
+});
+t('model nel corpo: solo Premium o admin; un non Premium viene ignorato (catena normale)', async () => {
+  const body = { text: 'Chi era Senna?', context: {}, model: 'openai' };
+  const free = make();
+  assert.strictEqual((await call(free.h, { body })).json.provider, 'Groq');
+  const prem = make({ premium: true });
+  const r = (await call(prem.h, { body })).json;
+  assert.strictEqual(r.provider, 'OpenAI');
+  assert.deepStrictEqual(prem.f.calls.map(c => c.id), ['openai']);
+  const adm = make({ admin: true });
+  assert.strictEqual((await call(adm.h, { body: { ...body, model: 'cloudflare' } })).json.provider, 'Cloudflare');
+  const bad = make({ premium: true });
+  assert.strictEqual((await call(bad.h, { body: { ...body, model: 'pippo' } })).json.provider, 'Groq');
+  const nokey = make({ premium: true, env: { GROQ_API_KEY: 'g' } });
+  assert.strictEqual((await call(nokey.h, { body: { ...body, model: 'gemini' } })).json.provider, 'Groq');
+});
+t('model: un minorenne Premium non può forzare Gemini; OpenAI scelto rispetta il tetto; se lo scelto fallisce, catena', async () => {
+  const body = { text: 'Chi era Senna?', context: {}, model: 'gemini' };
+  const minor = make({ premium: true, birth: '2012-01-01' });
+  assert.strictEqual((await call(minor.h, { body })).json.provider, 'Groq');
+  assert.ok(!minor.f.calls.some(c => c.id === 'gemini'));
+  const adult = make({ premium: true });
+  assert.strictEqual((await call(adult.h, { body })).json.provider, 'Gemini');
+  const capped = make({ premium: true, env: { ...ALL_KEYS, OPENAI_DAILY_MAX: '0' } });
+  assert.strictEqual((await call(capped.h, { body: { ...body, model: 'openai' } })).json.provider, 'Groq');
+  assert.ok(!capped.f.calls.some(c => c.id === 'openai'));
+  const down = make({ premium: true, fail: { gemini: 500 } });
+  const r = (await call(down.h, { body })).json;
+  assert.strictEqual(r.provider, 'Groq');
+  assert.deepStrictEqual(down.f.calls.map(c => c.id), ['gemini', 'groq']);
+});
+t('GET ?models=1: solo i fornitori con la chiave, senza segreti', async () => {
+  const { h } = make({ env: { GROQ_API_KEY: 'segreto-groq', Cloudfare: 'c', CLOUDFLARE_ACCOUNT_ID: 'acc', Gemini_API_Key: 'm' } });
+  const res = await new Promise(resolve => { const rs = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(s) { resolve({ status: this.statusCode, json: s ? JSON.parse(s) : null }); } }; h({ method: 'GET', query: { models: '1' }, headers: {} }, rs); });
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(res.json.models.map(m => m.id), ['groq', 'cloudflare', 'gemini']);
+  assert.deepStrictEqual(res.json.models.map(m => m.adult), [false, false, true]);
+  assert.ok(!JSON.stringify(res.json).includes('segreto') && res.json.models.every(m => m.name && m.model));
 });
 
 (async () => {

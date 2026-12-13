@@ -2,9 +2,15 @@
 // (intent "unknown") arrivano qui; orari, classifiche, notizie, conti del Fanta, azioni e terminale restano nell'app.
 // L'AI non fa azioni e non tocca pagamenti: niente strumenti, può solo suggerire una pagina da un elenco fisso (GO).
 // Catena: Groq → Cloudflare Workers AI → Gemini (solo maggiorenni) → OpenAI (a pagamento, tetto al giorno) → niente.
-// Si passa al successivo su errore, 429, tempo scaduto o quota. Chiavi solo nelle variabili di Vercel (nomi in KEYS).
-// POST { text, context } con Authorization: Bearer <ID token di Firebase>
-//   → { ok: true, text, provider, go? } o { ok: false, reason: "guest" | "limit" | "none" | "text" }
+// Si passa al successivo su errore, 429, tempo scaduto o quota. Chiavi solo nelle variabili di Vercel (nomi in PROVIDERS,
+// senza badare alle maiuscole).
+// POST { text, context, model? } con Authorization: Bearer <ID token di Firebase>
+//   → { ok: true, text, provider, go?, diag? } o { ok: false, reason: "guest" | "limit" | "none" | "text", diag? }
+// model (solo Premium e admin, riletto sul server): id di un fornitore ("groq", "cloudflare", "gemini", "openai") da
+// provare per primo; Gemini solo ai maggiorenni, OpenAI col suo tetto. Se non risponde si passa alla catena.
+// GET ?models=1 → { ok, models: [{ id, name, model, adult }] } dei soli fornitori con la chiave (niente segreti).
+// diag (solo se l'account è admin: admins/<email>): una riga per tentativo ("Groq (modello): ok" | "http 404 ..." |
+// "no-key" | "adult-skip" | "cap" | "timeout" | "bad-json"), col corpo dell'errore del fornitore ripulito dalle chiavi.
 // Sul server restano solo i contatori (aiuse/<giorno>_<uid>, ailog/<giorno>), mai il testo della domanda.
 const { send, jsonBody, createGoogle } = require("./_lib/pay");
 const { fetchT } = require("./_lib/net");
@@ -14,19 +20,42 @@ const OPENAI_DAILY = 100;       // tetto globale di OpenAI al giorno (variabile 
 const MAX_TEXT = 500, MAX_CTX = 3000, MAX_OUT = 400, CALL_MS = 8000, BUDGET_MS = 20000;
 const GO = ["telemetry", "fanta", "news", "community"];   // le schede di src/logic/enzo.js (DEMO)
 
-// Un posto solo per i fornitori: ordine, chiavi (tutti i nomi possibili), modello, e se serve la maggiore età.
+// Le variabili si trovano senza badare alle maiuscole ("Groq_API_Key", "GROQ_API_KEY", "groq_api_key"); i valori non si loggano mai.
+function envGet(env, names) {
+  const keys = Object.keys(env || {});
+  for (const n of names) {
+    const w = n.toLowerCase();
+    const k = keys.find(x => x.toLowerCase() === w && typeof env[x] === "string" && env[x].trim());
+    if (k) return env[k].trim();
+  }
+  return null;
+}
+const CF_ACC = ["cloudflare_account_id", "cloudfare_account_id"];
+
+// Un posto solo per i fornitori: ordine, nomi delle chiavi, modelli (il primo; se il fornitore dice che non c'è, uno di
+// riserva), variabile per cambiare il modello, e se serve la maggiore età. Modelli e indirizzi: vedi HANDOFF.
 const PROVIDERS = [
-  { id: "groq", name: "Groq", adult: false, keys: ["GROQ_API_KEY", "Groq_API_Key"], model: "llama-3.1-8b-instant",
+  { id: "groq", name: "Groq", adult: false, keys: ["groq_api_key", "groq"], modelEnv: "GROQ_MODEL",
+    models: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"], short: "Llama 3.1 8B",
     url: () => "https://api.groq.com/openai/v1/chat/completions" },
-  { id: "cloudflare", name: "Cloudflare", adult: false, keys: ["CLOUDFLARE_API_TOKEN", "Cloudfare", "Cloudflare_API_Key"], model: "@cf/meta/llama-3.1-8b-instruct",
-    needs: env => env.CLOUDFLARE_ACCOUNT_ID,
-    url: env => `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(String(env.CLOUDFLARE_ACCOUNT_ID).trim())}/ai/v1/chat/completions` },
-  { id: "gemini", name: "Gemini", adult: true, keys: ["GEMINI_API_KEY", "Gemini_API_Key"], model: "gemini-3.5-flash-lite",
+  { id: "cloudflare", name: "Cloudflare", adult: false, keys: ["cloudflare_api_token", "cloudflare", "cloudfare", "cloudflare_api_key", "cloudfare_api_key"], modelEnv: "CLOUDFLARE_MODEL",
+    models: ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-20b"], short: "Llama 3.3 70B",
+    needs: env => envGet(env, CF_ACC),
+    url: env => `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(envGet(env, CF_ACC) || "")}/ai/v1/chat/completions` },
+  { id: "gemini", name: "Gemini", adult: true, keys: ["gemini_api_key", "gemini"], modelEnv: "GEMINI_MODEL",
+    models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], short: "3.5 Flash-Lite",
     url: () => "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" },
-  { id: "openai", name: "OpenAI", adult: false, paid: true, keys: ["OPENAI_API_KEY", "ChatGPT_API_Key"], model: "gpt-6-luna", maxField: "max_completion_tokens",
+  { id: "openai", name: "OpenAI", adult: false, paid: true, keys: ["openai_api_key", "chatgpt_api_key", "openai", "chatgpt"], modelEnv: "OPENAI_MODEL",
+    models: ["gpt-6-luna", "gpt-6.1-terra"], short: "GPT-6 Luna", maxField: "max_completion_tokens",
     url: () => "https://api.openai.com/v1/chat/completions" },
 ];
-const keyOf = (p, env) => { for (const k of p.keys) { const v = env[k]; if (typeof v === "string" && v.trim()) return v.trim(); } return null; };
+const keyOf = (p, env) => envGet(env, p.keys);
+const ready1 = (p, env) => !!keyOf(p, env) && (!p.needs || !!p.needs(env));
+// Il modello della variabile (se c'è) e uno di riserva: al massimo due.
+const modelsOf = (p, env) => [...new Set([envGet(env, [p.modelEnv]), ...p.models].filter(Boolean))].slice(0, 2);
+// Chiavi e gettoni (24 caratteri o più di lettere, cifre, _ e -) nel testo di un errore: via.
+const redact = s => String(s == null ? "" : s).replace(/[A-Za-z0-9_-]{24,}/g, "***").replace(/\s+/g, " ").trim();
+const isTimeout = e => !!e && (e.name === "TimeoutError" || e.name === "AbortError" || /time(d)? ?out|abort/i.test(String(e.message || "")));
 
 const romeDay = t => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
 // Anni compiuti alla data di Roma; null se la data non è "AAAA-MM-GG" valida.
@@ -92,23 +121,39 @@ function parseOut(raw) {
   return { text, go };
 }
 
-function createEnzoAi({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null, providers = PROVIDERS } = {}) {
-  async function callOne(p, key, messages) {
-    const body = { model: p.model, messages, temperature: 0.6, [p.maxField || "max_tokens"]: MAX_OUT };
-    const r = await fetchImpl(p.url(env), { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) }, CALL_MS);
-    if (!r || !r.ok) return null;   // 429, quota, chiave sbagliata, errore: il prossimo
+async function bodyOf(r) {
+  try { if (typeof r.text === "function") return String(await r.text()); } catch (e) { /* sotto */ }
+  try { return JSON.stringify(await r.json()); } catch (e) { return ""; }
+}
+
+function createEnzoAi({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null, providers = PROVIDERS, log = (...a) => console.warn(...a) } = {}) {
+  // Una chiamata a un modello: { out } se risponde, altrimenti { why: "http 404" | "timeout" | "network" | "bad-json", status?, body }.
+  async function callOne(p, key, model, messages) {
+    const body = { model, messages, temperature: 0.6, [p.maxField || "max_tokens"]: MAX_OUT };
+    let r;
+    try { r = await fetchImpl(p.url(env), { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) }, CALL_MS); }
+    catch (e) { return { why: isTimeout(e) ? "timeout" : "network", body: "" }; }
+    if (!r) return { why: "network", body: "" };
+    if (!r.ok) return { why: "http " + r.status, status: r.status, body: redact(await bodyOf(r)).slice(0, 120) };   // 429, quota, chiave sbagliata, errore
     let j = null;
-    try { j = await r.json(); } catch (e) { return null; }
+    try { j = await r.json(); } catch (e) { return { why: "bad-json", body: "" }; }
     const c = j && Array.isArray(j.choices) && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
     const out = parseOut(typeof c === "string" ? c : "");
-    return out.text ? out : null;
+    return out.text ? { out } : { why: "bad-json", body: redact(JSON.stringify(j)).slice(0, 120) };
   }
 
   return async function handler(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
+    if (req.method === "GET") {
+      // Cosa c'è di configurato, senza segreti: serve al selettore del modello (Premium) nell'app.
+      const q = (req.query && req.query.models) || (/[?&]models=1\b/.test(String(req.url || "")) ? "1" : "");
+      if (String(q) !== "1") return send(res, 405, { ok: false, reason: "method" });
+      res.setHeader("Cache-Control", "no-store");
+      return send(res, 200, { ok: true, models: providers.filter(p => ready1(p, env)).map(p => ({ id: p.id, name: p.name, model: p.short || modelsOf(p, env)[0], adult: !!p.adult })) });
+    }
     if (req.method !== "POST") return send(res, 405, { ok: false, reason: "method" });
     const h = (req.headers && (req.headers.authorization || req.headers.Authorization)) || "";
     const tok = /^Bearer\s+(\S+)$/i.exec(String(h));
@@ -122,25 +167,54 @@ function createEnzoAi({ fetchImpl = fetchT, env = process.env, now = () => Date.
     try {
       const u = await G.userOfToken(tok[1]);
       if (!u || u.disabled || !u.email) return send(res, 200, { ok: false, reason: "guest" });
-      const ready = providers.filter(p => keyOf(p, env) && (!p.needs || p.needs(env)));
-      if (!ready.length) return send(res, 200, { ok: false, reason: "none" });
+      // Admin (admins/<email> senza admin: false, come le altre funzioni): vede il diag e può scegliere il modello.
+      const adm = await G.getDoc("admins", u.email).catch(() => null);
+      const isAdmin = !!adm && adm.admin !== false;
+      const diag = [];
+      const miss = p => (keyOf(p, env) ? "no-key (manca CLOUDFLARE_ACCOUNT_ID)" : "no-key");
+      const ready = providers.filter(p => ready1(p, env));
+      const done = body => send(res, 200, isAdmin ? { ...body, diag } : body);
+      if (!ready.length) { providers.forEach(p => diag.push(`${p.name}: ${miss(p)}`)); return done({ ok: false, reason: "none" }); }
       const day = romeDay(t0);
       // Limite per account: contato sul server prima di chiamare l'AI (l'app non lo può azzerare).
-      if ((await G.bump("aiuse", `${day}_${u.uid}`)) > USER_DAILY) return send(res, 200, { ok: false, reason: "limit" });
+      if ((await G.bump("aiuse", `${day}_${u.uid}`)) > USER_DAILY) return done({ ok: false, reason: "limit" });
       const prof = await G.getDoc("users", u.email).catch(() => null);
       const age = ageOf(prof && prof.about && prof.about.birthDate, t0);
       const adult = age !== null && age >= 18;   // data mancante o minorenne: niente fornitori "adult"
+      const premium = !!prof && prof.isPremium === true && !(Number.isFinite(Number(prof.premiumUntil)) && Number(prof.premiumUntil) > 0 && Number(prof.premiumUntil) < t0);
       const messages = [{ role: "system", content: systemPrompt(contextText(b && b.context)) }, { role: "user", content: text }];
       const max = Number.isFinite(Number(env.OPENAI_DAILY_MAX)) && Number(env.OPENAI_DAILY_MAX) >= 0 && String(env.OPENAI_DAILY_MAX).trim() !== "" ? Math.floor(Number(env.OPENAI_DAILY_MAX)) : OPENAI_DAILY;
-      for (const p of ready) {
-        if (p.adult && !adult) continue;
-        if (now() - t0 > BUDGET_MS) break;
-        if (p.paid && (max <= 0 || (await G.bump("ailog", day)) > max)) continue;   // tetto di OpenAI al giorno
-        let out = null;
-        try { out = await callOne(p, keyOf(p, env), messages); } catch (e) { out = null; }   // tempo scaduto o rete
-        if (out) return send(res, 200, { ok: true, text: out.text, provider: p.name, ...(out.go ? { go: out.go } : {}) });
+      // Modello scelto dall'utente: solo Premium o admin, solo un fornitore con la chiave e permesso a lui (Gemini: 18+).
+      let order = ready;
+      const want = typeof (b && b.model) === "string" ? b.model.trim().toLowerCase().slice(0, 20) : "";
+      const pick = want && (premium || isAdmin) ? ready.find(p => p.id === want && !(p.adult && !adult)) : null;
+      if (pick) order = [pick, ...ready.filter(p => p !== pick)];
+      const fail = (p, model, why, bodyTxt) => {
+        const line = `${p.name}${model ? " (" + model + ")" : ""}: ${why}${bodyTxt ? " " + bodyTxt : ""}`;
+        diag.push(line);
+        try { log("enzo-ai", line); } catch (e) { /* il log non deve rompere la risposta */ }
+      };
+      for (const p of providers) {   // i fornitori senza chiave: solo nel diag
+        if (!ready.includes(p)) diag.push(`${p.name}: ${miss(p)}`);
       }
-      return send(res, 200, { ok: false, reason: "none" });
+      for (const p of order) {
+        if (p.adult && !adult) { fail(p, "", "adult-skip"); continue; }
+        if (now() - t0 > BUDGET_MS) { fail(p, "", "timeout (tempo totale finito)"); break; }
+        if (p.paid && (max <= 0 || (await G.bump("ailog", day)) > max)) { fail(p, "", "cap"); continue; }   // tetto di OpenAI al giorno
+        const models = modelsOf(p, env);
+        for (let i = 0; i < models.length; i++) {
+          if (i > 0 && now() - t0 > BUDGET_MS) break;
+          const r = await callOne(p, keyOf(p, env), models[i], messages);
+          if (r.out) {
+            diag.push(`${p.name} (${models[i]}): ok`);
+            return send(res, 200, { ok: true, text: r.out.text, provider: p.name, ...(r.out.go ? { go: r.out.go } : {}), ...(isAdmin ? { diag } : {}) });
+          }
+          fail(p, models[i], r.why, r.body);
+          // 400/404 che parla del modello: si prova il modello di riserva, una volta sola
+          if (!(i + 1 < models.length && (r.status === 400 || r.status === 404) && /model/i.test(r.body || ""))) break;
+        }
+      }
+      return done({ ok: false, reason: "none" });
     } catch (e) {
       return send(res, 200, { ok: false, reason: "none" });
     }
@@ -148,4 +222,4 @@ function createEnzoAi({ fetchImpl = fetchT, env = process.env, now = () => Date.
 }
 
 module.exports = createEnzoAi();
-Object.assign(module.exports, { createEnzoAi, PROVIDERS, contextText, systemPrompt, parseOut, ageOf, scrub, USER_DAILY, OPENAI_DAILY, MAX_TEXT });
+Object.assign(module.exports, { createEnzoAi, PROVIDERS, contextText, systemPrompt, parseOut, ageOf, scrub, redact, envGet, modelsOf, USER_DAILY, OPENAI_DAILY, MAX_TEXT });

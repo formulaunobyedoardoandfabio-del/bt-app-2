@@ -100,4 +100,13 @@ t('codice promo: 6 cifre non del terminale vanno al promo; accettato azzera i sb
   });
 });
 
+t('isCode (Enzo, admin): vero solo per una riga che è esattamente un codice; frasi, promo e vuoto no; non conta come sbagliato', () => {
+  const { T, st } = mk();
+  const A = { isAdmin: true, custom: [{ code: 'MONZA', title: 'Tifosi', say: '', action: '' }] };
+  for (const c of ['06', ' 04 ', 'pitwall', 'PIT-WALL', '1950', '777777', 'monza', '08']) assert.strictEqual(T.isCode(c, A), true, c);
+  for (const c of ['', '  ', '?', 'ciao Enzo', 'chi era Senna', '123456', '0606', 'pitwall please', '2026']) assert.strictEqual(T.isCode(c, A), false, c);
+  assert.deepStrictEqual(st.guard, { fails: 0, until: 0 }, 'isCode non tocca il contatore dei sbagliati');
+  assert.strictEqual(T.isCode('777777', { isAdmin: false }), false, 'per un non admin il codice admin è come uno sbagliato');
+});
+
 setTimeout(() => { console.log(`\n${pass} passati, ${fail} falliti`); process.exit(fail ? 1 : 0); }, 50);

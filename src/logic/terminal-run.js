@@ -106,7 +106,13 @@ function createTerminal(env) {
     io.say([echo, [turningOn ? "SBLOCCATO: " + u.title.toUpperCase() : "BLOCCATO DI NUOVO: " + u.title.toUpperCase(), "ok"], [turningOn ? u.on : u.off, "dim"]]);
     return true;
   }
-  return { run };
+  // Vero se la riga è esattamente un codice del terminale (di serie, dell'admin o aggiunto nel Pannello): serve a Enzo per
+  // sapere se una riga di un admin è un codice. Non guarda il blocco (con il blocco attivo run risponde "FIREWALL") né il promo.
+  function isCode(raw, d) {
+    const r = SecretCodes.check(raw, { adminCode, isAdmin: !!(d && d.isAdmin), guard: null, now: nowMs(), custom: (d && d.custom) || [] });
+    return r.kind !== "empty" && r.kind !== "denied";
+  }
+  return { run, isCode };
 }
 
 module.exports = { createTerminal };

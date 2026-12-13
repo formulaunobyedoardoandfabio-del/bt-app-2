@@ -37,8 +37,11 @@ function buildContext(d, now = Date.now(), { squad = false } = {}) {
   return out;
 }
 
+// Solo gli admin ricevono diag dal server: righe di testo, al massimo 12 e corte.
+const diagOf = r => (r && Array.isArray(r.diag) ? { diag: r.diag.filter(x => typeof x === "string").slice(0, 12).map(x => x.slice(0, 200)) } : {});
+
 function createEnzoAi({ fetchImpl = (...a) => fetch(...a), url = API, idToken = async () => null, timeoutMs = 15000 } = {}) {
-  async function ask(text, context) {
+  async function ask(text, context, model) {
     let tok = null;
     try { tok = await idToken(); } catch (e) { tok = null; }
     if (!tok) return { ok: false, reason: "guest" };
@@ -46,15 +49,25 @@ function createEnzoAi({ fetchImpl = (...a) => fetch(...a), url = API, idToken = 
     let timer;
     try {
       const r = await Promise.race([
-        fetchImpl(url, { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ text: String(text || "").slice(0, 500), context: context || {} }), ...(ctl ? { signal: ctl.signal } : {}) })
+        fetchImpl(url, { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ text: String(text || "").slice(0, 500), context: context || {}, ...(typeof model === "string" && model ? { model } : {}) }), ...(ctl ? { signal: ctl.signal } : {}) })
           .then(x => x.json()),
         new Promise((_, rej) => { timer = setTimeout(() => { if (ctl) { try { ctl.abort(); } catch (e) {} } rej(new Error("timeout")); }, timeoutMs); }),
       ]);
-      if (r && r.ok === true && typeof r.text === "string" && r.text.trim()) return { ok: true, text: r.text.trim(), provider: String(r.provider || "AI"), ...(typeof r.go === "string" ? { go: r.go } : {}) };
-      return { ok: false, reason: r && typeof r.reason === "string" ? r.reason : "none" };
+      if (r && r.ok === true && typeof r.text === "string" && r.text.trim()) return { ok: true, text: r.text.trim(), provider: String(r.provider || "AI"), ...(typeof r.go === "string" ? { go: r.go } : {}), ...diagOf(r) };
+      return { ok: false, reason: r && typeof r.reason === "string" ? r.reason : "none", ...diagOf(r) };
     } catch (e) { return { ok: false, reason: "rete" }; } finally { clearTimeout(timer); }
   }
-  return { ask };
+  // I modelli configurati sul server (GET ?models=1): [{ id, name, model, adult }]; se non risponde, nessuno (niente selettore).
+  let cached = null;
+  async function models() {
+    if (cached) return cached;
+    try {
+      const r = await fetchImpl(url + "?models=1", { method: "GET" }).then(x => x.json());
+      cached = r && r.ok === true && Array.isArray(r.models) ? r.models.filter(m => m && typeof m.id === "string" && typeof m.name === "string").map(m => ({ id: m.id, name: m.name, model: String(m.model || ""), adult: !!m.adult })) : [];
+    } catch (e) { return []; }
+    return cached;
+  }
+  return { ask, models };
 }
 
 module.exports = { createEnzoAi, buildContext, API };
