@@ -58,7 +58,7 @@ t('griglia con le penalità: stessa divisione in tre parti; chi è penalizzato s
 
 t('notifica "Pole position": 70 minuti dopo l\'inizio della qualifica della gara (non della Sprint), nel canale della gara', () => {
   const R = require('../../src/services/reminders');
-  const now = Date.parse('2026-12-05T08:00:00Z');
+  const now = Date.parse('2026-12-05T13:30:00Z');   // 13/12: un solo avviso al giorno, il promemoria delle qualifiche (13:00Z) vince: si parte da dopo
   const sessions = [{ key: 'SQ', utc: '2026-12-04T15:00:00Z' }, { key: 'QUALI', utc: '2026-12-05T14:00:00Z' }, { key: 'RACE', utc: '2026-12-06T13:00:00Z' }];
   const list = R.plan({ now, race: { name: 'GP di Abu Dhabi', date: '2026-12-06' }, sessions, deckDone: true, decks: 0, startSeen: true, prefs: {} });
   const pole = list.filter(x => x.id === R.ID.pole);

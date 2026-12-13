@@ -31,6 +31,13 @@ function message(n) {
     data: { kind: "admin", id: String(n.id) },
   } };
 }
+// 13/12 (Edoardo: "massimo una notifica al giorno, mai tra le 22 e le 8"): giorno e ora di Roma di un momento.
+function romeNow(ms) {
+  const f = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, h: Number(p.hour) };
+}
+const isQuiet = h => h >= 22 || h < 8;
 const docId = id => String(id).replace(/[^0-9A-Za-z_-]/g, "_").slice(0, 100) || "x";
 
 function createPush({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null } = {}) {
@@ -43,14 +50,20 @@ function createPush({ fetchImpl = fetchT, env = process.env, now = () => Date.no
     if (!env.FIREBASE_SERVICE_ACCOUNT) return send(res, 503, { ok: false, reason: "config" });
     const G = google || createGoogle({ fetchImpl, env, now });
     try {
+      // Di notte (22-8 di Roma) niente ai telefoni: la notifica resta nella campanella, non si rimanda dopo.
+      const rome = romeNow(now());
+      if (isQuiet(rome.h)) return send(res, 200, { ok: true, sent: 0, quiet: true });
       const todo = fresh(await G.getShared("bt-notifs"), now());
       let sent = 0, skipped = 0;
       for (const n of todo) {
         const id = docId(n.id);
-        if (!(await G.claim(id, { at: now(), title: clip(n.title, 120) }))) { skipped++; continue; }
+        if (!(await G.claim(id, { at: now(), day: rome.day, title: clip(n.title, 120) }))) { skipped++; continue; }
+        // Al massimo una al giorno (di Roma): il documento pushday/<giorno> si crea solo se non c'è.
+        if (!(await G.createDoc("pushday", rome.day, { at: now(), id }))) { await G.release(id).catch(() => {}); return send(res, 200, { ok: true, sent: 0, daily: true }); }
         const r = await G.fcm(message(n));
-        if (!r.ok) { await G.release(id).catch(() => {}); return send(res, 502, { ok: false, reason: "fcm", status: r.status }); }
+        if (!r.ok) { await G.release(id).catch(() => {}); await G.delDoc("pushday", rome.day).catch(() => {}); return send(res, 502, { ok: false, reason: "fcm", status: r.status }); }
         sent++;
+        break;   // una sola notifica al giorno: le altre restano nella campanella
       }
       return send(res, 200, { ok: true, sent, skipped });
     } catch (e) {

@@ -12578,7 +12578,7 @@ function App() {
   const sendNotif = (title, body) => AppData.appendNotif({ title, body }, nowMs())
     .then(n => {
       setNotifsRaw(l => [...l, n]);
-      Push.announce().then(r => showToast(r.ok ? (r.sent ? "Notifica mandata anche ai telefoni" : "Notifica salvata nella campanella") : (Push.MSG[r.reason] || Push.MSG.failed)));
+      Push.announce().then(r => showToast(r.ok ? (r.sent ? "Notifica mandata anche ai telefoni" : r.quiet ? Push.NOTE.quiet : r.daily ? Push.NOTE.daily : "Notifica salvata nella campanella") : (Push.MSG[r.reason] || Push.MSG.failed)));
       return true;
     }, e => { showToast(e && e.code === "timeout" ? NOTIF_QUEUED : NOT_SAVED); return false; });
   const deleteNotif = id => AppData.removeNotif(id)

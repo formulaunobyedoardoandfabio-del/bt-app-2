@@ -41,6 +41,8 @@ const RACE = { id: 'r21', name: 'GP di Las Vegas' };
 const SES = [{ key: 'QUALI', utc: '2026-11-21T04:00Z' }, { key: 'RACE', utc: '2026-11-22T13:00Z' }];
 const NOW = Date.parse('2026-11-20T10:00:00Z');
 t('promemoria: avviso di metà gara 50 minuti dopo il via (se non hai visto la partenza)', () => {
+  // 13/12: un solo avviso al giorno e il promemoria della gara (12:00 UTC) vince: si parte da dopo quello.
+  const NOW = Date.parse('2026-11-22T12:30:00Z');
   const list = R.plan({ now: NOW, race: RACE, sessions: SES, prefs: {}, decks: 0 });
   const half = list.find(x => x.id === R.ID.half);
   assert.ok(half, JSON.stringify(list.map(x => x.id)));

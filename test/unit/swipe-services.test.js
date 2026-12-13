@@ -37,11 +37,12 @@ t('promemoria: sessione tra un\'ora, giro pronto domani alle 8:30, serie in peri
   assert.ok(!list.some(x => /FP3|Prove/.test(x.title)), 'niente promemoria per le prove libere');
   const race = list.find(x => /Gara/.test(x.title));
   assert.ok(race && race.at === at('2026-11-01T19:00:00Z'), 'gara alle 21 di Roma: promemoria alle 20: ' + JSON.stringify(list.map(x => x.title)));
-  const deck = list.find(x => x.id === R.ID.deck);
+  assert.ok(!list.some(x => x.id === R.ID.deck || x.id === R.ID.streak), 'domenica un solo avviso: vince la gara');
+  const deck = R.plan({ now, race: { name: 'GP di Città del Messico', date: '2026-11-01' }, sessions: [], deckDone: true, prefs: {} }).find(x => x.id === R.ID.deck);
   assert.strictEqual(deck.at, at('2026-11-01T07:30:00Z'), 'giro di domani alle 8:30 di Roma (oggi già fatto)');
-  const danger = list.find(x => x.id === R.ID.streak);
+  const danger = R.plan({ now, race: { name: 'GP di Città del Messico', date: '2026-11-01' }, sessions: [], deckDone: true, streak: { n: 4, danger: true }, prefs: {} }).find(x => x.id === R.ID.streak);
   assert.ok(danger && danger.at === at('2026-11-01T17:00:00Z') && /4/.test(danger.body), 'serie in pericolo domenica alle 18: ' + JSON.stringify(danger));
-  const notToday = R.plan({ now, race: { name: 'X', date: '2026-11-01' }, sessions, deckDone: false, streak: { n: 0, danger: false }, prefs: {} });
+  const notToday = R.plan({ now, race: { name: 'X', date: '2026-11-01' }, sessions: [], deckDone: false, streak: { n: 0, danger: false }, prefs: {} });
   assert.strictEqual(notToday.find(x => x.id === R.ID.deck).at, at('2026-11-01T07:30:00Z'), 'le 8:30 di oggi sono passate: domani');
   assert.ok(!notToday.some(x => x.id === R.ID.streak), 'senza serie niente avviso');
   const night = R.plan({ now, race: { name: 'Las Vegas', date: '2026-11-22' }, sessions: [{ key: 'RACE', utc: '2026-11-22T04:00:00Z' }], deckDone: true, streak: { n: 0 }, prefs: {} });

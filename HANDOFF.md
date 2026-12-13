@@ -2281,3 +2281,18 @@ Verified: `node test/unit/account.test.js && node test/unit/oauth-login.test.js 
   prima con un client modificato; si chiude solo lato regole o server (per esempio una funzione che fa il passaggio).
 Cosa deve fare Edoardo: niente da configurare (regole di Firestore invariate).
 Verified: `node test/unit/account.test.js && node test/unit/oauth-login.test.js && node test/unit/delete-account.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run31-account run142-google-github run155-completa-iscrizione run86-pro-pagamenti`
+
+## 13/12: notifiche controllate, al massimo una al giorno e mai tra le 22 e le 8
+- Promemoria sul telefono (src/services/reminders.js plan): un solo promemoria per giorno di Roma, dopo le ore di
+  silenzio (prefs.quiet resta modificabile). Priorità: inizio gara, qualifiche, sprint (anche qualifiche sprint), altri
+  avvisi delle sessioni (pole position, metà gara), serie in pericolo, giro di Pit Swipe, prova Premium.
+- Notifiche dell'admin (api/push.js): tra le 22 e le 8 di Roma non parte niente (`{ ok: true, sent: 0, quiet: true }`,
+  resta nella campanella, non si rimanda); una sola al giorno di Roma: si prenota pushday/<AAAA-MM-GG> (createDoc) prima
+  dell'invio, se c'è già `{ ok: true, sent: 0, daily: true }`; se Google rifiuta il giorno si libera. Ogni pushlog ha
+  `day`. Più notifiche nella stessa chiamata: parte solo la prima.
+- App admin: messaggi in italiano per quiet e daily (src/services/push.js NOTE, src/App.jsx sendNotif).
+- Prove: test/unit/reminders-daily.test.js (nuova), push-api.test.js (3 casi nuovi); aggiornate halfway, pole,
+  swipe-services (comportamento cambiato: avvisi dello stesso giorno non si sommano più).
+- Da guardare: run103-push fallisce già su HEAD (iscrizione al tema), invariata.
+Cosa deve fare Edoardo: niente da configurare. pushday/ e pushlog/ restano senza regole (solo il server le usa).
+Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.test.js && node test/unit/push-client.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run99-automatici`

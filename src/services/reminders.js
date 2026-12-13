@@ -15,6 +15,10 @@ const HALF_MS = 50 * 60000;
 // 8/11: prova gratuita del Premium (14 giorni, finisce da sola): avviso 2 giorni prima della fine, alle 18 di Roma. È la
 // promessa della schermata Conferma ("Giorno 12: ti avvisiamo"), quindi resta anche coi promemoria spenti.
 const TRIAL_WARN_DAYS = 2;
+// 13/12 (Edoardo: "massimo una notifica al giorno"): se due promemoria cadono nello stesso giorno di Roma resta il più
+// importante. Ordine, dal più importante: inizio gara, qualifiche, sprint (e qualifiche sprint), altri avvisi delle
+// sessioni (pole position, metà gara), serie in pericolo, giro di Pit Swipe, prova Premium.
+const PRIO = { race: 0, quali: 1, sprint: 2, session: 3, streak: 4, deck: 5, trial: 6 };
 const LABEL = { SQ: "Qualifiche Sprint", SPRINT: "Sprint", QUALI: "Qualifiche", RACE: "Gara" };
 
 function romeHM(ms) {
@@ -50,7 +54,7 @@ function trialWarn(now, trialEnd) {
   if (!isFinite(trialEnd) || trialEnd == null) return null;
   const at = romeAt(romeHM(trialEnd - TRIAL_WARN_DAYS * DAY).day, 18, 0);
   if (!(at > now) || at >= trialEnd) return null;
-  return { id: ID.trial, at, title: "La prova Premium finisce tra 2 giorni", body: "Finisce da sola, senza addebiti. Se vuoi restare Premium scegli Stagione o Mensile." };
+  return { id: ID.trial, at, p: PRIO.trial, title: "La prova Premium finisce tra 2 giorni", body: "Finisce da sola, senza addebiti. Se vuoi restare Premium scegli Stagione o Mensile." };
 }
 
 // trialEnd: fine della prova gratuita in corso (ms), solo se non è già diventata un abbonamento.
@@ -63,33 +67,39 @@ function plan({ now, race = null, sessions = [], deckDone = false, streak = null
   const today = romeHM(now).day;
   let deckAt = romeAt(today, 8, 30);
   if (!(deckAt > now) || deckDone) deckAt = romeAt(romeHM(now + DAY).day, 8, 30);
-  if (isFinite(deckAt) && decks !== 0) out.push({ id: ID.deck, at: deckAt, title: "Il giro di oggi è pronto", body: "10 carte, 2 minuti: notizie, opinioni e un vero o falso." });
+  if (isFinite(deckAt) && decks !== 0) out.push({ id: ID.deck, at: deckAt, p: PRIO.deck, title: "Il giro di oggi è pronto", body: "10 carte, 2 minuti: notizie, opinioni e un vero o falso." });
   // Sessioni che contano, nei prossimi 7 giorni.
   (sessions || []).filter(s => s && LABEL[s.key]).forEach((s, i) => {
     const start = Date.parse(s.utc), at = start - HOUR;
     if (!isFinite(at) || at <= now || at > now + 7 * DAY || quiet(at, q)) return;
     const what = race && race.name ? race.name : "il GP";
     const body = s.key === "RACE" ? `${what}: vota il pilota del giorno a fine gara.` : `${what}: hai fatto il pronostico?`;
-    out.push({ id: ID.session + i, at, title: `${LABEL[s.key]} tra un'ora`, body });
+    out.push({ id: ID.session + i, at, p: s.key === "RACE" ? PRIO.race : s.key === "QUALI" ? PRIO.quali : PRIO.sprint, title: `${LABEL[s.key]} tra un'ora`, body });
   });
   // Serie in pericolo: la domenica del GP alle 18, se la serie c'è e il giro di questo GP non è ancora fatto.
   if (decks !== 0 && streak && streak.danger && streak.n > 0 && race && race.date) {
     const at = romeAt(String(race.date).slice(0, 10), 18, 0);
-    if (at > now) out.push({ id: ID.streak, at, title: "La tua serie è in pericolo", body: `${streak.n} GP di fila: basta un giro di Pit Swipe per tenerla.` });
+    if (at > now) out.push({ id: ID.streak, at, p: PRIO.streak, title: "La tua serie è in pericolo", body: `${streak.n} GP di fila: basta un giro di Pit Swipe per tenerla.` });
   }
   // Pole position: dopo la qualifica della gara (non la Sprint).
   const qs = (sessions || []).find(x => x && x.key === "QUALI");
   if (qs) {
     const at = Date.parse(qs.utc) + POLE_MS;
-    if (isFinite(at) && at > now && at <= now + 7 * DAY) out.push({ id: ID.pole, at, title: `Pole position: ${race && race.name ? race.name : "il GP"}`, body: "Le qualifiche sono finite: apri B&T e guarda chi parte davanti, con la griglia di partenza." });
+    if (isFinite(at) && at > now && at <= now + 7 * DAY) out.push({ id: ID.pole, at, p: PRIO.session, title: `Pole position: ${race && race.name ? race.name : "il GP"}`, body: "Le qualifiche sono finite: apri B&T e guarda chi parte davanti, con la griglia di partenza." });
   }
   // Metà gara, se non hai visto la partenza e non l'hai spento dal Profilo.
   const rs = (sessions || []).find(x => x && x.key === "RACE");
   if (rs && !startSeen && !(prefs && prefs.halfway === false)) {
     const at = Date.parse(rs.utc) + HALF_MS;
-    if (isFinite(at) && at > now && at <= now + 7 * DAY) out.push({ id: ID.half, at, title: `Metà gara: ${race && race.name ? race.name : "il GP"}`, body: "Ti sei perso la partenza? Apri B&T: chi è in testa, distacchi e chi ha già fermato." });
+    if (isFinite(at) && at > now && at <= now + 7 * DAY) out.push({ id: ID.half, at, p: PRIO.session, title: `Metà gara: ${race && race.name ? race.name : "il GP"}`, body: "Ti sei perso la partenza? Apri B&T: chi è in testa, distacchi e chi ha già fermato." });
   }
-  return out.filter(x => isFinite(x.at) && !quiet(x.at, q)).sort((a, b) => a.at - b.at);
+  // Un solo promemoria per giorno di Roma (dopo le ore di silenzio, così uno tolto non ne nasconde un altro).
+  const best = new Map();
+  for (const x of out.filter(x => isFinite(x.at) && !quiet(x.at, q))) {
+    const d = romeHM(x.at).day, c = best.get(d);
+    if (!c || x.p < c.p || (x.p === c.p && x.at < c.at)) best.set(d, x);
+  }
+  return [...best.values()].sort((a, b) => a.at - b.at).map(({ p, ...x }) => x);
 }
 
 // Programma i promemoria col plugin (null nel browser: niente). ask: chiedere il permesso se manca.

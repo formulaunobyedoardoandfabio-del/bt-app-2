@@ -42,11 +42,17 @@ async function announce(fetchImpl = (...a) => fetch(...a)) {
     const r = await fetchImpl(API + "push", { method: "POST" });
     let j = null;
     try { j = await r.json(); } catch (e) { j = null; }
-    if (j && j.ok) return { ok: true, sent: j.sent || 0, skipped: j.skipped || 0 };
+    if (j && j.ok) return { ok: true, sent: j.sent || 0, skipped: j.skipped || 0, ...(j.quiet ? { quiet: true } : {}), ...(j.daily ? { daily: true } : {}) };
     return { ok: false, reason: (j && j.reason) || "failed" };
   } catch (e) {
     return { ok: false, reason: "network" };
   }
 }
 
-module.exports = { sync, announce, TOPIC, CHANNEL, MSG };
+// 13/12: risposte "ok" ma senza invio (di notte, o già una oggi): la notifica resta nella campanella.
+const NOTE = {
+  quiet: "Notifica salvata nella campanella. Ai telefoni non parte tra le 22 e le 8.",
+  daily: "Notifica salvata nella campanella. Ai telefoni ne parte già una oggi: massimo una al giorno.",
+};
+
+module.exports = { sync, announce, TOPIC, CHANNEL, MSG, NOTE };
