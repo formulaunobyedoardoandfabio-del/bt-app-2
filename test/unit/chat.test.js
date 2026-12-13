@@ -259,6 +259,38 @@ t('profilo nella stanza: si manda entrando, una volta sola finché non cambia (e
   assert.strictEqual(c.fs('shared/bt-chat-generale').__arr[1].p, undefined);
 });
 
+// 13/12 (QA): un messaggio al massimo di 500 caratteri (lunghezza di JS: un'emoji ne conta 2), come le regole di Firestore.
+t('messaggio troppo lungo: 501 caratteri rifiutati con "too-long", 500 sì', async () => {
+  const c = ctx();
+  await assert.rejects(c.chat.send('generale', 'a'.repeat(501), ME), e => e.code === 'too-long' && e.message === 'Messaggio troppo lungo: al massimo 500 caratteri.');
+  assert.strictEqual(c.fs('shared/bt-chat-generale'), undefined, 'il messaggio troppo lungo non deve partire');
+  await assert.rejects(c.chat.send('generale', '😀'.repeat(251), ME), e => e.code === 'too-long');
+  await c.chat.send('generale', 'a'.repeat(500), ME);
+  await c.chat.send('generale', '  ' + 'b'.repeat(500) + '  ', ME);   // gli spazi ai lati non contano
+  await c.chat.send('generale', '😀'.repeat(250), ME);
+  assert.deepStrictEqual(c.fs('shared/bt-chat-generale').__arr.map(m => m.txt.length), [500, 500, 500]);
+  assert.strictEqual(CHAT_MSG['too-long'], 'Messaggio troppo lungo: al massimo 500 caratteri.');
+});
+
+t('link senza testo con un titolo lunghissimo: parte (titolo tagliato), non viene rifiutato', async () => {
+  const c = ctx();
+  await c.chat.send('generale', '', ME, { t: 'driver', id: 'leclerc', ti: 'L'.repeat(900) });
+  const m = c.fs('shared/bt-chat-generale').__arr[0];
+  assert.ok(m.txt.length > 0 && m.txt.length <= 500, 'txt: ' + m.txt.length);
+  assert.strictEqual(m.txt, m.k.ti);
+});
+
+t('segnalare un messaggio vecchio più lungo di 500 caratteri: la segnalazione parte col suo inizio', async () => {
+  const long = 'x'.repeat(900);
+  const c = ctx({ 'shared/bt-chat-generale': { __arr: [{ id: 'old1', user: 'Marco', aid: OTHER.aid, txt: long, t: NOW - 1000 }] } });
+  const [msg] = await c.chat.loadRoom('generale', ME);
+  assert.strictEqual(msg.text.length, 900);
+  await c.chat.report('generale', msg, ME);
+  const r = c.fs('shared/bt-chat-reports').__arr[0];
+  assert.strictEqual(r.txt, long.slice(0, 500));
+  assert.strictEqual(r.msgId, 'old1');
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {

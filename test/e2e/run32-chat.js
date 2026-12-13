@@ -129,6 +129,45 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
+  // 13/12 (QA): un messaggio vecchio lunghissimo (di prima del limite di 500) si vede in 8 righe con "Mostra tutto";
+  // una parola lunghissima va a capo dentro la bolla; il campo accetta al massimo 500 caratteri.
+  async 'messaggio di 900 caratteri: 8 righe con "Mostra tutto", che lo apre e lo richiude'(b) {
+    const long = ('Che gara ragazzi, ' + 'davvero incredibile la rimonta nel finale '.repeat(21)).slice(0, 900);
+    const word = 'https://esempio.it/' + 'x'.repeat(220);
+    const seed = { addDocs: { 'shared/bt-chat-generale': { __arr: [
+      { id: 'long1', user: 'Marco', aid: MARCO.aid, txt: long, t: T0 },
+      { id: 'word1', user: 'Marco', aid: MARCO.aid, txt: word, t: T0 + 1000 },
+      { id: 'short1', user: 'Giulia', aid: authorId('giulia@b.it'), txt: 'Ciao da Giulia', t: T0 + 2000 },
+    ] } } };
+    const { ctx, p, errs } = await open(b, { seed }); await login(p);
+    await openRoom(p);
+    const state = () => p.evaluate(() => {
+      const s = document.querySelector('[data-chat-bubble="long1"] [data-chat-text]'), btn = document.querySelector('[data-chat-bubble="long1"] [data-chat-more]');
+      const r = btn && btn.getBoundingClientRect();
+      return { h: s.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(s).lineHeight), full: s.textContent.length, btn: btn ? btn.textContent : null, exp: btn ? btn.getAttribute('aria-expanded') : null, tag: btn ? btn.tagName : null, seen: !!r && r.width > 0 && r.height > 0 };
+    });
+    const before = await state();
+    await tapSel(p, '[data-chat-bubble="long1"] [data-chat-more]'); await w(p, 200);
+    const opened = await state();
+    await tapSel(p, '[data-chat-bubble="long1"] [data-chat-more]'); await w(p, 200);
+    const closed = await state();
+    const other = await p.evaluate(() => {
+      const wb = document.querySelector('[data-chat-bubble="word1"]'), col = wb.parentElement.parentElement.getBoundingClientRect(), r = wb.getBoundingClientRect();
+      return { shortBtn: !!document.querySelector('[data-chat-bubble="short1"] [data-chat-more]'), wordFits: r.right <= col.right + 1 && wb.scrollWidth <= wb.clientWidth + 1, max: document.querySelector('input[placeholder="Scrivi un messaggio…"]').maxLength };
+    });
+    await ctx.close();
+    assert(before.full === 900, 'il testo intero deve restare nella pagina: ' + before.full);
+    assert(before.tag === 'BUTTON' && before.seen && before.btn === 'Mostra tutto' && before.exp === 'false', 'tasto prima: ' + JSON.stringify(before));
+    assert(before.h <= before.lh * 8 + 2 && before.h >= before.lh * 7, `chiuso deve essere alto 8 righe: ${before.h}px, riga ${before.lh}px`);
+    assert(opened.btn === 'Mostra meno' && opened.exp === 'true', 'tasto aperto: ' + JSON.stringify(opened));
+    assert(opened.h > before.h * 1.5, `aperto deve mostrare tutto: ${opened.h}px contro ${before.h}px`);
+    assert(closed.btn === 'Mostra tutto' && closed.exp === 'false' && Math.abs(closed.h - before.h) < 2, 'richiuso: ' + JSON.stringify(closed));
+    assert(!other.shortBtn, 'un messaggio corto non deve avere "Mostra tutto"');
+    assert(other.wordFits, 'la parola lunghissima esce dalla bolla');
+    assert(other.max === 500, 'il campo del messaggio deve accettare al massimo 500 caratteri: ' + other.max);
+    assert(!errs.length, errs.join(' | '));
+  },
+
   async 'eliminazione account: spariscono anche i suoi messaggi'(b) {
     const { ctx, p, errs } = await open(b);
     await tapText(p, 'REGISTRATI', { exact: true }); await w(p, 300);

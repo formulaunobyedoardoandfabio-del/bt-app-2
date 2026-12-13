@@ -461,8 +461,10 @@ function chatMsgToStore(text, me, now = Date.now(), link = null) {
   const medal = medalOk(me && me.medal), p = profOf(me && me.p), k = linkOf(link);
   return { id: uid(), user: me.name, aid: me.aid || "", txt: text, t: now, ...(medal ? { medal } : {}), ...(p ? { p } : {}), ...(k ? { k } : {}) };
 }
+// 13/12 (QA): il testo segnalato al massimo di 500 caratteri, come vogliono le regole di Firestore: un messaggio vecchio
+// più lungo (di prima del limite) si segnala lo stesso, col suo inizio.
 function reportToStore(roomId, msg, me, now = Date.now()) {
-  return { id: uid(), room: ROOM_OLD_KEY[roomId] || roomId, msgId: msg.id, txt: msg.text, author: msg.from, aid: msg.aid || "", by: me.name, byAid: me.aid || "", t: now };
+  return { id: uid(), room: ROOM_OLD_KEY[roomId] || roomId, msgId: msg.id, txt: String(msg.text || "").slice(0, 500), author: msg.from, aid: msg.aid || "", by: me.name, byAid: me.aid || "", t: now };
 }
 function reportFromStore(r) {
   const chatId = Object.keys(ROOM_OLD_KEY).find(k => ROOM_OLD_KEY[k] === r.room) || r.room;

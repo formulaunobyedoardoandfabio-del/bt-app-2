@@ -2165,3 +2165,21 @@ Cosa deve fare Edoardo: 1) incollare `docs/firestore.rules` nella console di Fir
 Premium vecchi" (subito: finché non lo premi chi aveva il Premium della 1.0 non lo vede). Serve FIREBASE_SERVICE_ACCOUNT
 su Vercel (c'è già per i pagamenti).
 Verified: `node test/unit/billing.test.js && node test/unit/play-verify.test.js && node test/unit/delete-account.test.js && node test/unit/payments-api.test.js && node test/unit/premium-migrate.test.js && node test/unit/account.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run86-pro-pagamenti run102-premium run70-sistemazioni run33-playstore run153-fanta-oscar run31-account` e le regole con l'emulatore (COMMON: RULES_OLD = regole del commit 8e9e1a3)
+
+## 13/12 Job 3: messaggi della chat al massimo di 500 caratteri (QA, Alta)
+Prima un messaggio non aveva limiti: uno enorme (fino a 1 MB) arrivava a tutti, rallentava la chat e poteva riempire
+il documento della stanza, così nessuno scriveva più.
+- App: il campo del messaggio accetta al massimo 500 caratteri; `Chat.send` (`src/services/chat.js`) rifiuta un testo
+  più lungo con "Messaggio troppo lungo: al massimo 500 caratteri." (codice `too-long`, anche come avviso). Il titolo
+  di un link mandato senza testo si taglia a 500, non si rifiuta. Una segnalazione porta al massimo i primi 500
+  caratteri del messaggio (`reportToStore` in `src/services/compat.js`), così si segnalano anche i messaggi vecchi lunghi.
+- Regole (`docs/firestore.rules`, shared/bt-chat-* e bt-chat-reports): il documento ha solo `__arr` (una lista); ogni
+  scrittura dell'utente aggiunge al massimo un elemento, una mappa con `txt` di al massimo 500 caratteri e `user` di al
+  massimo 60. Togliere elementi resta permesso; cancellare tutto il documento di una stanza ora lo fa solo l'admin
+  (nessuna delle due app lo faceva da utente). L'admin scrive come prima; i feedback (bt-feedback-*) come prima.
+  Con queste regole la 1.0 non riesce a mandare un messaggio di più di 500 caratteri (le dice "Messaggio non inviato").
+- Bolle: le parole lunghissime vanno a capo; un messaggio più alto di 8 righe (o più lungo di 600 caratteri, i vecchi)
+  si vede in 8 righe con "Mostra tutto" (tasto vero, aria-expanded) che lo apre e "Mostra meno" che lo richiude
+  (line-clamp, nessuna animazione).
+Cosa deve fare Edoardo: incollare `docs/firestore.rules` nella console di Firebase (Firestore, Regole, Pubblica).
+Verified: `node test/unit/chat.test.js && node test/unit/compat.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run32-chat run72-trofei-chat run74-chat-link run34-admin` e le regole con l'emulatore (COMMON: RULES_OLD = regole del commit c87b48e)

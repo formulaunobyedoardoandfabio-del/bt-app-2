@@ -8038,6 +8038,26 @@ function ChatProfileSheet({ msg, messages, trophyList = TROPHIES, myWon = {}, lo
 // messaggio) si apre la barra delle emoji; toccando di nuovo la propria la si toglie. Una per persona.
 const REACTION_NAMES = { "👍": "Mi piace", "❤️": "Cuore", "😂": "Risata", "😮": "Stupore", "😢": "Tristezza", "🙏": "Grazie" };
 const LONG_PRESS_MS = 450;
+// 13/12 (QA): un messaggio più alto di 8 righe (o più lungo di 600 caratteri: i messaggi vecchi, di prima del limite di
+// 500) si vede in 8 righe, con "Mostra tutto" che lo apre e "Mostra meno" che lo richiude. Taglio con line-clamp, senza
+// animare l'altezza. Sotto i 120 caratteri 8 righe non si riempiono: lì non si misura niente.
+const CHAT_CLAMP_LINES = 8, CHAT_CLAMP_MIN = 120, CHAT_CLAMP_LONG = 600;
+function ChatText({ text, style, inset = false }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [tall, setTall] = useState(false);
+  const can = text.length > CHAT_CLAMP_MIN;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (can && !open && el) setTall(el.scrollHeight > el.clientHeight + 1);
+  }, [text, can, open]);
+  const over = can && (tall || text.length > CHAT_CLAMP_LONG), shut = can && !open;
+  return <>
+    <span ref={ref} data-chat-text="" style={{ ...style, ...(shut ? { display: "-webkit-box", WebkitLineClamp: CHAT_CLAMP_LINES, WebkitBoxOrient: "vertical", overflow: "hidden" } : null) }}>{text}</span>
+    {over && <button className="press" data-chat-more="" aria-expanded={open ? "true" : "false"} onPointerDown={e => e.stopPropagation()} onClick={() => setOpen(o => !o)}
+      style={{ display: "block", minHeight: 28, padding: "4px 0 0", margin: inset ? "0 7px 3px" : 0, background: "none", fontFamily: F_BODY, fontWeight: 700, fontSize: 12.5, color: "#fff", textDecoration: "underline", textUnderlineOffset: 2 }}>{open ? "Mostra meno" : "Mostra tutto"}</button>}
+  </>;
+}
 function ChatThreadScreen({ since = 0, chat, onBack, onSend, isPremium, blocked = [], onReport, onBlock, onReact, trophyList = TROPHIES, myWon = {}, liveRace = null, pendingLink = null, onPendingUsed, onOpenLink }) {
   const [draft, setDraft] = useState("");
   const [menu, setMenu] = useState(null); // messaggio su cui ho aperto le opzioni e le reazioni
@@ -8099,10 +8119,10 @@ function ChatThreadScreen({ since = 0, chat, onBack, onSend, isPremium, blocked 
             </span>}
             <div data-chat-bubble={m.id} onPointerDown={e => holdStart(m, e)} onPointerMove={holdMove} onPointerUp={holdEnd} onPointerCancel={holdEnd} onPointerLeave={holdEnd}
               onContextMenu={e => { e.preventDefault(); if (canReact(m)) openMenu(m); }}
-              style={{ maxWidth: "78%", width: m.link ? "78%" : undefined, boxSizing: "border-box", padding: m.link ? 6 : "9px 13px", borderRadius: m.mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: m.mine ? C.accent : C.card, border: m.mine ? "none" : `1px solid ${C.border}`, userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}>
+              style={{ maxWidth: "78%", width: m.link ? "78%" : undefined, boxSizing: "border-box", padding: m.link ? 6 : "9px 13px", borderRadius: m.mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: m.mine ? C.accent : C.card, border: m.mine ? "none" : `1px solid ${C.border}`, overflowWrap: "anywhere", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}>
               {m.link && <ChatLinkCard k={m.link} prof={m.link.t === "profile" ? authorProf(m) : null} onOpen={String(m.id).startsWith("invio-") ? null : () => openLinkOf(m)} />}
               {!m.link && isBoxBox(m.text) ? <span data-radio-msg="" style={{ display: "block" }}><span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 9.5, letterSpacing: .8, color: m.mine ? "rgba(255,255,255,.8)" : "#9CC2FF", marginBottom: 3 }}>TEAM RADIO</span><span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="ps-wave" aria-hidden="true">{[0, .1, .2, .3, .15, .25].map((d, k) => <i key={k} style={{ animationDelay: d + "s", background: m.mine ? "#fff" : "#4C8DFF" }} />)}</span><span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: "#fff" }}>Box box!</span></span></span>
-              : (!m.link || (m.text && m.text !== m.link.ti)) && <span style={{ display: "block", padding: m.link ? "7px 7px 3px" : 0, fontFamily: F_BODY, fontSize: 13.5, color: "#fff", lineHeight: 1.4 }}>{m.text}</span>}
+              : (!m.link || (m.text && m.text !== m.link.ti)) && <ChatText text={m.text} inset={!!m.link} style={{ display: "block", padding: m.link ? "7px 7px 3px" : 0, fontFamily: F_BODY, fontSize: 13.5, color: "#fff", lineHeight: 1.4 }} />}
             </div>
             {m.reactions && m.reactions.length > 0 && (
               <button className="press" data-reactions={m.id} aria-label={"Reazioni: " + m.reactions.map(r => `${REACTION_NAMES[r.e] || r.e} ${r.n}`).join(", ")} onClick={() => { if (canReact(m)) openMenu(m); }}
@@ -8124,7 +8144,7 @@ function ChatThreadScreen({ since = 0, chat, onBack, onSend, isPremium, blocked 
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", borderTop: attach ? "none" : `1px solid ${C.border}`, flexShrink: 0 }}>
         <div style={{ flex: 1, display: "flex", alignItems: "center", padding: "11px 14px", borderRadius: 20, background: C.card, border: `1px solid ${C.border}` }}>
           <button className="press" data-link-btn="" aria-label="Manda un link dell'app" onClick={() => setPicking(true)} style={{ display: "flex", padding: 0, marginRight: 9, flexShrink: 0 }}><Icon name="link" size={17} color={C.muted} /></button>
-          <input value={draft} onChange={e => typed(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} placeholder="Scrivi un messaggio…" style={{ flex: 1, minWidth: 0, border: "none", background: "none", outline: "none", fontFamily: F_BODY, fontSize: 13.5, color: C.text }} />
+          <input value={draft} maxLength={500} onChange={e => typed(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} placeholder="Scrivi un messaggio…" style={{ flex: 1, minWidth: 0, border: "none", background: "none", outline: "none", fontFamily: F_BODY, fontSize: 13.5, color: C.text }} />
         </div>
         <button className="press" aria-label="Invia" onClick={send} style={{ width: 40, height: 40, borderRadius: "50%", background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <Icon name="send" size={16} color="#fff" sw={2} />
@@ -12886,7 +12906,7 @@ function App() {
       return true;
     }, e => {
       setChatMsgs(x => ({ ...x, [id]: (x[id] || []).filter(y => y.id !== temp.id) }));
-      showToast(e && e.code === "banned" ? CHAT_MSG.banned : CHAT_MSG.offline);
+      showToast(e && (e.code === "banned" || e.code === "too-long") ? CHAT_MSG[e.code] : CHAT_MSG.offline);
       return false;
     });
   };

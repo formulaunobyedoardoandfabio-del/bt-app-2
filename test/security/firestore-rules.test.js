@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const mod = n => require(process.env.EMU ? path.join(process.env.EMU, n) : n);
 const { initializeTestEnvironment, assertSucceeds, assertFails } = mod('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField } = mod('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, arrayUnion } = mod('firebase/firestore');
 
 const NEW = fs.readFileSync(process.env.RULES_NEW || path.join(__dirname, '../../docs/firestore.rules'), 'utf8');   // RULES_NEW: un'altra versione da provare
 const OLD = process.env.RULES_OLD ? fs.readFileSync(process.env.RULES_OLD, 'utf8') : null;
@@ -52,7 +52,21 @@ const CASES = [
   ['un utente cancella tutto il proprio profilo (Elimina account)', VIC, db => deleteDoc(doc(db, 'users', VIC.email)), 'si', 'seed-play'],
   ['noto: un utente riscrive tutta la chat generale', ATT, db => setDoc(doc(db, 'shared', 'bt-chat-generale'), { __arr: [] }), 'si', null, true],
   ['noto: un utente cambia la lega Fanta di altri', ATT, db => setDoc(doc(db, 'fanta', 'lega-altrui'), { members: {} }, { merge: true }), 'si', null, true],
+  // 13/12 (QA): chat. Si scrive come l'app: arrayUnion per aggiungere, la lista riscritta (transazione) per togliere.
+  // La stanza seminata ha CHAT_N messaggi, come una stanza vera piena.
+  ['chat: un utente aggiunge un messaggio di 500 caratteri a una stanza piena', VIC, db => setDoc(chatRef(db), { __arr: arrayUnion(chatMsg('nuovo', 'a'.repeat(500))) }, { merge: true }), 'si', 'seed-chat'],
+  ['chat: il primo messaggio di una stanza vuota', VIC, db => setDoc(chatRef(db), { __arr: arrayUnion(chatMsg('primo', 'Ciao')) }, { merge: true }), 'si'],
+  ['chat: un messaggio di 501 caratteri no', ATT, db => setDoc(chatRef(db), { __arr: arrayUnion(chatMsg('lungo', 'a'.repeat(501))) }, { merge: true }), 'no', 'seed-chat'],
+  ['chat: due messaggi in una scrittura no', ATT, db => setDoc(chatRef(db), { __arr: arrayUnion(chatMsg('d1', 'uno'), chatMsg('d2', 'due')) }, { merge: true }), 'no', 'seed-chat'],
+  ['chat: un nome (user) di 61 caratteri no', ATT, db => setDoc(chatRef(db), { __arr: arrayUnion({ ...chatMsg('n1', 'ciao'), user: 'N'.repeat(61) }) }, { merge: true }), 'no', 'seed-chat'],
+  ['chat: togliere messaggi (moderazione, reazioni, Elimina account) sì', VIC, db => setDoc(chatRef(db), { __arr: chatSeed().filter((m, i) => i % 3) }, { merge: true }), 'si', 'seed-chat'],
+  ['chat: un\'altra chiave oltre __arr no', ATT, db => setDoc(chatRef(db), { __arr: arrayUnion(chatMsg('x1', 'ciao')), extra: 'z'.repeat(1000) }, { merge: true }), 'no', 'seed-chat'],
+  ['chat: l\'admin scrive libero (più elementi, testi lunghi, altre chiavi)', ADM, db => setDoc(chatRef(db), { __arr: [chatMsg('a1', 'a'.repeat(2000)), chatMsg('a2', 'b')], nota: 'x' }, { merge: true }), 'si', 'seed-chat'],
 ];
+const CHAT_N = 1500;
+const chatRef = db => doc(db, 'shared', 'bt-chat-generale');
+const chatMsg = (id, txt) => ({ id, user: 'Vittima', aid: 'u0123456789abcdef', txt, t: 1765600000000 });
+const chatSeed = () => Array.from({ length: CHAT_N }, (_, i) => chatMsg('s' + i, 'Messaggio numero ' + i + ' della stanza piena, scritto per la prova.'));
 
 async function seed(env, kind) {
   await env.withSecurityRulesDisabled(async ctx => {
@@ -64,6 +78,7 @@ async function seed(env, kind) {
     if (kind === 'seed-stripe') await setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'stripe', stripeSubscriptionId: 'sub_1' }, { merge: true });
     if (kind === 'seed-play') await setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'play', premiumUntil: 1800000000000, plan: 'stagione', play: { status: 'active', until: 1800000000000 } }, { merge: true });
     if (kind === 'seed-purchase') await setDoc(doc(db, 'playPurchases', 'x'), { email: VIC.email, token: 'tok' });
+    if (kind === 'seed-chat') await setDoc(doc(db, 'shared', 'bt-chat-generale'), { __arr: chatSeed() });
   });
 }
 async function runAll(rules, label) {

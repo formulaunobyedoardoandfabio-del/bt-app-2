@@ -15,7 +15,11 @@ const CHAT_MSG = {
   "no-aid": "Non riesco a identificare con certezza chi ha scritto questo messaggio (è vecchio, senza l'ID dell'autore): sospendilo da un suo messaggio più recente.",
   reaction: "Reazione non riuscita: riprova.",
   "reaction-offline": "Reazione non salvata: controlla la connessione e riprova.",
+  "too-long": "Messaggio troppo lungo: al massimo 500 caratteri.",
 };
+// 13/12 (QA): un messaggio al massimo di 500 caratteri (lunghezza di JS), come vogliono anche le regole di Firestore
+// (docs/firestore.rules): prima uno solo, enorme, arrivava a tutti e poteva riempire la stanza.
+const MAX_TXT = 500;
 // 25/10: il profilo veloce (p: tifo, casco, trofei) va col messaggio solo quando cambia, o dopo una settimana, per
 // stanza: chi lo guarda prende l'ultimo messaggio dell'autore che ce l'ha. Ricordato sul telefono (bt-chat-p-<stanza>).
 const PROFILE_KEY = k => "bt-chat-p-" + k, PROFILE_REFRESH_MS = 7 * 86400000;
@@ -47,7 +51,9 @@ function createChat({ sg = FB.sg, sgStrict = FB.sgStrict, ss = FB.ss, sharedAppe
   // link: una cosa dell'app (C.linkOf); senza testo, al posto del testo il suo titolo (l'app di oggi vede solo quello).
   async function send(roomId, text, me, link = null) {
     const k = C.linkOf(link);
-    const txt = String(text || "").trim() || (k ? k.ti : "");
+    const own = String(text || "").trim();
+    if (own.length > MAX_TXT) throw mkErr("too-long");
+    const txt = own || (k ? k.ti.slice(0, MAX_TXT) : "");   // il titolo del link al posto del testo: tagliato, non rifiutato
     if (!txt) throw mkErr("empty");
     const key = keyOf(roomId);
     const banned = await read(BANNED_KEY);

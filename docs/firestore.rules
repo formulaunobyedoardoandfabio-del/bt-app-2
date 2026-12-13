@@ -78,11 +78,30 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // 13/12 (QA): chat e segnalazioni (shared/bt-chat-*, una lista __arr). Prima un utente poteva scriverci qualsiasi cosa:
+    // un messaggio enorme (fino a 1 MB) arrivava a tutti e poteva riempire la stanza, così nessuno scriveva più.
+    // Ora il documento ha solo __arr (una lista) e ogni scrittura aggiunge al massimo un elemento (un messaggio, una
+    // reazione, la voce del profilo o una segnalazione, come fanno con arrayUnion sia la 2.0 sia la 1.0): una mappa con
+    // txt (se c'è) di al massimo 500 caratteri e user (se c'è) di al massimo 60. Togliere elementi (moderazione, reazioni
+    // cambiate, Elimina account) resta permesso; cancellare tutto il documento ora lo fa solo l'admin.
+    function chatItemOk(x) {
+      return x is map
+        && (!('txt' in x) || (x.txt is string && x.txt.size() <= 500))
+        && (!('user' in x) || (x.user is string && x.user.size() <= 60));
+    }
+    function chatWriteOk() {
+      let d = request.resource.data;
+      let added = d.__arr.removeAll(resource == null ? [] : resource.data.get('__arr', []));
+      return d.keys().hasOnly(['__arr']) && d.__arr is list && added.size() <= 1
+        && (added.size() == 0 || chatItemOk(added[0]));
+    }
+
     // 6. SHARED: lettura per tutti; scrivono gli admin; chat, segnalazioni e feedback della 2.0 anche gli utenti
     match /shared/{doc} {
       allow read: if true;
       allow write: if isAdmin();
-      allow write: if isAuthenticated() && doc in ['bt-chat-generale', 'bt-chat-live-gara', 'bt-chat-fantaf1-talk', 'bt-chat-boxradio', 'bt-chat-paddocktalk', 'bt-chat', 'bt-chat-reports'];
+      allow create, update: if isAuthenticated() && doc in ['bt-chat-generale', 'bt-chat-live-gara', 'bt-chat-fantaf1-talk', 'bt-chat-boxradio', 'bt-chat-paddocktalk', 'bt-chat', 'bt-chat-reports']
+        && chatWriteOk();
       allow create: if doc.matches('bt-feedback-.*') && (request.resource.data.user == 'anonimo' || (hasEmail() && request.resource.data.user == myEmail()));
       allow delete: if doc.matches('bt-feedback-.*') && hasEmail() && resource.data.user == myEmail();
     }
