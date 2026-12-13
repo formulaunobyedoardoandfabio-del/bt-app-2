@@ -156,6 +156,8 @@ function createAccount({
 } = {}) {
   let current = null, admin = false, started = null, busy = 0;   // busy: accesso, uscita… in corso (li gestiscono loro)
   let adminKnown = false, retrying = null;   // admins/<email> letto davvero; rilettura del profilo in corso
+  // Iscrizione da finire: { email, uid, provider, name } fra loginWith (o login senza profilo) e completeSocial.
+  let pending = null;
   const listeners = [];
   // Le operazioni sull'account cambiano anche lo stato di Authentication: mentre lavorano, l'ascolto di start() le lascia fare.
   const op = fn => async (...args) => { busy++; try { return await fn(...args); } finally { busy--; } };
@@ -194,20 +196,27 @@ function createAccount({
   async function readAdmin(email) {
     try { admin = !!(await dbGet("admins", email)); adminKnown = true; } catch (e) { admin = false; adminKnown = false; }
   }
-  // Dopo l'accesso: profilo (users/<email>) e admin (admins/<email>). Se il profilo manca se ne crea uno minimo.
+  // Dopo l'accesso: profilo (users/<email>) e admin (admins/<email>). Se il profilo manca non se ne crea uno (vedi sotto).
   // Senza rete (l'account c'è, il profilo no) current ha loaded: false e nessun nome: mai la parte dell'email prima
   // della @, che finirebbe nei messaggi della chat (revisione della Fase B, C1). retry() lo rilegge.
   // 13/11 (accesso lento): profilo e admin si leggono insieme (prima uno dopo l'altro: un giro di rete in più); known =
   // il profilo appena scritto dall'iscrizione, che non si rilegge.
-  async function loadProfile(email, uid, known, { socialOnly = false } = {}) {
+  async function loadProfile(email, uid, known, { ask = false } = {}) {
     const adminRead = dbGet("admins", email).then(v => ({ ok: true, on: !!v }), () => ({ ok: false, on: false }));
     let doc;
     if (known) doc = known;
     else { try { doc = await dbGet("users", email); } catch (e) { doc = undefined; } }
     const aid = C.authorId(email);
-    // 30/11: entrato con Google o GitHub ma senza profilo = iscrizione lasciata a metà (manca la data di nascita, che
-    // serve per l'età): niente profilo minimo, si esce; al prossimo "Continua con Google" si finisce l'iscrizione.
-    if (doc === null && socialOnly) {
+    // Account senza profilo = iscrizione lasciata a metà: con Google o GitHub (30/11) o con email e password (13/12, QA:
+    // l'app chiusa fra Authentication e il profilo). Niente profilo minimo "Tifoso XXXX" senza data di nascita (l'età
+    // minima non si controllerebbe) né nome scelto. Dall'accesso con email e password (ask) si chiedono i dati che
+    // mancano come con Google ({ needProfile }, poi completeSocial; cancelSocial esce); alla riapertura dell'app si esce
+    // e al prossimo accesso si finisce l'iscrizione.
+    if (doc === null && ask) {
+      pending = { email, uid: uid || null, provider: "password", name: "" };
+      return { needProfile: true, email, name: "", provider: "password" };
+    }
+    if (doc === null) {
       try { const a = await getAuth(); if (a) await a.signOut(); } catch (e) {}
       if (social && social.signOut) social.signOut().catch(() => {});
       current = null; admin = false; adminKnown = false;
@@ -222,14 +231,7 @@ function createAccount({
       notify();
       return current;
     }
-    if (doc === null) {
-      const nm = "Tifoso " + aid.slice(1, 5).toUpperCase();
-      doc = { name: nm, email, ts: Date.now(), uid: uid || null, about: cleanAbout(null), app2: {} };   // 31/10: un campo per cosa
-      // Caso raro (profilo perso): la scrittura si aspetta, ma al massimo 4 secondi, così l'accesso non resta fermo.
-      let timer;
-      await Promise.race([dbSet("users", email, doc).catch(() => {}), new Promise(r => { timer = setTimeout(r, 4000); })]);
-      clearTimeout(timer);
-    } else if (doc.pw != null) {
+    if (doc.pw != null) {
       dbSet("users", email, { migrated: Date.now() }, { remove: ["pw"] }).catch(() => {});   // passaggio rimasto a metà
     }
     if (doc) doc = tidyProfile(email, doc);
@@ -338,6 +340,7 @@ function createAccount({
     const em = normEmail(email);
     if (!em || !pw) throw mkErr("empty");
     const auth = await needAuth();
+    pending = null;
     let res;
     try { res = await auth.signInWithEmailAndPassword(em, pw); }
     catch (e) {
@@ -358,7 +361,8 @@ function createAccount({
       const uid = res && res.user ? res.user.uid : null;
       try { await dbSet("users", em, { uid, migrated: Date.now() }, { remove: ["pw"] }); } catch (e3) { /* si riprova al prossimo accesso (loadProfile) */ }
     }
-    return loadProfile(em, res && res.user ? res.user.uid : null);
+    // Il profilo, o { needProfile: true, email, name, provider: "password" } se manca (iscrizione da finire).
+    return loadProfile(em, res && res.user ? res.user.uid : null, null, { ask: true });
   }
 
   async function register({ name, email, pw, pw2, about, adult } = {}) {
@@ -374,8 +378,15 @@ function createAccount({
     const auth = await needAuth();
     const { doc, protectedDoc } = await peekUser(em);
     if (doc || protectedDoc) throw mkErr("exists");
-    let res;
-    try { res = await auth.createUserWithEmailAndPassword(em, pw); } catch (e) { throw authErr(e); }
+    let res, orphan = false;
+    try { res = await auth.createUserWithEmailAndPassword(em, pw); }
+    catch (e) {
+      if (!e || e.code !== "auth/email-already-in-use") throw authErr(e);
+      // 13/12 (QA): l'account di Authentication c'è ma il profilo no (iscrizione interrotta fra i due passi): con la sua
+      // password si entra e si finisce l'iscrizione con i dati appena scritti; con un'altra resta "Email già registrata".
+      try { res = await auth.signInWithEmailAndPassword(em, pw); orphan = true; }
+      catch (e2) { const err2 = authErr(e2); throw err2.code === "wrong-password" ? mkErr("exists") : err2; }
+    }
     const uid = res && res.user ? res.user.uid : null;
     const profile = { name: nm, email: em, ts: Date.now(), uid, about: cleanAbout(about), app2: {} };   // 31/10: un campo per cosa
     // Il profilo si salva subito dopo Authentication: se non va al primo colpo si riprova una volta (18/10: creando
@@ -386,8 +397,10 @@ function createAccount({
       catch (e) { saveErr = e; if (i === 0) await new Promise(r => setTimeout(r, 1200)); }
     }
     if (saveErr) {
-      // Senza profilo l'account non serve: si toglie, così si può riprovare con la stessa email.
-      try { if (auth.currentUser) await auth.currentUser.delete(); } catch (e2) {}
+      // Senza profilo l'account non serve: si toglie, così si può riprovare con la stessa email. Quello che c'era già
+      // (orphan) non si cancella: si esce soltanto, e la prossima volta si riprova allo stesso modo.
+      if (orphan) { try { await auth.signOut(); } catch (e2) {} }
+      else { try { if (auth.currentUser) await auth.currentUser.delete(); } catch (e2) {} }
       throw mkErr("offline", "profilo/" + ((saveErr && (saveErr.code || saveErr.message)) || "errore"));
     }
     return loadProfile(em, uid, profile);
@@ -397,10 +410,10 @@ function createAccount({
   // Il profilo resta users/<email> come per tutti: chi aveva già un account con la stessa email ritrova i suoi dati.
   // La prima volta serve ancora la data di nascita (età minima) e il nome: loginWith risponde { needProfile } e
   // completeSocial crea il profilo; cancelSocial esce. Senza un'email (GitHub con l'email nascosta) non si entra.
+  // 13/12: lo stesso per chi entra con email e password e non ha il profilo (login → { needProfile }, provider "password").
   const SOCIAL = ["google.com", "github.com"];
   const providersOf = u => ((u && u.providerData) || []).map(p => p && p.providerId).filter(Boolean);
   const socialOnlyUser = u => { const ps = providersOf(u); return ps.length > 0 && !ps.includes("password") && ps.some(p => SOCIAL.includes(p)); };
-  let pending = null;   // { email, uid, provider, name } fra loginWith e completeSocial
   function socialErr(e) {
     const c = (e && e.code) || "", m = String((e && e.message) || "");
     if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request" || c === "auth/user-cancelled" || /cancel/i.test(m)) return mkErr("cancelled");
@@ -433,7 +446,8 @@ function createAccount({
     if (tooYoung(about)) throw mkErr("too-young");
     if (!validDate(about && about.birthDate)) throw mkErr("need-birth");
     const { email, uid, provider } = pending;
-    const profile = { name: nm, email, ts: Date.now(), uid, about: cleanAbout(about), app2: {}, via: provider };
+    // via: con che cosa si è iscritto (Google o GitHub); con email e password niente, come in register.
+    const profile = { name: nm, email, ts: Date.now(), uid, about: cleanAbout(about), app2: {}, ...(provider === "password" ? {} : { via: provider }) };
     let saveErr = null;
     for (let i = 0; i < 2; i++) {
       try { await dbSet("users", email, profile); saveErr = null; break; }
@@ -567,19 +581,19 @@ function createAccount({
           if (email && (!current || current.email !== email || current.offline)) {
             // 14/11: col profilo dell'ultima volta sul telefono l'app parte subito; quello vero arriva dopo (stessa
             // lettura che usa retry(), così chi riprova intanto non ne fa partire un'altra).
-            const socialOnly = socialOnlyUser(fbUser);   // 30/11: senza profilo = iscrizione con Google lasciata a metà
+            // Senza profilo (iscrizione lasciata a metà, con Google o con email) loadProfile esce: si finisce all'accesso.
             const quick = first && !current ? quickUser(email, fbUser.uid) : null;
             if (quick) {
               current = quick; admin = false; adminKnown = false;
               notify();
               first = false; res();
-              const load = loadProfile(email, fbUser.uid, null, { socialOnly });
+              const load = loadProfile(email, fbUser.uid);
               const mine = load.finally(() => { if (retrying === mine) retrying = null; });
               retrying = mine;
               await mine.catch(() => {});
               return;
             }
-            await loadProfile(email, fbUser.uid, null, { socialOnly });
+            await loadProfile(email, fbUser.uid);
           }
           else if (!email && current) { current = null; admin = false; adminKnown = false; notify(); }
           else if (first && !email) {

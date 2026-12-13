@@ -2207,7 +2207,17 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
     setErr(""); setInfo(""); setBusy(true); setAborts(0);
     if (onHold) onHold(true);   // l'app aspetta la fine della Shift Light prima di entrare
     try {
-      if (isLogin) await auth.login(email, pw);
+      if (isLogin) {
+        const r = await auth.login(email, pw);
+        // 13/12 (QA): account senza profilo (iscrizione interrotta): "Completa l'iscrizione", come la prima volta con Google.
+        if (r && r.needProfile) {
+          sending.current = false; setVanishing(false); setBusy(false);
+          if (onHold) onHold(false);
+          setSocial({ email: r.email, name: "", provider: r.provider || "password" });
+          setName("");
+          return;
+        }
+      }
       else await auth.register({ name, email, pw, pw2, about: { birth: birth ? Number(birth.slice(0, 4)) : null, follow: followOf(years), fan, years, ...(birth ? { birthDate: birth } : {}) } });   // 8/11: l'età dalla data
       if (passOn) auth.keepPass(keepF1).catch(() => {});   // non fa aspettare: il server lo salva intanto
       setShiftDone(true); fx.play("done"); fx.buzz("success");
@@ -2343,13 +2353,14 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
         <img ref={ledsRef} className="leds" src={LOGIN_ART.leds} alt="" width="1100" height="794" draggable="false" style={{ opacity: 0 }} />
         <img className="logo" src={LOGIN_ART.logo} alt="" width="1100" height="794" draggable="false" />
       </div></div>
+      {/* 13/12: lasciando "Completa l'iscrizione" o "Ultimo passo" da qui si esce da Authentication, come con Annulla */}
       {onBack && (
-        <button className="press topbtn" aria-label="Torna all'app" onClick={onBack} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
+        <button className="press topbtn" aria-label="Torna all'app" onClick={() => { if (social) cancelSocial(); onBack(); }} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
           <Icon name="back" size={15} color="#A1A1AA" /> Torna all'app
         </button>
       )}
       {onDoor && !onBack && (
-        <button className="press topbtn" aria-label="Torna all'entrata" data-login-door="" onClick={onDoor} style={{ width: 44, padding: 0, justifyContent: "center", borderRadius: "50%" }}>
+        <button className="press topbtn" aria-label="Torna all'entrata" data-login-door="" onClick={() => { if (social) cancelSocial(); onDoor(); }} style={{ width: 44, padding: 0, justifyContent: "center", borderRadius: "50%" }}>
           <Icon name="back" size={18} color="#fff" />
         </button>
       )}
@@ -2357,8 +2368,13 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
       <section ref={panelRef} className="panel" aria-label="Accesso">
         {social ? (
           <div data-social-finish={social.provider}>
-            <h1>Ultimo passo</h1>
-            <p className="lead">Entri con {SOCIAL_NAME[social.provider]} come <span style={{ overflowWrap: "anywhere" }}>{social.email}</span>. Scegli il nome che vedranno gli altri e scrivi la data di nascita.</p>
+            {social.provider === "password" ? <>
+              <h1>Completa l'iscrizione</h1>
+              <p className="lead">Manca qualche dato per finire l'iscrizione.</p>
+            </> : <>
+              <h1>Ultimo passo</h1>
+              <p className="lead">Entri con {SOCIAL_NAME[social.provider]} come <span style={{ overflowWrap: "anywhere" }}>{social.email}</span>. Scegli il nome che vedranno gli altri e scrivi la data di nascita.</p>
+            </>}
             <div className="f"><label htmlFor="socName">Nome</label><input id="socName" placeholder="Come ti chiamano al box" value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
             {aboutBox("soc")}
             {f1Toggle(false)}

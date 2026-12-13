@@ -2235,3 +2235,27 @@ Verified: `python3 -m py_compile scripts/prepare_android.py && node test/unit/pr
   la rete.
 Cosa deve fare Edoardo: niente da configurare (le regole di Firestore non cambiano).
 Verified: `node test/unit/appdata.test.js && node test/unit/chat.test.js && node test/unit/account.test.js && node test/unit/lettera.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run32-chat run86-pro-pagamenti run31-account`
+
+## 13/12 Job 14: iscrizione interrotta fra Authentication e il profilo (QA, Media)
+- Prima: con l'app chiusa fra i due passi dell'iscrizione con email (account di Authentication creato, users/<email>
+  no) l'accesso creava da solo un profilo minimo "Tifoso XXXX" senza data di nascita (età minima saltata, nome mai
+  scelto) e una nuova iscrizione con la stessa email diceva "Email già registrata".
+- Ora (src/services/account.js): l'accesso con email e password senza profilo (profilo letto e assente, non senza rete)
+  risponde `{ needProfile: true, email, name: "", provider: "password" }` come Google e GitHub; l'app (LoginScreen in
+  src/App.jsx) mostra la stessa schermata di "Ultimo passo" con titolo "Completa l'iscrizione" e la riga "Manca qualche
+  dato per finire l'iscrizione." (nome, data di nascita con le regole dell'età, da quanti anni segui la F1, che tifoso
+  sei); il profilo lo crea completeSocial (senza `via`). Annulla, il tasto indietro e le frecce in alto escono da
+  Authentication (le frecce anche per "Ultimo passo" di Google). Riaprendo l'app con la sessione di un account senza
+  profilo (email o Google) loadProfile esce, mai il profilo minimo: si finisce al prossimo accesso. Senza rete come
+  prima; il passaggio degli account della 1.0 (pw) come prima.
+- register(): se Authentication risponde email-already-in-use e il profilo non c'è, si prova ad entrare con la password
+  appena scritta: se va si crea il profilo con i dati dell'iscrizione (stessi due tentativi; se il profilo non si salva
+  si esce soltanto, l'account di prima non si cancella); con un'altra password resta "Email già registrata".
+- Prove: test/unit/account.test.js (6 casi nuovi; tolto quello del profilo "Tifoso XXXX", comportamento cambiato) e
+  test/e2e/run155-completa-iscrizione.js (account senza profilo nel Firebase finto: schermata, completamento, Annulla,
+  freccia, REGISTRATI sopra l'account).
+- Da guardare: con le regole pubblicate il 6/12 (users/<email> lo legge solo il proprietario) peekUser prima di entrare
+  riceve sempre permission-denied e register() risponde "Email già registrata" anche a un'email nuova (provato col
+  Firebase finto che rifiuta come le regole); il Firebase finto non applica le regole, quindi le prove non lo vedono.
+Cosa deve fare Edoardo: niente da configurare per questo lavoro (regole di Firestore invariate).
+Verified: `node test/unit/account.test.js && node test/unit/oauth-login.test.js && node test/unit/delete-account.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run155-completa-iscrizione run31-account run142-google-github`

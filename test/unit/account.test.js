@@ -489,13 +489,79 @@ t('profilo non letto: nome e "Su di te" non si possono cambiare (non si sovrascr
   assert.deepStrictEqual(fake.doc('users/a@b.it').about, { birth: null, follow: 2, fan: 'vivo' });
   assert.strictEqual(fake.doc('users/a@b.it').name, 'Tester');
 });
-t('profilo che manca: nome "Tifoso XXXX", mai la parte dell\'email prima della @', async () => {
-  const c = ctx({ users: { 'a@b.it': { pw: 'x', uid: 'uid-a' }, 'zeta.rossi@b.it': { pw: 'zzzzzz', uid: 'uid-z' } } });
-  const u = await make().login('zeta.rossi@b.it', 'zzzzzz');
-  assert.ok(/^Tifoso [0-9A-F]{4}$/.test(u.name), 'nome: ' + u.name);
-  assert.strictEqual(u.loaded, true);
-  assert.strictEqual(c.fs('users/zeta.rossi@b.it').name, u.name);
-  assert.ok(!/zeta/i.test(JSON.stringify(c.fs('users/zeta.rossi@b.it')).replace(/"email":"[^"]*"/, '')), 'parte dell\'email nel profilo');
+// 13/12 (QA): account di Authentication senza profilo (app chiusa fra i due passi dell'iscrizione). Prima l'accesso
+// creava da solo un profilo minimo "Tifoso XXXX" senza data di nascita (età minima saltata, nome mai scelto); ora si
+// chiedono i dati che mancano come con Google (needProfile → completeSocial) e la nuova iscrizione finisce quella interrotta.
+const ORPHAN = { 'a@b.it': { pw: 'x', uid: 'uid-a' }, 'zeta.rossi@b.it': { pw: 'zzzzzz12', uid: 'uid-z' } };
+const ABOUT = { birth: 2000, follow: 3, fan: 'vivo', years: 6, birthDate: '2000-05-04' };
+t('accesso con email senza profilo: needProfile (niente "Tifoso XXXX"), poi il profilo con nome e data di nascita', async () => {
+  const c = ctx({ users: ORPHAN });
+  const A = make();
+  const r = await A.login('zeta.rossi@b.it', 'zzzzzz12');
+  assert.deepStrictEqual([r.needProfile, r.email, r.provider], [true, 'zeta.rossi@b.it', 'password']);
+  assert.strictEqual(A.current(), null, 'non è ancora dentro');
+  assert.strictEqual(c.fs('users/zeta.rossi@b.it'), undefined, 'profilo minimo creato');
+  assert.strictEqual(c.auth().current, 'zeta.rossi@b.it', 'la sessione resta per finire l\'iscrizione');
+  await assert.rejects(A.completeSocial({ name: 'Zeta', about: { ...ABOUT, birthDate: null, birth: null } }), e => e.code === 'need-birth');
+  await assert.rejects(A.completeSocial({ name: '', about: ABOUT }), e => e.code === 'empty');
+  assert.strictEqual(c.fs('users/zeta.rossi@b.it'), undefined);
+  const done = await A.completeSocial({ name: 'Zeta', about: ABOUT });
+  assert.strictEqual(done.created, true);
+  assert.deepStrictEqual([A.current().name, A.current().loaded, A.current().uid], ['Zeta', true, 'uid-z']);
+  const doc = c.fs('users/zeta.rossi@b.it');
+  assert.deepStrictEqual([doc.name, doc.email, doc.uid, doc.about.birthDate, doc.about.birth, doc.via, doc.pw], ['Zeta', 'zeta.rossi@b.it', 'uid-z', '2000-05-04', 2000, undefined, undefined]);
+  // la volta dopo entra direttamente
+  await A.logout();
+  assert.strictEqual((await A.login('zeta.rossi@b.it', 'zzzzzz12')).name, 'Zeta');
+});
+t('accesso con email senza profilo: troppo giovane al completamento → rifiutato, niente profilo', async () => {
+  const c = ctx({ users: ORPHAN });
+  const A = make();
+  await A.login('zeta.rossi@b.it', 'zzzzzz12');
+  const young = new Date().getFullYear() - 10;
+  await assert.rejects(A.completeSocial({ name: 'Zeta', about: { ...ABOUT, birth: young, birthDate: young + '-01-01' } }), e => e.code === 'too-young');
+  assert.strictEqual(c.fs('users/zeta.rossi@b.it'), undefined, 'profilo creato a meno di 14 anni');
+  assert.strictEqual(A.current(), null);
+});
+t('accesso con email senza profilo: Annulla esce da Authentication; riaprendo l\'app con la sessione si esce', async () => {
+  const c = ctx({ users: ORPHAN });
+  let A = make();
+  await A.login('zeta.rossi@b.it', 'zzzzzz12');
+  await A.cancelSocial();
+  assert.strictEqual(c.auth().current, null, 'Annulla non esce');
+  await assert.rejects(A.completeSocial({ name: 'Zeta', about: ABOUT }), e => e.code === 'not-found');
+  // l'app chiusa con la sessione aperta e senza profilo: alla riapertura niente profilo minimo, si esce
+  await A.login('zeta.rossi@b.it', 'zzzzzz12');
+  A = make();
+  assert.strictEqual(await A.start(), null);
+  assert.strictEqual(c.fs('users/zeta.rossi@b.it'), undefined, 'profilo minimo creato alla riapertura');
+  assert.strictEqual(c.auth().current, null);
+});
+t('iscrizione sopra un account di Authentication senza profilo: con la sua password si crea il profilo', async () => {
+  const c = ctx({ users: ORPHAN });
+  const A = make();
+  const u = await A.register({ name: 'Zeta', email: 'Zeta.Rossi@b.it', pw: 'zzzzzz12', pw2: 'zzzzzz12', about: ABOUT });
+  assert.deepStrictEqual([u.name, u.email, u.loaded], ['Zeta', 'zeta.rossi@b.it', true]);
+  const doc = c.fs('users/zeta.rossi@b.it');
+  assert.deepStrictEqual([doc.name, doc.uid, doc.about.birthDate], ['Zeta', 'uid-z', '2000-05-04']);
+  assert.strictEqual(c.auth().users['zeta.rossi@b.it'].uid, 'uid-z', 'account di Authentication sostituito');
+  assert.strictEqual(A.current().email, 'zeta.rossi@b.it');
+});
+t('iscrizione sopra un account senza profilo: password diversa → "Email già registrata", niente toccato', async () => {
+  const c = ctx({ users: ORPHAN });
+  const A = make();
+  await assert.rejects(A.register({ name: 'Zeta', email: 'zeta.rossi@b.it', pw: 'altra1234', pw2: 'altra1234', about: ABOUT }), e => e.code === 'exists' && messageOf(e) === MESSAGES.exists);
+  assert.strictEqual(c.fs('users/zeta.rossi@b.it'), undefined);
+  assert.deepStrictEqual([c.auth().users['zeta.rossi@b.it'].pw, c.auth().current], ['zzzzzz12', null]);
+});
+t('iscrizione sopra un account senza profilo: profilo non salvato → si esce ma l\'account di prima resta', async () => {
+  const c = ctx({ users: ORPHAN });
+  c.fake.failWrites = true;
+  const A = make();
+  await assert.rejects(A.register({ name: 'Zeta', email: 'zeta.rossi@b.it', pw: 'zzzzzz12', pw2: 'zzzzzz12', about: ABOUT }), e => e.code === 'offline');
+  assert.ok(c.auth().users['zeta.rossi@b.it'], 'account di Authentication che c\'era già cancellato');
+  assert.strictEqual(c.auth().current, null, 'resta dentro senza profilo');
+  assert.strictEqual(A.current(), null);
 });
 t('profilo letto ma admins/<email> no: il Pannello Admin arriva al retry', async () => {
   ctx();
