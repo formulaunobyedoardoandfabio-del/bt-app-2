@@ -184,6 +184,18 @@ async function dbSet(col, id, data, { remove = [], fields = null } = {}) {
   const opts = Array.isArray(fields) && fields.length ? { mergeFields: fields.concat(remove) } : { merge: true };
   await track(withTimeout(d.collection(col).doc(id).set(payload, opts), WRITE_TIMEOUT));
 }
+// 13/12 (QA 19): legge e scrive un documento in una transazione (come sharedRemoveWhere). next(dati di adesso, null se
+// il documento non c'è) dà { data, fields } da scrivere (fields come in dbSet: ogni percorso intero), oppure null per
+// non scrivere niente. Firestore può richiamare next più volte se intanto il documento cambia. Senza rete rifiuta.
+async function dbTransact(col, id, next) {
+  const d = await needDb();
+  const ref = d.collection(col).doc(id);
+  await track(withTimeout(d.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const w = next(snap.exists ? snap.data() : null);
+    if (w) tx.set(ref, clone(w.data), Array.isArray(w.fields) && w.fields.length ? { mergeFields: w.fields } : { merge: true });
+  }), WRITE_TIMEOUT));
+}
 async function dbDelete(col, id) {
   const d = await needDb();
   await track(withTimeout(d.collection(col).doc(id).delete(), WRITE_TIMEOUT));
@@ -310,6 +322,6 @@ async function dropImage(ref) {
 module.exports = {
   errLog,
   FIREBASE_CONFIG, getDb, getAuth, isOnline, loadScript,
-  ss, sg, sgStrict, sd, dbGet, dbSet, dbDelete, dbQuery, sharedAppend, docAppend, sharedRemoveWhere, listOf, local,
+  ss, sg, sgStrict, sd, dbGet, dbSet, dbTransact, dbDelete, dbQuery, sharedAppend, docAppend, sharedRemoveWhere, listOf, local,
   IMG_REF, IMG_MAX_CHARS, compressImage, uploadImage, loadImage, dropImage,
 };

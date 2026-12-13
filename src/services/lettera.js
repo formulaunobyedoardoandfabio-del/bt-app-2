@@ -8,6 +8,9 @@ const PREFIX = "bt-lettera-";
 const TEXT_MAX = 600, SIGN_MAX = 40, TEXT_MIN = 3;
 const LETTERA_MSG = {
   offline: "Lettera non spedita: controlla la connessione e riprova.",
+  // 13/12 (QA 4): tempo scaduto senza rete. Firestore tiene la scrittura e la manda quando la rete torna; rispedendo si
+  // riscrive la stessa lettera (stesso id), quindi ne resta una sola.
+  queued: "Senza rete: la lettera parte appena torna la connessione. Puoi rispedirla: ne arriva una sola.",
   text: "Scrivi almeno un desiderio per spedirla.",
 };
 const mkErr = code => Object.assign(new Error(LETTERA_MSG[code] || code), { code });
@@ -29,7 +32,7 @@ function createLettera({ ss = FB.ss, dbQuery = FB.dbQuery, dbDelete = FB.dbDelet
       year: d.getUTCFullYear(),
     };
     try { await ss(PREFIX + letter.id, letter, true); }
-    catch (e) { throw mkErr("offline"); }
+    catch (e) { throw mkErr(e && e.code === "timeout" ? "queued" : "offline"); }
     return letter;
   }
   // Eliminazione dell'account: i documenti shared con user == email e il nome che comincia per bt-lettera-.

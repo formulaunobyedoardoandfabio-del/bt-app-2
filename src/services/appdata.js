@@ -140,6 +140,13 @@ const USER_KEYS = ["saved", "favTeam", "favDriver", "notifPrefs", "votes", "squa
   "theme", "sounds", "haptics", "helmet", "hidden", "trophies", "premium", "squadLog", "leagues", "holidays", "swipe", "autoLeagues", "promo", "pubHide", "look"];   // 22/11: look = icona e avvio   // 1/11: Pit Swipe (gusti, mazzo, serie, missioni, easter egg)   // 31/10: temi delle feste   // 31/10: FantaF1 vero
 const USER_SAVE_MS = 800;
 const pickUser = v => { const out = {}; if (isObj(v)) USER_KEYS.forEach(k => { if (v[k] !== undefined) out[k] = v[k]; }); return out; };
+// 13/12 (QA 19): lo stesso account su due telefoni. Ogni chiave si salva intera, quindi vince l'ultimo che salva e quello
+// che l'altro telefono aveva aggiunto si perdeva. Per le mappe di cose vinte da cui l'utente non toglie mai niente, il
+// salvataggio rilegge la chiave su Firebase in una transazione e aggiunge le voci che qui mancano. Solo i trofei vinti
+// ({ id: data in ms }): le altre chiavi sono impostazioni, scelte che si cambiano, liste da cui si toglie, oppure
+// (swipe, promo) oggetti con dentro anche contatori e date che un'unione renderebbe sbagliati.
+const GROW_KEYS = ["trophies"];
+const growMerge = (mine, remote) => (isObj(mine) && isObj(remote) ? { ...remote, ...mine } : mine);   // le voci di qui restano come sono
 // 13/11 (accesso lento): i dati personali stanno nel profilo (users/<email>.app2) che l'accesso ha appena letto: l'app li
 // prende da lì invece di rileggere lo stesso documento. In copia: cambiarli non tocca il profilo.
 const userDataOf = app2 => pickUser(isObj(app2) ? clone(app2) : null);
@@ -175,6 +182,7 @@ function createAppData({ fb = FB } = {}) {
   const base = new Map();
   const pending = new Map();        // email → { patch, timer, waiters }
   const writing = new Map();        // email → scrittura dei dati personali già partita
+  const inflight = new Map();       // 13/12: email → [chiavi di ogni scrittura partita e non ancora finita]
   const frozen = new Set();         // 12/12: account in eliminazione (freezeUserData): niente salvataggi
   const docsOf = kinds => [...new Set(kinds.flatMap(k => KINDS[k].docs))];
   const isFresh = kind => KINDS[kind].docs.every(d => base.has(d));
@@ -303,21 +311,56 @@ function createAppData({ fb = FB } = {}) {
     if (!p) return;
     pending.delete(email); clearTimeout(p.timer);
     if (frozen.has(email)) { p.waiters.forEach(w => w.rej(mkErr("frozen"))); return; }
+    const keys = Object.keys(p.patch), flying = inflight.get(email) || [];
+    flying.push(keys); inflight.set(email, flying);
+    // Scrittura finita: le chiavi non sono più in volo (prima di avvisare chi aspetta; se non è riuscita sono già
+    // tornate in attesa).
+    const landed = () => {
+      flying.splice(flying.indexOf(keys), 1);
+      if (!flying.length && inflight.get(email) === flying) inflight.delete(email);
+    };
     const job = (async () => {
       try {
         // 14/11: ogni chiave dei dati personali si scrive intera (mergeFields), così quello che si toglie sparisce davvero.
-        const keys = Object.keys(p.patch), plain = keys.every(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
-        await fb.dbSet("users", email, { app2: p.patch }, plain && keys.length ? { fields: keys.map(k => "app2." + k) } : {});
+        const plain = keys.every(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
+        // 13/12 (QA 19): le chiavi che crescono soltanto (GROW_KEYS) si uniscono a quelle su Firebase in una transazione.
+        const grow = plain ? keys.filter(k => GROW_KEYS.includes(k)) : [], rest = keys.filter(k => !grow.includes(k));
+        const writes = [];
+        if (rest.length || !grow.length) {
+          const data = { app2: Object.fromEntries(rest.map(k => [k, p.patch[k]])) };
+          writes.push(fb.dbSet("users", email, data, plain && rest.length ? { fields: rest.map(k => "app2." + k) } : {}));
+        }
+        if (grow.length) writes.push(fb.dbTransact("users", email, cur => {
+          if (frozen.has(email)) return null;   // account in eliminazione: non si scrive niente
+          const now = isObj(cur) && isObj(cur.app2) ? cur.app2 : {};
+          return { data: { app2: Object.fromEntries(grow.map(k => [k, growMerge(p.patch[k], now[k])])) }, fields: grow.map(k => "app2." + k) };
+        }));
+        const bad = (await Promise.allSettled(writes)).find(r => r.status === "rejected");
+        if (bad) throw bad.reason;
+        landed();
         p.waiters.forEach(w => w.res());
       } catch (e) {
         const cur = pending.get(email);   // modifiche arrivate intanto: le più nuove valgono di più
         if (cur) cur.patch = { ...p.patch, ...cur.patch };
         else if (!frozen.has(email)) pending.set(email, { patch: p.patch, timer: null, waiters: [] });
+        landed();
         p.waiters.forEach(w => w.rej(e));
       }
     })();
     writing.set(email, job);
     try { await job; } finally { if (writing.get(email) === job) writing.delete(email); }
+  }
+  // 13/12 (QA 19): chiavi dei dati personali che questo telefono deve ancora salvare (in attesa o in scrittura).
+  const pendingKeys = email => {
+    const p = pending.get(email);
+    return [...new Set([...(p ? Object.keys(p.patch) : []), ...(inflight.get(email) || []).flat()])];
+  };
+  // Rilettura al ritorno nell'app (lo stesso account su un altro telefono): i dati personali come sono adesso su
+  // Firebase, senza le chiavi che questo telefono deve ancora salvare, che tengono il valore di qui.
+  async function reloadUserData(email) {
+    const data = await loadUserData(email);
+    pendingKeys(email).forEach(k => { delete data[k]; });
+    return data;
   }
   // Salva subito quello che è in attesa (per esempio prima di uscire dall'account).
   const flushUserData = () => Promise.all([...pending.keys()].map(writeUser));
@@ -346,7 +389,7 @@ function createAppData({ fb = FB } = {}) {
     await fb.dbSet("users", email, { app2: {} });
   }
 
-  return { loadShared, sharedCached, staleKinds, saveShared, ensureTrophyDoc, appendNotif, removeNotif, loadBluff, tagBluff, untagBluff, loadUserData, saveUserData, flushUserData, cancelUserData, clearUserData, freezeUserData, unfreezeUserData };
+  return { loadShared, sharedCached, staleKinds, saveShared, ensureTrophyDoc, appendNotif, removeNotif, loadBluff, tagBluff, untagBluff, loadUserData, reloadUserData, pendingKeys, saveUserData, flushUserData, cancelUserData, clearUserData, freezeUserData, unfreezeUserData };
 }
 
 // I valori di serie di tutti i contenuti, già convertiti per l'app: quelli che si vedono finché Firebase non risponde.
@@ -356,4 +399,4 @@ function sharedDefaults(now = Date.now()) {
   return values;
 }
 
-module.exports = { D_NEWS, SHARED_DOCS, KINDS, USER_KEYS, USER_SAVE_MS, SHARED_CACHE_DOC_MAX, sharedDefaults, userDataOf, createAppData, ...createAppData() };
+module.exports = { D_NEWS, SHARED_DOCS, KINDS, USER_KEYS, GROW_KEYS, USER_SAVE_MS, SHARED_CACHE_DOC_MAX, sharedDefaults, userDataOf, createAppData, ...createAppData() };

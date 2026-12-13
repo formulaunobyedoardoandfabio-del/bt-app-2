@@ -9,6 +9,9 @@ const C = require("./compat");
 const CHAT_MSG = {
   banned: "Non puoi più scrivere in chat: il tuo account è stato sospeso per violazione delle regole.",
   offline: "Messaggio non inviato: controlla la connessione e riprova.",
+  // 13/12 (QA 4): invio in tempo scaduto (senza rete). Firestore tiene la scrittura e la manda quando la rete torna: il
+  // messaggio può arrivare lo stesso. Rimandarlo non lo raddoppia (failedSends: stesso messaggio, arrayUnion).
+  queued: "Senza rete: il messaggio parte appena torna la connessione. Se non lo vedi, rimandalo.",
   reported: "Segnalazione inviata: la controlleremo al più presto. Grazie!",
   "report-failed": "Segnalazione non inviata: controlla la connessione e riprova.",
   empty: "Nessun messaggio: scrivi tu il primo!",
@@ -65,7 +68,8 @@ function createChat({ sg = FB.sg, sgStrict = FB.sgStrict, ss = FB.ss, sharedAppe
       const sent = local.get(PROFILE_KEY(key));
       if (m.p && sent && sent.j === JSON.stringify(m.p) && now() - (sent.t || 0) < PROFILE_REFRESH_MS) delete m.p;
     }
-    try { await sharedAppend(key, m); } catch (e) { failedSends.set(key, m); throw mkErr("offline"); }
+    // Solo il tempo scaduto lascia la scrittura in coda; senza Firebase caricato ("offline") o rifiutata non parte più.
+    try { await sharedAppend(key, m); } catch (e) { failedSends.set(key, m); throw mkErr(e && e.code === "timeout" ? "queued" : "offline"); }
     failedSends.delete(key);
     if (m.p) local.set(PROFILE_KEY(key), { j: JSON.stringify(m.p), t: m.t });
     return C.chatFromStore([m], me)[0];

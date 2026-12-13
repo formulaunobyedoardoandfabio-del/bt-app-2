@@ -37,13 +37,21 @@ t('da ospite: user "anonimo", niente nome; testo tagliato a 600 caratteri, firma
   assert.strictEqual(d.sign.length, 40);
 });
 
-t('senza testo non parte (codice "text"); senza rete rifiuta con "offline" e niente documento', async () => {
+// 13/12 (QA 4): senza rete Firestore tiene la scrittura e dopo 20 s l'app smette di aspettare: la lettera parte lo stesso
+// quando torna la rete, e rispedita dallo schermo (stesso id) resta una. Senza Firebase caricato non parte niente.
+t('senza testo non parte (codice "text"); senza rete tempo scaduto "queued": arriva quando torna la rete, rispedita resta una', async () => {
   const c = ctx();
   for (const text of ['', '   ', 'ok']) await assert.rejects(c.lt.send({ text }), e => e.code === 'text');
   c.fake.offline = true;
-  await assert.rejects(c.lt.send({ text: 'vorrei la tuta della mia scuderia' }), e => e.code === 'offline' && e.message === LETTERA_MSG.offline);
+  await assert.rejects(c.lt.send({ text: 'vorrei la tuta della mia scuderia', id: 'lett01' }), e => e.code === 'queued' && e.message === LETTERA_MSG.queued);
+  assert.strictEqual(c.letters().length, 0, 'senza rete non è ancora arrivata');
   c.fake.offline = false;
-  assert.strictEqual(c.letters().length, 0);
+  await new Promise(r => setTimeout(r, 30));
+  assert.strictEqual(c.letters().length, 1, 'tornata la rete la lettera arriva lo stesso');
+  await c.lt.send({ text: 'vorrei la tuta della mia scuderia', id: 'lett01' });
+  assert.strictEqual(c.letters().length, 1, 'rispedita: sempre una lettera');
+  const off = createLettera({ ...F, now: () => NOW, ss: async () => { throw Object.assign(new Error('offline'), { code: 'offline' }); } });
+  await assert.rejects(off.send({ text: 'vorrei la tuta della mia scuderia' }), e => e.code === 'offline' && e.message === LETTERA_MSG.offline);
 });
 
 t('eliminazione account: cleanupFor toglie solo le lettere con user == email', async () => {

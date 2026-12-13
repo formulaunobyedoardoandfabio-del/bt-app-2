@@ -2215,3 +2215,23 @@ in basso e numeri grandi si sovrapponevano.
   "Riempi" si tagliano; il Fanta e il Wrapped non sono ancora nella prova.
 Cosa deve fare Edoardo: niente da configurare; il limite al 130% vale dal prossimo APK.
 Verified: `python3 -m py_compile scripts/prepare_android.py && node test/unit/prepare-android-icons.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run154-testo-grande run62-podio run128-trackside run144-copertine-gp run147-mappa-app run15 run22 run87-campione run133-a-capo`
+
+## 13/12 Job 4 + 19: invii senza rete e lo stesso account su due telefoni (QA, Media)
+- Senza rete (4): Firestore tiene una scrittura in coda e la manda quando la rete torna, anche dopo i 20 secondi in cui
+  l'app smette di aspettare. Dove rimandare non raddoppia niente, il tempo scaduto (codice "timeout") ora dice la verità:
+  chat "Senza rete: il messaggio parte appena torna la connessione. Se non lo vedi, rimandalo." (CHAT_MSG.queued),
+  Lettera a Babbo Natale (LETTERA_MSG.queued: rispedendo dallo schermo resta lo stesso id) e notifica dell'admin
+  (NOTIF_QUEUED in App.jsx). Rifiutato dalle regole o senza Firebase caricato resta il testo di prima ("Messaggio non
+  inviato: controlla la connessione e riprova."). Restano col testo di prima anche segnalazioni e reazioni della chat,
+  feedback (id nuovo a ogni invio), "Non salvato" dell'admin e del nome nel Profilo, Rilevatore di bluff.
+- Due telefoni (19), ritorno nell'app: dopo più di 60 secondi via (appStateChange nell'APK, visibilitychange sul web) si
+  rileggono profilo (Account.reload) e dati personali (AppData.reloadUserData). Le chiavi che questo telefono deve ancora
+  salvare (AppData.pendingKeys: in attesa o in scrittura) e quelle cambiate e non ancora mandate tengono il valore di
+  qui. Niente ascolto in tempo reale e niente letture a giro fisso.
+- Due telefoni (19), trofei: app2.trophies (GROW_KEYS in appdata.js) si salva in una transazione (firebase.dbTransact)
+  che rilegge i trofei su Firebase e aggiunge quelli che qui mancano: due trofei vinti su due telefoni restano tutti e
+  due. Le altre chiavi si scrivono intere come prima (vince l'ultimo che salva). "Elimina account" ferma anche la
+  transazione. Senza rete la transazione non va in coda: resta in attesa e riparte al giro di ogni minuto o quando torna
+  la rete.
+Cosa deve fare Edoardo: niente da configurare (le regole di Firestore non cambiano).
+Verified: `node test/unit/appdata.test.js && node test/unit/chat.test.js && node test/unit/account.test.js && node test/unit/lettera.test.js && node test/build-test.js && JOBS=1 bash test/logs/run-some.sh run32-chat run86-pro-pagamenti run31-account`

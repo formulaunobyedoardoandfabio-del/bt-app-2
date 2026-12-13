@@ -10811,6 +10811,11 @@ const legacyPlayOk = (s, em, now) => !(s && s.em === em && Number.isFinite(s.at)
 // Dati dell'account che restano anche sul telefono: uscendo dall'account non tornano quelli di serie.
 const PHONE_KEYS =["theme", "sounds", "haptics", "look"];
 const NOT_SAVED = "Non salvato: controlla la connessione e riprova.";
+// 13/12 (QA 4): notifica dell'admin in tempo scaduto (senza rete): Firestore la tiene e la scrive quando la rete torna.
+// Rimandarla non la raddoppia (AppData.appendNotif: stesso id) e la fa arrivare anche ai telefoni.
+const NOTIF_QUEUED = "Senza rete: la notifica va nella campanella appena torna la connessione. Rimandala per avvisare anche i telefoni.";
+// 13/12 (QA 19): tornando nell'app dopo più di 60 secondi si rileggono i dati dell'account (stesso account su due telefoni).
+const RESUME_RELOAD_MS = 60000;
 const USER_WAIT = "I tuoi dati non sono ancora arrivati: controlla la connessione e riprova tra poco.";
 const DATA_CHANGED = "Non salvato: nel frattempo i dati sono stati cambiati. Ora vedi quelli aggiornati: rifai la modifica e salva di nuovo.";
 const OFFLINE_LINE = "Sei offline: alcuni contenuti potrebbero non essere aggiornati.";
@@ -12011,6 +12016,32 @@ function App() {
     userReady.current = true;
     setUserLoaded(em); setPremLoaded(em);
   }, () => {});   // senza rete i dati restano in memoria: si riprova alla prossima rilettura
+  // 13/12 (QA 19): lo stesso account su due telefoni. Il profilo non si ascolta in tempo reale: tornando nell'app dopo
+  // più di RESUME_RELOAD_MS via (appStateChange nell'APK, visibilitychange sul web) si rileggono profilo e dati personali.
+  // Restano quelli di qui le chiavi che questo telefono deve ancora salvare (AppData.reloadUserData toglie quelle in
+  // attesa o in scrittura) e quelle cambiate qui ma non ancora passate al salvataggio (diverse da userSnap).
+  const awayAt = useRef(0), awayRef = useRef(null);
+  awayRef.current = hidden => {
+    if (hidden) { if (!awayAt.current) awayAt.current = Date.now(); return; }
+    const t = awayAt.current, em = userEmailRef.current;
+    awayAt.current = 0;
+    if (!t || Date.now() - t <= RESUME_RELOAD_MS || !em || !userReady.current) return;
+    Account.reload().catch(() => {});
+    AppData.reloadUserData(em).then(data => {
+      if (userEmailRef.current !== em || !userReady.current) return;
+      const cur = userValsRef.current;
+      AppData.USER_KEYS.forEach(k => {
+        const j = JSON.stringify(data[k]);
+        if (data[k] === undefined || j === userSnap.current[k] || JSON.stringify(cur[k]) !== userSnap.current[k]) return;
+        userSet[k](data[k]); userSnap.current[k] = j;
+      });
+    }, () => {});   // senza rete resta quello di prima
+  };
+  useEffect(() => {
+    const vis = () => awayRef.current(document.hidden);
+    document.addEventListener("visibilitychange", vis);
+    return () => document.removeEventListener("visibilitychange", vis);
+  }, []);
   // FantaF1 vero (31/10): a ogni cambio della squadra (completa, coi dati dell'account arrivati) una voce nella storia,
   // salvata nell'account e mandata alle mie leghe; leghe e risultati veri si rileggono aprendo FANTA.
   const fantaUserReady = !!userEmail && userLoaded === userEmail;
@@ -12533,7 +12564,7 @@ function App() {
       setNotifsRaw(l => [...l, n]);
       Push.announce().then(r => showToast(r.ok ? (r.sent ? "Notifica mandata anche ai telefoni" : "Notifica salvata nella campanella") : (Push.MSG[r.reason] || Push.MSG.failed)));
       return true;
-    }, () => { showToast(NOT_SAVED); return false; });
+    }, e => { showToast(e && e.code === "timeout" ? NOTIF_QUEUED : NOT_SAVED); return false; });
   const deleteNotif = id => AppData.removeNotif(id)
     .then(() => { setNotifsRaw(l => l.filter(n => String(n.id) !== String(id))); return true; }, () => { showToast(NOT_SAVED); return false; });
 
@@ -12908,7 +12939,7 @@ function App() {
       return true;
     }, e => {
       setChatMsgs(x => ({ ...x, [id]: (x[id] || []).filter(y => y.id !== temp.id) }));
-      showToast(e && (e.code === "banned" || e.code === "too-long") ? CHAT_MSG[e.code] : CHAT_MSG.offline);
+      showToast(e && (e.code === "banned" || e.code === "too-long" || e.code === "queued") ? CHAT_MSG[e.code] : CHAT_MSG.offline);
       return false;
     });
   };
@@ -13248,9 +13279,10 @@ function App() {
       A.addListener("backButton", () => backRef.current()),
       A.addListener("appStateChange", st => {
         if (!st) return;
-        if (!st.isActive) { local.set(OPENS_KEY, { ...(local.get(OPENS_KEY) || {}), away: Date.now() }); return; }
+        if (!st.isActive) { local.set(OPENS_KEY, { ...(local.get(OPENS_KEY) || {}), away: Date.now() }); awayRef.current(true); return; }
         hideStatusBar();
         reconnectRef.current();   // di ritorno nell'app: si rilegge quello che manca
+        awayRef.current(false);   // 13/12 (QA 19): via più di 60 s: si rilegge l'account (cambiato su un altro telefono)
         if (nowMs() - playSyncAt.current >= 60000) playSyncRef.current();   // 12/12 revisione B: acquisti di Google Play completati intanto
         const o = local.get(OPENS_KEY) || {};
         if (o.away && Date.now() - o.away >= NEW_VISIT_AWAY_MS) { const ask = countVisit(); if (ask) setFeedbackAsk(ask); }

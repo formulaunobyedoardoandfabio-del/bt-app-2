@@ -65,11 +65,21 @@ t('messaggio rimandato dopo un invio andato male (ma arrivato lo stesso): uno so
   const F = require('../../src/services/firebase');
   let calls = 0;
   const chat = createChat({ ...F, now: () => NOW, sharedAppend: async (k, item) => { calls++; await F.sharedAppend(k, item); if (calls === 1) throw Object.assign(new Error('timeout'), { code: 'timeout' }); } });
-  await assert.rejects(chat.send('generale', 'Forza!', ME), e => e.code === 'offline');
+  // 13/12 (QA 4): il tempo scaduto lascia la scrittura in coda in Firestore, quindi l'avviso dice che può partire ancora.
+  await assert.rejects(chat.send('generale', 'Forza!', ME), e => e.code === 'queued' && e.message === CHAT_MSG.queued);
+  assert.strictEqual(CHAT_MSG.queued, 'Senza rete: il messaggio parte appena torna la connessione. Se non lo vedi, rimandalo.');
   await chat.send('generale', 'Forza!', ME);
   assert.strictEqual(c.fs('shared/bt-chat-generale').__arr.length, 1, JSON.stringify(c.fs('shared/bt-chat-generale')));
   await chat.send('generale', 'Forza!', ME);   // riscritto dopo un invio riuscito: è un messaggio nuovo
   assert.strictEqual(c.fs('shared/bt-chat-generale').__arr.length, 2);
+});
+t('13/12 invio rifiutato dalle regole o senza Firebase caricato: resta "Messaggio non inviato" (non parte più)', async () => {
+  ctx();
+  const F = require('../../src/services/firebase');
+  for (const code of ['permission-denied', 'offline']) {
+    const chat = createChat({ ...F, now: () => NOW, sharedAppend: async () => { throw Object.assign(new Error(code), { code }); } });
+    await assert.rejects(chat.send('generale', 'Forza!', ME), e => e.code === 'offline' && e.message === CHAT_MSG.offline, code);
+  }
 });
 t('segnalazione una sola volta per messaggio e utente', async () => {
   const c = ctx();

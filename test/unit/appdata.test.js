@@ -556,6 +556,88 @@ t('saveUserData senza rete: rifiuta e riprova con la modifica dopo', async () =>
   assert.deepStrictEqual(firebase.__fake.doc('users/a@b.it').app2, { saved: ['n1'], favDriver: 'leclerc' });
 });
 
+// 13/12 (QA 19): lo stesso account su due telefoni. Ogni chiave si salvava intera: se tutti e due vincevano un trofeo,
+// restava solo quello dell'ultimo che salvava. I trofei (GROW_KEYS) ora si uniscono a quelli su Firebase.
+const TWO = { 'users/a@b.it': { email: 'a@b.it', name: 'A', app2: { trophies: { pitcrew: 1 }, favTeam: 'ferrari', saved: ['n1'] } } };
+t('13/12 due telefoni vincono trofei diversi: restano tutti e due (unione in una transazione)', async () => {
+  const { firebase } = seed(TWO);
+  const A = D.createAppData(), B = D.createAppData();   // due telefoni, ognuno coi suoi dati letti all'accesso
+  const a = await A.loadUserData('a@b.it'), b = await B.loadUserData('a@b.it');
+  await A.saveUserData('a@b.it', { trophies: { ...a.trophies, radar: 2 } }, 0);
+  await B.saveUserData('a@b.it', { trophies: { ...b.trophies, sgasata: 3 } }, 0);
+  const doc = firebase.__fake.doc('users/a@b.it');
+  assert.deepStrictEqual(doc.app2.trophies, { pitcrew: 1, radar: 2, sgasata: 3 }, 'trofei: ' + JSON.stringify(doc.app2.trophies));
+  assert.strictEqual(doc.app2.favTeam, 'ferrari'); assert.strictEqual(doc.name, 'A');
+  assert.deepStrictEqual(D.GROW_KEYS, ['trophies']);
+  // insieme a una chiave normale nello stesso salvataggio: tutte e due scritte, la data di un trofeo di qui resta la sua
+  await A.saveUserData('a@b.it', { trophies: { pitcrew: 9, radar: 2 }, favDriver: 'leclerc' }, 0);
+  const d2 = firebase.__fake.doc('users/a@b.it').app2;
+  assert.deepStrictEqual(d2.trophies, { pitcrew: 9, radar: 2, sgasata: 3 });
+  assert.strictEqual(d2.favDriver, 'leclerc');
+});
+
+t('13/12 due telefoni su una chiave normale (squadra del cuore, notizie salvate): vince l\'ultimo, come prima', async () => {
+  const { firebase } = seed(TWO);
+  const A = D.createAppData(), B = D.createAppData();
+  await A.saveUserData('a@b.it', { favTeam: 'mclaren', saved: ['n1', 'n2'] }, 0);
+  await B.saveUserData('a@b.it', { favTeam: 'williams', saved: ['n3'] }, 0);
+  const app2 = firebase.__fake.doc('users/a@b.it').app2;
+  assert.strictEqual(app2.favTeam, 'williams');
+  assert.deepStrictEqual(app2.saved, ['n3'], 'una lista che l\'utente cambia non si unisce');
+  assert.deepStrictEqual(app2.trophies, { pitcrew: 1 });
+});
+
+t('13/12 Elimina account: i trofei non si salvano più, neanche con la transazione già partita', async () => {
+  const { firebase } = seed(TWO);
+  const A = D.createAppData();
+  const pend = A.saveUserData('a@b.it', { trophies: { pitcrew: 1, radar: 2 } }, 50);
+  await A.freezeUserData('a@b.it');
+  await assert.rejects(pend, e => e.code === 'cancelled');
+  await assert.rejects(A.saveUserData('a@b.it', { trophies: { radar: 2 } }, 0), e => e.code === 'frozen');
+  A.unfreezeUserData('a@b.it');
+  // transazione partita, poi l'eliminazione: quando legge, l'account è bloccato e non scrive niente
+  const fb = { ...require('../../src/services/firebase') };
+  let release;
+  const gate = new Promise(r => { release = r; });
+  fb.dbTransact = async (...x) => { await gate; return require('../../src/services/firebase').dbTransact(...x); };
+  const B = D.createAppData({ fb });
+  B.saveUserData('a@b.it', { trophies: { pitcrew: 1, sgasata: 3 } }, 0).catch(() => {});
+  await wait(10);
+  const fz = B.freezeUserData('a@b.it');
+  release();
+  await fz;
+  assert.deepStrictEqual(firebase.__fake.doc('users/a@b.it').app2.trophies, { pitcrew: 1 }, 'trofei salvati durante l\'eliminazione');
+});
+
+t('13/12 rilettura al ritorno nell\'app: arriva quello cambiato sull\'altro telefono, tranne le chiavi in attesa qui (pendingKeys)', async () => {
+  seed(TWO);
+  const A = D.createAppData(), B = D.createAppData();
+  await B.saveUserData('a@b.it', { favTeam: 'williams', saved: ['n9'], trophies: { pitcrew: 1, radar: 2 } }, 0);   // telefono B
+  assert.deepStrictEqual(A.pendingKeys('a@b.it'), []);
+  const pend = A.saveUserData('a@b.it', { saved: ['n1', 'n2'] }, 5000);   // telefono A: modifica non ancora salvata
+  assert.deepStrictEqual(A.pendingKeys('a@b.it'), ['saved']);
+  const r = await A.reloadUserData('a@b.it');
+  assert.strictEqual(r.favTeam, 'williams');
+  assert.deepStrictEqual(r.trophies, { pitcrew: 1, radar: 2 });
+  assert.ok(!('saved' in r), 'la chiave in attesa tiene il valore di qui');
+  await A.flushUserData(); await pend;
+  assert.deepStrictEqual(A.pendingKeys('a@b.it'), []);
+  assert.deepStrictEqual((await A.reloadUserData('a@b.it')).saved, ['n1', 'n2']);
+  // anche una scrittura già partita e non ancora finita conta come in attesa
+  const fb = { ...require('../../src/services/firebase') };
+  let release;
+  const gate = new Promise(r2 => { release = r2; });
+  fb.dbSet = async (...x) => { await gate; return require('../../src/services/firebase').dbSet(...x); };
+  const C = D.createAppData({ fb });
+  const flying = C.saveUserData('a@b.it', { favTeam: 'ferrari' }, 0);
+  await wait(10);
+  assert.deepStrictEqual(C.pendingKeys('a@b.it'), ['favTeam']);
+  assert.ok(!('favTeam' in await C.reloadUserData('a@b.it')));
+  release(); await flying;
+  assert.deepStrictEqual(C.pendingKeys('a@b.it'), []);
+  assert.strictEqual((await C.reloadUserData('a@b.it')).favTeam, 'ferrari');
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {
