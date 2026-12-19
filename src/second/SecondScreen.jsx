@@ -101,7 +101,7 @@ function SsSheet({ id, st, live, race, standings, prefs, setPrefs, vote, onVote,
       </table>
     );
   })();
-  else if (id === "voto") body = !st || st.type !== "RACE" ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12.5, color: C.dim }}>Il voto si apre durante il GP, da metà gara.</p> : <DotdVote st={st} race={race} vote={vote} onVote={onVote} onOpenPicker={k => onOpenPicker("vote-" + k)} />;
+  else if (id === "voto") body = !st || st.type !== "RACE" ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12.5, color: C.dim }}>Il voto si apre durante il GP, da metà gara.</p> : <DotdVote st={st} race={race} vote={vote} onVote={onVote} onOpenPicker={k => onOpenPicker("vote-" + k)} demo={!!(live && live.source === "demo")} />;
   else if (id === "insights") body = !st || !live || !isRaceType(st.type) ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12.5, color: C.dim }}>Le grafiche B&amp;T Insights arrivano durante la gara.</p> : (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
       {insightTypesOf(live, st).map(([t]) => <InsightBanner key={t} type={t} live={live} st={st} race={race} />)}

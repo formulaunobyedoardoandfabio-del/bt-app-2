@@ -251,6 +251,26 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
     if (!Number.isFinite(v)) throw fsErr();
     return v;
   }
+  // 19/12 (api/gp-vote.js): in UNA sola scrittura (:commit) somma i numeri di deltas ({ "a.b.c": +1 | -1 | ... },
+  // increment di Firestore; crea <col>/<id> se non c'è) e, se c'è put { col, id, data, updateTime }, riscrive tutto
+  // put.col/put.id con data, ma solo se è ancora quello letto (updateTime; null = solo se non c'era).
+  // { ok: true } o { ok: false, reason: "changed" } (put cambiato intanto: si rilegge e si riprova).
+  const fpath = p => String(p).split(".").map(s => (/^[A-Za-z_][A-Za-z_0-9]*$/.test(s) ? s : "`" + s.replace(/[`\\]/g, "\\$&") + "`")).join(".");
+  async function incr(col, id, deltas, { put = null } = {}) {
+    const name = (c, i) => `projects/${account().project_id}/databases/(default)/documents/${c}/${i}`;
+    const writes = [];
+    if (put) writes.push({ update: { name: name(put.col, put.id), fields: Object.fromEntries(Object.entries(put.data).map(([k, x]) => [k, dval(x)])) }, currentDocument: put.updateTime ? { updateTime: put.updateTime } : { exists: false } });
+    const tr = Object.entries(deltas || {}).filter(([, v]) => Number.isInteger(v) && v !== 0).map(([p, v]) => ({ fieldPath: fpath(p), increment: { integerValue: String(v) } }));
+    if (tr.length) writes.push({ transform: { document: name(col, id), fieldTransforms: tr } });
+    if (!writes.length) return { ok: true };
+    const r = await fetchImpl(`${base()}:commit`, { method: "POST", headers: await auth(), body: JSON.stringify({ writes }) });
+    if (r.ok) return { ok: true };
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    const st = j && j.error && j.error.status;
+    if (put && (r.status === 409 || st === "FAILED_PRECONDITION" || st === "ALREADY_EXISTS" || st === "ABORTED")) return { ok: false, reason: "changed" };
+    throw fsErr();
+  }
   // Toglie l'account da Authentication (come l'Admin SDK): true anche se non c'era più.
   async function deleteAuthUser(uid) {
     const r = await fetchImpl(`https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(account().project_id)}/accounts:delete`, { method: "POST", headers: await auth(), body: JSON.stringify({ localId: String(uid) }) });
@@ -268,7 +288,7 @@ function createGoogle({ fetchImpl = fetchT, env = process.env, now = () => Date.
     try { j = await r.json(); } catch (e) { j = null; }
     return { ok: !!r.ok, status: r.status, json: j };
   }
-  return { token, patchUser, getShared, claim, release, fcm, getDoc, getDocMeta, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash, queryDocs, pullFromArray, patchDoc, bump, deleteAuthUser, playApi };
+  return { token, patchUser, getShared, claim, release, fcm, getDoc, getDocMeta, putDoc, createDoc, delDoc, userOfToken, userOfUid, customToken, secretHash, queryDocs, pullFromArray, patchDoc, bump, incr, deleteAuthUser, playApi };
 }
 
 // ── 12/12 revisione A: il Premium da più fonti ──

@@ -65,6 +65,7 @@ import { createBilling, BUY_MSG } from "./services/billing";
 import { createPass } from "./services/f1pass";   // 25/11: F1 Pass e codice promo dei nuovi account
 import { createEnzoAi, buildContext as enzoAiContext } from "./services/enzo-ai";   // 13/12: Enzo con l'AI (api/enzo-ai.js)
 import { createWiki } from "./services/wiki";   // 19/12: Wikipedia (it) per le domande "chi è / cos'è" di Enzo
+import { createGpVotes, dotdShares, ratingOf, MIN_VOTES as GP_MIN_VOTES } from "./services/gpvotes";   // 19/12: voti veri (api/gp-vote.js)
 import { createOAuth } from "./services/oauth-login";   // 30/11: accesso con Google e GitHub
 import { createF1Data, apply as applyF1Data } from "./services/f1data";
 import { createSocial } from "./services/social";
@@ -5385,7 +5386,7 @@ function SsWidget({ id, h = 2, st, live, race, standings, prefs, setPrefs, onPic
   }
   if (id === "voto") {
     if (!st || st.type !== "RACE") return <SsCard id={id} title={title}><p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>Il voto del pilota e della scuderia del giorno si apre durante il GP, da metà gara.</p></SsCard>;
-    return <SsCard id={id} title="VOTO DEL GIORNO"><DotdVote st={st} race={race} vote={vote} onVote={onVote} onOpenPicker={k => onPicker("vote-" + k)} compact /></SsCard>;
+    return <SsCard id={id} title="VOTO DEL GIORNO"><DotdVote st={st} race={race} vote={vote} onVote={onVote} onOpenPicker={k => onPicker("vote-" + k)} compact demo={isDemoLive(live)} /></SsCard>;
   }
   if (id === "insights") {
     if (!st || !live || !isRaceType(st.type)) return <SsCard id={id} title={title}><p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>Le grafiche B&amp;T Insights arrivano durante la gara.</p></SsCard>;
@@ -6231,10 +6232,31 @@ function PcLinkSheet({ view, scanAvail, digits, busy, msg, onScanned, onGo, onKe
 }
 
 /* ── PILOTA E SCUDERIA DEL GIORNO ─────────────────────────────────────── */
-// Si vota durante il GP da metà gara, un voto per il pilota e uno per la scuderia. I voti degli altri tifosi
-// sono simulati (demo): contano la posizione, le posizioni guadagnate e un po' di caso; poi c'è il tuo.
+// Si vota durante il GP da metà gara, un voto per il pilota e uno per la scuderia. 19/12 (Edoardo): voti veri, contati
+// sul server (api/gp-vote.js, un voto per account) e letti da gptally (src/services/gpvotes.js); sotto i 3 voti solo il
+// tuo voto e "Ancora pochi voti (N)". Solo nella prova diretta dell'admin (demo) i voti degli altri sono simulati
+// (dotdResults: contano la posizione, le posizioni guadagnate e un po' di caso; poi c'è il tuo).
 const dotdHalfLap = st => Math.ceil(st.totalLaps / 2);
 const dotdOpen = st => !!st && st.type === "RACE" && (st.finished || st.lap >= dotdHalfLap(st));
+// Somme vere della sessione (key "r16:RACE"), rilette al massimo ogni 60 secondi finché la scheda è sullo schermo e
+// subito dopo il proprio voto; null se non si possono leggere (o key null: prova diretta).
+const GP_TALLY_MS = 60000;
+function useGpTally(key) {
+  const [tally, setTally] = useState(() => (key ? GpVotes.peek(key) : null));
+  useEffect(() => {
+    if (!key) return undefined;
+    let on = true;
+    const set = t => { if (on) setTally(t); };
+    setTally(GpVotes.peek(key));
+    const load = () => GpVotes.tally(key).then(set, () => {});
+    load();
+    const iv = setInterval(load, GP_TALLY_MS);
+    const off = GpVotes.listen(key, set);
+    return () => { on = false; clearInterval(iv); off(); };
+  }, [key]);
+  return key ? tally : null;
+}
+const dotdKey = race => (race && race.id ? race.id + ":RACE" : null);
 function dotdResults(st, kind, mine, seed) {
   const rnd = i => { const x = Math.sin((seed + 1) * 9301 + i * 4929.7) * 23328.1; return x - Math.floor(x); };
   const w = {};
@@ -6249,25 +6271,28 @@ function dotdResults(st, kind, mine, seed) {
   const tot = Object.values(w).reduce((a, x) => a + x, 0) || 1;
   return Object.entries(w).map(([id, v]) => ({ id, pct: Math.round(v / tot * 1000) / 10 })).sort((a, b) => b.pct - a.pct);
 }
-function DotdVote({ st, race, vote = {}, onVote, onOpenPicker, compact = false }) {
+function DotdVote({ st, race, vote = {}, onVote, onOpenPicker, compact = false, demo = false }) {
   const [choosing, setChoosing] = useState(null);   // elenco aperto qui sotto (pagina RACE)
   useBack(!!choosing, () => setChoosing(null));
   const open = dotdOpen(st), seed = (race && race.round) || 1;
+  const tally = useGpTally(!demo && open ? dotdKey(race) : null);
   const info = (kind, id) => { const x = kind === "driver" ? driverById(id) : teamById(id); return { name: x ? (kind === "driver" ? x.full || x.name : x.name) : id, color: x ? x.color : C.dim }; };
   const options = kind => kind === "driver" ? st.cars.map(c => c.id) : TEAMS.map(t => t.id);
   const section = (kind, title) => {
     const mine = vote[kind];
-    const res = mine ? dotdResults(st, kind, mine, seed) : null;
+    const real = mine && !demo && tally ? dotdShares(tally, kind) : null;   // voti veri: { total, list } (null: non letti)
+    const res = !mine ? null : demo ? dotdResults(st, kind, mine, seed) : real && real.total >= GP_MIN_VOTES ? real.list : null;
     let top = res ? res.slice(0, compact ? 2 : 5) : null;
-    if (res && !top.some(r => r.id === mine)) top = [...top, res.find(r => r.id === mine)];
+    if (res && !top.some(r => r.id === mine) && res.some(r => r.id === mine)) top = [...top, res.find(r => r.id === mine)];
     return (
       <div data-vote-kind={kind} style={{ marginBottom: compact ? 6 : 12 }}>
         <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: compact ? 9 : 10.5, letterSpacing: 1, color: C.gold, marginBottom: compact ? 3 : 6 }}>{title}</div>
         {!open ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: compact ? 10.5 : 12, color: C.dim, lineHeight: 1.4 }}>Si vota da metà gara (dal giro {dotdHalfLap(st)}).</p>
           : mine ? (
             <div>
-              <p style={{ margin: "0 0 4px", fontFamily: F_BODY, fontSize: compact ? 10.5 : 12, color: C.muted }}>Hai votato <b style={{ color: C.text }}>{info(kind, mine).name}</b></p>
-              {top.map(r => { const x = info(kind, r.id); return (
+              <p style={{ margin: "0 0 4px", fontFamily: F_BODY, fontSize: compact ? 10.5 : 12, color: C.muted }}>Hai votato <b style={{ color: C.text }}>{info(kind, mine).name}</b>{real && res ? <span data-vote-total={real.total}> · {real.total} voti</span> : null}</p>
+              {real && !res && <p data-vote-few={real.total} style={{ margin: 0, fontFamily: F_BODY, fontSize: compact ? 10 : 11.5, color: C.dim }}>Ancora pochi voti ({real.total})</p>}
+              {(top || []).map(r => { const x = info(kind, r.id); return (
                 <div key={r.id} data-vote-result={r.pct} style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0", fontFamily: F_BODY, fontSize: compact ? 10 : 11.5, color: r.id === mine ? C.text : C.muted }}>
                   <span style={{ width: compact ? 70 : 118, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: r.id === mine ? 700 : 500 }}>{x.name}</span>
                   <span style={{ flex: 1, height: compact ? 4 : 6, borderRadius: 3, background: "rgba(255,255,255,.08)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: Math.min(100, r.pct * 2) + "%", background: x.color }} /></span>
@@ -6296,15 +6321,15 @@ function DotdVote({ st, race, vote = {}, onVote, onOpenPicker, compact = false }
   };
   return <>{section("driver", "PILOTA DEL GIORNO")}{section("team", "SCUDERIA DEL GIORNO")}</>;
 }
-// Riquadro nella pagina RACE durante il GP.
-function DotdCard({ st, race, vote, onVote }) {
+// Riquadro nella pagina RACE durante il GP (demo: prova diretta dell'admin, voti degli altri simulati).
+function DotdCard({ st, race, vote, onVote, demo = false }) {
   return (
     <div data-dotd="" style={{ margin: "0 16px 14px", padding: "14px 14px 4px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 10 }}>
         <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text }}>VOTA IL MIGLIORE DEL GP</span>
-        <span style={{ marginLeft: "auto", fontFamily: F_BODY, fontSize: 10, color: C.dim }}>voti degli altri: demo</span>
+        {demo && <span data-votes-demo="" style={{ marginLeft: "auto", fontFamily: F_BODY, fontSize: 10, color: C.dim }}>voti degli altri: demo</span>}
       </div>
-      <DotdVote st={st} race={race} vote={vote} onVote={onVote} />
+      <DotdVote st={st} race={race} vote={vote} onVote={onVote} demo={demo} />
     </div>
   );
 }
@@ -7427,41 +7452,48 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
 /* ── PAGELLE DELLA COMMUNITY ──────────────────────────────────────────── */
 // Dopo ogni gara (e Sprint) i tifosi votano i piloti da 1 a 10 su 5 parametri. Per ogni pilota un radar
 // ("ragnatela") con la media dei voti della community B&T e, se hai votato, il tuo voto tratteggiato in oro.
-// I voti degli altri tifosi sono simulati (demo, BtLogic.communityRatings).
+// 19/12 (Edoardo): voti veri, contati sul server (api/gp-vote.js, un voto per pilota per account) e letti da gptally;
+// accanto al radar "su N voti"; sotto i 3 voti niente media: il tuo voto e "Ancora pochi voti (N)". Solo nella prova
+// diretta dell'admin (demo) i voti degli altri sono simulati (BtLogic.communityRatings).
 const fmtVote = v => String(v).replace(".", ",");
 const RATING_LINES = { pace: ["Pace gara"], aggr: ["Aggressività"], gomme: ["Gestione", "gomme"], fortuna: ["Fortuna"], strategia: ["Strategia", "del team"] };
+// avg null (pochi voti): solo la griglia e, se c'è, il tuo voto.
 function RadarChart({ avg, mine, color, name }) {
   const P = BtLogic.RATING_PARAMS, cx = 170, cy = 135, R = 86;
   const pt = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / P.length, r = R * v / 10; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
   const pts = f => P.map(([k], i) => pt(i, f(k)).map(n => n.toFixed(1)).join(",")).join(" ");
+  const shown = k => (avg ? fmtVote(avg[k]) : mine ? String(mine[k]) : "–");
   return (
-    <svg data-radar="" viewBox="0 0 340 262" role="img" aria-label={`${name}: ${P.map(([k, l]) => `${l} ${fmtVote(avg[k])}`).join(", ")}${mine ? ". Il tuo voto: " + P.map(([k, l]) => `${l} ${mine[k]}`).join(", ") : ""}`} style={{ display: "block", width: "100%", maxWidth: 380, margin: "0 auto" }}>
+    <svg data-radar="" viewBox="0 0 340 262" role="img" aria-label={`${name}: ${avg ? P.map(([k, l]) => `${l} ${fmtVote(avg[k])}`).join(", ") : "ancora pochi voti"}${mine ? ". Il tuo voto: " + P.map(([k, l]) => `${l} ${mine[k]}`).join(", ") : ""}`} style={{ display: "block", width: "100%", maxWidth: 380, margin: "0 auto" }}>
       {[2, 4, 6, 8, 10].map(v => <polygon key={v} points={pts(() => v)} fill={v === 10 ? "rgba(255,255,255,.03)" : "none"} stroke={v === 10 ? "rgba(255,255,255,.2)" : "rgba(255,255,255,.08)"} strokeWidth="1" />)}
       {P.map(([k], i) => { const [x, y] = pt(i, 10); return <line key={k} data-radar-axis={k} x1={cx} y1={cy} x2={x.toFixed(1)} y2={y.toFixed(1)} stroke="rgba(255,255,255,.12)" strokeWidth="1" />; })}
-      <polygon data-radar-community="" points={pts(k => avg[k])} fill={color} fillOpacity="0.24" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+      {avg && <polygon data-radar-community="" points={pts(k => avg[k])} fill={color} fillOpacity="0.24" stroke={color} strokeWidth="2" strokeLinejoin="round" />}
       {mine && <polygon data-radar-mine="" points={pts(k => mine[k])} fill="none" stroke={C.gold} strokeWidth="2" strokeDasharray="5 4" strokeLinejoin="round" />}
-      {P.map(([k], i) => { const [x, y] = pt(i, avg[k]); return <circle key={k} cx={x.toFixed(1)} cy={y.toFixed(1)} r="4" fill={color} stroke="#18181C" strokeWidth="2" />; })}
+      {avg && P.map(([k], i) => { const [x, y] = pt(i, avg[k]); return <circle key={k} cx={x.toFixed(1)} cy={y.toFixed(1)} r="4" fill={color} stroke="#18181C" strokeWidth="2" />; })}
       {P.map(([k], i) => {
         const [x, y] = pt(i, 11.9), anchor = Math.abs(x - cx) < 6 ? "middle" : x > cx ? "start" : "end", lines = RATING_LINES[k];
         const y0 = i === 0 ? 12 : y - 6 - (lines.length - 1) * 6.5;
         return (
           <g key={k}>
             {lines.map((l, j) => <text key={j} x={x.toFixed(1)} y={(y0 + j * 13).toFixed(1)} textAnchor={anchor} fill={C.muted} fontFamily={F_BODY} fontSize="10.5" fontWeight="600">{l}</text>)}
-            <text x={x.toFixed(1)} y={(y0 + lines.length * 13 + 2).toFixed(1)} textAnchor={anchor} fill={C.text} fontFamily={F_HEAD} fontSize="14" fontWeight="900">{fmtVote(avg[k])}</text>
+            <text x={x.toFixed(1)} y={(y0 + lines.length * 13 + 2).toFixed(1)} textAnchor={anchor} fill={avg ? C.text : mine ? C.gold : C.dim} fontFamily={F_HEAD} fontSize="14" fontWeight="900">{shown(k)}</text>
           </g>
         );
       })}
     </svg>
   );
 }
-function RatingsCard({ sessionKey, title, field, seed, mine = {}, onRate }) {
+function RatingsCard({ sessionKey, title, field, seed, mine = {}, onRate, demo = false }) {
   const [sel, setSel] = useState(null);
   const [draft, setDraft] = useState(null);   // voto in corso: { pace: 8, ... } (si invia con tutti e 5)
   const P = BtLogic.RATING_PARAMS;
-  const res = BtLogic.communityRatings({ field, seed, mine });
+  const tally = useGpTally(demo ? null : sessionKey);
   const cur = field.some(f => f.id === sel) ? sel : field[0] && field[0].id;
   if (!cur) return null;
-  const d = driverById(cur), t = d ? teamById(d.teamId) : null, f = field.find(x => x.id === cur), r = res[cur];
+  // r: { avg (null sotto i 3 voti veri), votes (null: somme non lette), mine }; nella prova diretta la media simulata
+  const real = demo ? null : ratingOf(tally, cur, P.map(([k]) => k));
+  const r = demo ? BtLogic.communityRatings({ field, seed, mine })[cur] : { avg: real.avg, votes: tally ? real.n : null, mine: mine[cur] || null };
+  const d = driverById(cur), t = d ? teamById(d.teamId) : null, f = field.find(x => x.id === cur);
   const color = (t && t.color) || C.accent, voted = !!mine[cur];
   const complete = draft && P.every(([k]) => draft[k]);
   const choose = id => { setSel(id); setDraft(null); };
@@ -7469,7 +7501,7 @@ function RatingsCard({ sessionKey, title, field, seed, mine = {}, onRate }) {
     <div data-ratings={sessionKey} style={{ margin: "0 16px 14px", padding: "14px 14px 12px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
         <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text }}>PAGELLE DELLA COMMUNITY</span>
-        <span style={{ marginLeft: "auto", fontFamily: F_BODY, fontSize: 10, color: C.dim, whiteSpace: "nowrap" }}>voti degli altri: demo</span>
+        {demo && <span data-votes-demo="" style={{ marginLeft: "auto", fontFamily: F_BODY, fontSize: 10, color: C.dim, whiteSpace: "nowrap" }}>voti degli altri: demo</span>}
       </div>
       <p style={{ margin: "3px 0 10px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>{title} · vota i piloti da 1 a 10 su 5 parametri</p>
       <div className="scrollrow" style={{ display: "flex", gap: 6, overflowX: "auto", scrollbarWidth: "none", marginBottom: 10 }}>
@@ -7491,15 +7523,16 @@ function RatingsCard({ sessionKey, title, field, seed, mine = {}, onRate }) {
       </div>
       <RadarChart avg={r.avg} mine={r.mine} color={color} name={d ? d.full : cur} />
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "4px 14px", margin: "0 0 10px", fontFamily: F_BODY, fontSize: 11, color: C.muted }}>
-        <span data-rating-votes={r.votes} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: color, opacity: .7 }} />Media della community · {r.votes} voti</span>
+        {r.avg ? <span data-rating-votes={r.votes} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: color, opacity: .7 }} />Media della community · su {r.votes} voti</span>
+          : r.votes != null ? <span data-rating-votes={r.votes} data-rating-few="" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>Ancora pochi voti ({r.votes})</span> : null}
         {r.mine && <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><svg width="16" height="4" aria-hidden="true"><line x1="0" y1="2" x2="16" y2="2" stroke={C.gold} strokeWidth="2" strokeDasharray="4 3" /></svg>Il tuo voto</span>}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
         {P.map(([k, l]) => (
-          <div key={k} data-rating-param={k} data-value={r.avg[k]} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr) 30px", alignItems: "center", gap: 8, fontFamily: F_BODY, fontSize: 11.5, color: C.muted }}>
+          <div key={k} data-rating-param={k} data-value={r.avg ? r.avg[k] : ""} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr) 30px", alignItems: "center", gap: 8, fontFamily: F_BODY, fontSize: 11.5, color: C.muted }}>
             <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l}{r.mine ? <span style={{ color: C.gold }}> · tuo {r.mine[k]}</span> : null}</span>
-            <span style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,.07)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: r.avg[k] * 10 + "%", background: color }} /></span>
-            <b style={{ textAlign: "right", fontFamily: F_HEAD, fontSize: 13, color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtVote(r.avg[k])}</b>
+            <span style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,.07)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: (r.avg ? r.avg[k] * 10 : 0) + "%", background: color }} /></span>
+            <b style={{ textAlign: "right", fontFamily: F_HEAD, fontSize: 13, color: r.avg ? C.text : C.dim, fontVariantNumeric: "tabular-nums" }}>{r.avg ? fmtVote(r.avg[k]) : "–"}</b>
           </div>
         ))}
       </div>
@@ -7683,9 +7716,9 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
       )}
       {onSeasonMap && <MapButton attr={{ "data-season-map-open": "" }} label="Mappa della stagione" sub={`I ${races.length} Gran Premi sul globo · ${done} corsi`} onClick={onSeasonMap} />}
       {!st && realLive && of1 && of1.raceId === realLive.id && of1.status !== "idle" && of1.status !== "ok" && <Of1Status of1={of1} standings={standings} onRefresh={onOf1Refresh} />}
-      {st && liveRace && st.type === "RACE" && <DotdCard st={st} race={liveRace} vote={dotdVote || {}} onVote={onDotdVote} />}
+      {st && liveRace && st.type === "RACE" && <DotdCard st={st} race={liveRace} vote={dotdVote || {}} onVote={onDotdVote} demo={isDemoLive(live)} />}
       {st && liveRace && st.finished && isRaceType(st.type) && (() => { const key = liveRace.id + ":" + st.type; return (
-        <RatingsCard key={key} sessionKey={key} title={liveRace.name + (st.type === "SPRINT" ? " · Sprint" : "")} seed={liveRace.round * 10 + (st.type === "SPRINT" ? 1 : 0)} mine={ratings[key] || {}} onRate={onRate}
+        <RatingsCard key={key} sessionKey={key} title={liveRace.name + (st.type === "SPRINT" ? " · Sprint" : "")} seed={liveRace.round * 10 + (st.type === "SPRINT" ? 1 : 0)} mine={ratings[key] || {}} onRate={onRate} demo={isDemoLive(live)}
           field={st.cars.map(c => ({ id: c.id, pos: c.dnf ? null : c.pos, dnf: c.dnf ? c.dnf.cause : null, grid: c.grid, stops: c.stops }))} />
       ); })()}
       {st && liveRace && isRaceType(st.type) && <InsightsCard live={live} st={st} race={liveRace} />}
@@ -7754,7 +7787,7 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
 
       {curTab === "classifica" && !st && lastRace && <LastRaceCard race={lastRace} onSelectDriver={onSelectDriver} />}
       {curTab === "classifica" && !st && lastRace && (() => { const key = lastRace.raceId + ":" + (lastRace.type || "RACE"); return (
-        <RatingsCard key={key} sessionKey={key} title={lastRace.name} seed={(+String(lastRace.raceId).replace(/\D/g, "") || 1) * 10} mine={ratings[key] || {}} onRate={onRate}
+        <RatingsCard key={key} sessionKey={key} title={lastRace.name} seed={(+String(lastRace.raceId).replace(/\D/g, "") || 1) * 10} mine={ratings[key] || {}} onRate={onRate} demo={isDemoLive(live)}
           field={lastRace.rows.map(x => ({ id: x.id, pos: x.pos || null, dnf: x.dnf || null }))} />
       ); })()}
 
@@ -11182,6 +11215,7 @@ const F1Pass = createPass({ plugin: () => (isNativeApp() ? capPlugin("BtIcon") :
 const OAuth = createOAuth({ plugin: () => (isNativeApp() ? capPlugin("FirebaseAuthentication") : null), native: isNativeApp });
 const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass, social: OAuth, server: createDeleteServer() });   // 12/12 eliminazione dal server (api/delete-account.js)
 const EnzoAi = createEnzoAi({ idToken: () => Account.idToken() });   // 13/12: il gettone dell'accesso, mai nome o email
+const GpVotes = createGpVotes({ idToken: () => Account.idToken() });   // 19/12: pilota/scuderia del giorno e pagelle, voti veri
 const EnzoWiki = createWiki({ store: local });   // 19/12: Wikipedia in italiano, cache sul telefono 7 giorni
 // Chat dei tifosi su Firebase (src/services/chat.js); eliminando l'account si tolgono i suoi messaggi e segnalazioni.
 const Chat = createChat({ now: nowMs });
@@ -12190,13 +12224,20 @@ function App() {
   const demoOn = !!(live && live.source === "demo");
   const [demoVotes, setDemoVotes] = useState({ ratings: {}, dotd: {} });
   const votesNow = demoOn ? demoVotes : { ratings, dotd };
+  // 19/12: fuori dalla prova diretta il voto va anche al server (api/gp-vote.js), che lo conta una volta per account.
   const rateDriver = (key, id, vals) => {
     const add = r => { const cur = r[key] || {}; return cur[id] ? r : { ...r, [key]: { ...cur, [id]: vals } }; };
-    if (demoOn) setDemoVotes(v => ({ ...v, ratings: add(v.ratings) })); else if (!userDataWait()) setRatings(add);
+    if (demoOn) { setDemoVotes(v => ({ ...v, ratings: add(v.ratings) })); return; }
+    if (userDataWait() || (ratings[key] || {})[id]) return;
+    setRatings(add);
+    GpVotes.send({ key, kind: "rate", driver: id, vals });
   };
   const voteDotd = (raceId, kind, id) => {
     const add = v => { const cur = v[raceId] || {}; return cur[kind] ? v : { ...v, [raceId]: { ...cur, [kind]: id } }; };
-    if (demoOn) setDemoVotes(v => ({ ...v, dotd: add(v.dotd) })); else if (!userDataWait()) setDotd(add);
+    if (demoOn) { setDemoVotes(v => ({ ...v, dotd: add(v.dotd) })); return; }
+    if (userDataWait() || (dotd[raceId] || {})[kind]) return;
+    setDotd(add);
+    GpVotes.send({ key: raceId + ":RACE", kind: "dotd", [kind === "team" ? "team" : "driver"]: id });
   };
   // Pronostici meteo (pioggia sì o no) e loro esito a fine sessione: danno i punti bonus del FantaF1.
   const [wxGuess, setWxGuess] = useState({});     // { "r16:FP1": "rain" | "dry" }

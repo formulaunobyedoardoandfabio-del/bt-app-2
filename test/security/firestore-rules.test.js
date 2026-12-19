@@ -62,6 +62,14 @@ const CASES = [
   ['chat: togliere messaggi (moderazione, reazioni, Elimina account) sì', VIC, db => setDoc(chatRef(db), { __arr: chatSeed().filter((m, i) => i % 3) }, { merge: true }), 'si', 'seed-chat'],
   ['chat: un\'altra chiave oltre __arr no', ATT, db => setDoc(chatRef(db), { __arr: arrayUnion(chatMsg('x1', 'ciao')), extra: 'z'.repeat(1000) }, { merge: true }), 'no', 'seed-chat'],
   ['chat: l\'admin scrive libero (più elementi, testi lunghi, altre chiavi)', ADM, db => setDoc(chatRef(db), { __arr: [chatMsg('a1', 'a'.repeat(2000)), chatMsg('a2', 'b')], nota: 'x' }, { merge: true }), 'si', 'seed-chat'],
+  // 19/12: voti veri (api/gp-vote.js). Le somme (gptally) le legge chi ha l'accesso; scrive solo il server; gpvote è privato.
+  ['voti: chi ha l\'accesso legge le somme (gptally)', VIC, db => getDoc(doc(db, 'gptally', 'r16_RACE')), 'si', 'seed-gpvote'],
+  ['voti: senza account le somme no', null, db => getDoc(doc(db, 'gptally', 'r16_RACE')), 'no', 'seed-gpvote'],
+  ['voti: un utente non scrive le somme (gptally)', ATT, db => setDoc(doc(db, 'gptally', 'r16_RACE'), { d: { verstappen: 999 } }, { merge: true }), 'no', 'seed-gpvote'],
+  ['voti: un utente non crea le somme di un\'altra sessione', ATT, db => setDoc(doc(db, 'gptally', 'r17_RACE'), { d: { verstappen: 1 } }), 'no'],
+  ['voti: un utente non legge il voto di un account (gpvote)', VIC, db => getDoc(doc(db, 'gpvote', 'r16_RACE__vic-uid')), 'no', 'seed-gpvote'],
+  ['voti: un utente non scrive il proprio voto (gpvote)', VIC, db => setDoc(doc(db, 'gpvote', 'r16_RACE__vic-uid'), { d: 'verstappen' }), 'no'],
+  ['voti: neanche l\'admin scrive le somme dall\'app', ADM, db => setDoc(doc(db, 'gptally', 'r16_RACE'), { voters: 0 }, { merge: true }), 'no', 'seed-gpvote'],
 ];
 const CHAT_N = 1500;
 const chatRef = db => doc(db, 'shared', 'bt-chat-generale');
@@ -79,6 +87,10 @@ async function seed(env, kind) {
     if (kind === 'seed-play') await setDoc(doc(db, 'users', VIC.email), { isPremium: true, premiumSource: 'play', premiumUntil: 1800000000000, plan: 'stagione', play: { status: 'active', until: 1800000000000 } }, { merge: true });
     if (kind === 'seed-purchase') await setDoc(doc(db, 'playPurchases', 'x'), { email: VIC.email, token: 'tok' });
     if (kind === 'seed-chat') await setDoc(doc(db, 'shared', 'bt-chat-generale'), { __arr: chatSeed() });
+    if (kind === 'seed-gpvote') {
+      await setDoc(doc(db, 'gptally', 'r16_RACE'), { d: { verstappen: 2 }, t: { ferrari: 1 }, r: {}, voters: 2 });
+      await setDoc(doc(db, 'gpvote', 'r16_RACE__vic-uid'), { d: 'verstappen' });
+    }
   });
 }
 async function runAll(rules, label) {
