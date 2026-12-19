@@ -45,10 +45,12 @@ run({
 
   async 'Ghost Lap solo dopo le qualifiche di quel GP'(b) {
     const card = async now => { const o = await open(b, { now }); await login(o.p); await goTab(o.p, 'RACE'); await w(o.p, 500); const c = await o.p.evaluate(() => { const e = document.querySelector('[data-ghost-open]'); return e ? e.getAttribute('data-ghost-open') : null; }); const errs = o.errs; await o.ctx.close(); return { c, errs }; };
-    const before = await card('2026-10-02T10:00:00Z');   // weekend di Sepang, qualifiche il 3/10
+    const before = await card('2026-09-27T10:00:00Z');   // il giorno dopo la gara di Baku (26/9)
+    const gone = await card('2026-10-02T10:00:00Z');     // 19/12: 2 giorni dopo la gara di Baku il Ghost Lap sparisce
     const after = await card('2026-10-05T10:00:00Z');    // dopo le qualifiche di Sepang
     const next = await card('2026-10-11T10:00:00Z');     // dopo le qualifiche di Singapore (dati non ancora nell'app)
     assert(before.c === 'baku2026q', 'prima delle qualifiche di Sepang: quello di Baku (ultime qualifiche corse), non Sepang: ' + before.c);
+    assert(!gone.c, 'più di 2 giorni dopo la gara di Baku niente Ghost Lap: ' + gone.c);
     assert(after.c === 'sepang2026q', 'dopo le qualifiche di Sepang: ' + after.c);
     assert(!next.c, 'dopo le qualifiche di Singapore si vede ancora quello di Sepang: ' + next.c);
     assert(![...before.errs, ...after.errs, ...next.errs].length, [...before.errs, ...after.errs, ...next.errs].join(' | '));
@@ -58,14 +60,14 @@ run({
   // avvisi e sondaggi restano gratis.
   async 'Premium: avvisi e sondaggi gratis; Second Screen e funzioni della gara sono Pro; stagione 6 €, prova gratis che finisce da sola'(b) {
     const POLL = { 'shared/bt-home-poll': { id: 'home', q: 'Chi vince il prossimo GP?', options: [{ id: 'a', label: 'Norris' }, { id: 'b', label: 'Leclerc' }] } };
-    const { ctx, p, errs } = await open(b, { seed: { addDocs: POLL } }); await login(p);
+    const { ctx, p, errs } = await open(b, { now: '2026-10-05T12:00:00Z', seed: { addDocs: POLL } }); await login(p);   // 19/12: Second Screen solo vicino a una gara
     const poll = await p.evaluate(() => document.querySelectorAll('[data-poll-option]').length);
     await tapSel(p, '[data-premium-chip="off"]'); await w(p, 500);
     const sheet = await text(p);
     await tapSel(p, '[aria-label="Chiudi"]'); await w(p, 300);
     await goTab(p, 'RACE'); await w(p, 400);
     await tapText(p, 'Modalità Second Screen'); await w(p, 700);
-    const ss = await p.evaluate(() => ({ open: !!document.querySelector('[data-ss]'), gate: !!document.querySelector('[data-pro-gate="ss"]') }));
+    const ss = await p.evaluate(() => ({ open: !!document.querySelector('[data-ss]') && !document.querySelector('[data-ss-frost]'), gate: !!document.querySelector('[data-pro-gate="ss"], [data-ss-frost]') }));   // 19/12: vetro sopra il Second Screen
     await ctx.close();
     assert(poll === 2, 'il sondaggio della redazione senza Premium: ' + poll);
     ['Tempi su giro in tempo reale', 'Gomme: usura e strategia', 'Team radio audio live', 'Pit stop e distacchi completi', 'Modalità Second Screen durante la gara', 'Notifiche personalizzate in tempo reale', 'Sondaggi e contenuti della redazione']

@@ -93,7 +93,8 @@ import CopertinaGP, { hasCover } from "./ui/CopertinaGP";   // 1/12: copertine d
 import FantaSeason from "./logic/fanta-season";
 import { createWrappedTrack } from "./services/wrapped-track";
 import { buildWrapped, editionNow } from "./logic/wrapped";
-import { seasonOver, champion as osChampion, finalTable } from "./logic/offseason";
+import * as PreGara from "./logic/pregara";   // 19/12: strategie pre-gara (design "Sector 4: Pre-gara")
+import { seasonOver, finalCardOn, nearRace, raceLongGone, champion as osChampion, finalTable } from "./logic/offseason";
 import { createFantaLeague } from "./services/fantaleague";
 import { createProfiles } from "./services/profiles";
 import PremiumFlow from "./premium/Premium";
@@ -1135,6 +1136,32 @@ function ProGateSheet({ what, onAd, onPremium, onClose, busy, hint = null }) {
           <button className="press" aria-label="Chiudi" onClick={onClose} style={{ width: 32, height: 32, borderRadius: "50%", background: "rgba(255,255,255,.08)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="close" size={12} color="#fff" sw={2.4} /></button>
         </div>
         <ProLockCard what={what} onAd={onAd} onPremium={onPremium} busy={busy} hint={hint} />
+      </div>
+    </div>
+  );
+}
+
+// 19/12 (Edoardo): chi non è Pro apre lo stesso il Second Screen, con i dati veri che si aggiornano, sotto un vetro
+// smerigliato: si capisce cosa c'è dietro ma non si usa. Dal vetro: un video con premio o la prova di Premium. Stesso
+// contenitore ruotato del Second Screen (ss-root / ss-stage), così in verticale si legge come lui.
+function SsFrost({ onAd, onPremium, onClose, busy = false, trialFree = false, hint = null }) {
+  const glass = "blur(6px) saturate(140%)";   // si vedono forme, colori e numeri grandi, non si leggono i dettagli
+  return (
+    <div className="ss-root" data-ss-frost="" role="dialog" aria-modal="true" aria-label="Second Screen, funzione Pro" style={{ zIndex: 710, background: "rgba(8,8,11,.22)", backdropFilter: glass, WebkitBackdropFilter: glass }}>
+      <div className="ss-stage" style={{ alignItems: "center", justifyContent: "center", padding: 16 }}>
+        <button className="press" data-ss-frost-close="" aria-label="Chiudi il Second Screen" onClick={onClose} style={{ position: "absolute", top: 12, right: 12, width: 44, height: 44, borderRadius: "50%", background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.16)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <Icon name="close" size={14} sw={2.4} color="#fff" />
+        </button>
+        <div style={{ width: "100%", maxWidth: 360, padding: "18px 18px 16px", borderRadius: 22, background: "rgba(22,22,26,.74)", border: "1px solid rgba(255,255,255,.12)", boxShadow: "0 18px 50px rgba(0,0,0,.45)", textAlign: "center" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 10px", borderRadius: 999, background: "rgba(231,179,76,.16)", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.gold }}><Icon name="lock" size={12} color={C.gold} />FUNZIONE PRO</span>
+          <p style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text, margin: "10px 0 4px" }}>Il Second Screen è qui dietro</p>
+          <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 14px" }}>{onAd ? `Dati veri, già in diretta. Guarda un video e sblocchi ${PRO_LINE} finché non chiudi l'app.` : `Dati veri, già in diretta. ${PRO_LINE} sono per gli abbonati B&T Premium.`}</p>
+          {hint && <p data-pro-hint="" style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.5, margin: "-6px 0 12px" }}>{hint}</p>}
+          {onAd && <button className="press" data-ss-frost-ad="" disabled={busy} onClick={() => onAd()} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", minHeight: 44, marginBottom: 8, borderRadius: 12, border: `1.5px solid ${C.gold}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: C.gold }}>
+            {busy ? <ShiftLight label="Carico la pubblicità" /> : <><Icon name="play" size={14} color={C.gold} />GUARDA UN VIDEO</>}
+          </button>}
+          <button className="press cta-shine" data-ss-frost-premium="" onClick={onPremium} style={{ position: "relative", overflow: "hidden", width: "100%", minHeight: 44, borderRadius: 12, background: C.gold, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 13, color: "#141414" }}>{trialFree ? "PROVA PREMIUM GRATIS" : "SBLOCCA CON PREMIUM"}</button>
+        </div>
       </div>
     </div>
   );
@@ -7297,6 +7324,7 @@ function ghostForNow(races, now) {
     const t = q ? Date.parse(q.utc) : Date.parse(String(r.date || "").slice(0, 10) + "T12:00:00Z") - 86400000;
     if (isFinite(t) && t <= now && (!last || t > last.t)) last = { r, t };
   });
+  if (last && raceLongGone(last.r, now, raceStartMs)) return null;   // 19/12: via 2 giorni dopo la gara (anche a fine stagione)
   return last ? ghostSessions().find(([id]) => GHOST_CIRCUIT[id] === last.r.circuitId) || null : null;
 }
 // init (25/10): aperto da un link della chat, sulla sessione, i piloti e la curva del link.
@@ -7567,7 +7595,7 @@ function EndSpy({ onEnd }) {
   }, []);
   return <div ref={ref} data-end-spy="" aria-hidden="true" style={{ height: 1 }} />;
 }
-function RaceScreen({ seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null }) {
+function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null }) {
   const [pitOpen, setPitOpen] = useState(null);   // 1/11 notte: pilota con le gomme dei pit aperte (scheda Gomme)
   const [trophyPage, setTrophyPage] = useState(false);   // 8/11: pagina dei B&T Trophies
   useBack(trophyPage, () => setTrophyPage(false));
@@ -7662,11 +7690,13 @@ function RaceScreen({ seasonEnd = null, onSeasonMap = null, onOpenArchive = null
       ); })()}
       {st && liveRace && isRaceType(st.type) && <InsightsCard live={live} st={st} race={liveRace} />}
 
-      <button className="press" data-second-screen-open="" onClick={() => onSecondScreen && onSecondScreen()} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "calc(100% - 32px)", margin: "0 16px 14px", padding: "11px 14px", borderRadius: 12, background: `linear-gradient(rgba(231,179,76,.1), rgba(231,179,76,.1)) ${C.bg}`, border: "1px solid rgba(231,179,76,.3)" }}>
+      {pregara && shown && !st && shown.status !== "LIVE" && raceStartMs(shown) > nowMs() && <PreGaraBlock race={shown} pred={pregara.predOf(shown.id)} guest={pregara.guest} league={pregara.league} onPick={sts => pregara.onPick(shown.id, sts)} onTune={pregara.onTune} onPresent={() => pregara.onPresent(shown)} onChat={onOpenChats} />}
+      {pregara && st && liveRace && st.type === "RACE" && pregara.predOf(liveRace.id) && <InGaraStrat st={st} pred={pregara.predOf(liveRace.id)} />}
+      {(st || nearRace(races, nowMs(), raceStartMs)) && <button className="press" data-second-screen-open="" onClick={() => onSecondScreen && onSecondScreen()} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "calc(100% - 32px)", margin: "0 16px 14px", padding: "11px 14px", borderRadius: 12, background: `linear-gradient(rgba(231,179,76,.1), rgba(231,179,76,.1)) ${C.bg}`, border: "1px solid rgba(231,179,76,.3)" }}>
         <Icon name="grid" size={14} color={C.gold} />
         <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: C.gold }}>Modalità Second Screen</span>
         <span style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.muted }}>· in orizzontale</span>
-      </button>
+      </button>}
       {onOpenGhost && !st && ghostForNow(races, nowMs()) && (() => { const [gid, gname] = ghostForNow(races, nowMs()), gc = Object.keys(BtRealData[gid].laps), surn = c => ghostInfo(c).name.split(" ").slice(-1)[0]; return (
         <button className="press" data-ghost-open={gid} onClick={onOpenGhost} style={{ display: "block", width: "calc(100% - 32px)", margin: "0 16px 14px", padding: 14, borderRadius: 16, textAlign: "left", background: `linear-gradient(120deg, ${alpha(C.accentInk, .24)}, rgba(24,24,28,1) 62%)`, border: `1px solid ${alpha(C.accentInk, .45)}` }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ flexShrink: 0, whiteSpace: "nowrap", padding: "2px 7px", borderRadius: 6, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, color: "#fff" }}>DATI VERI</span><span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>GHOST LAP · QUALIFICHE DI {gname.toUpperCase()}</span></span>
@@ -10306,6 +10336,146 @@ function SeasonEndCard({ d, onOpen }) {
     </div>
   );
 }
+// 19/12 (Edoardo, design "Sector 4: Pre-gara"): nella pagina RACE prima del via. Il circuito coi numeri veri e il conto alla
+// rovescia; la presentazione del GP (la mappa si carica solo col tocco: ogni apertura è un caricamento Mapbox); le
+// strategie possibili (stesse proposte del Tire Strategy Predictor) da scegliere col tocco, chiuse 15 minuti prima del via;
+// cosa ha scelto la tua lega (voti veri dei membri, da 3 in su); in gara la tua strategia contro quella del primo.
+const PG_TYRE = { S: "#FF1801", M: "#F2C230", H: "#F4F2EF", I: "#3ED66B", W: "#4C8DFF" };
+const pgShort = n => String(n || "").replace(/^(GP|Gran Premio)\s+(d(ell'|ella|ello|egli|el|ei|i)\s*)?/i, "").toUpperCase();
+function PgTyre({ c, size = 16 }) {
+  return <span aria-label={PreGara.NAMES[c] || c} style={{ flex: "0 0 auto", width: size, height: size, borderRadius: "50%", border: `2.5px solid ${PG_TYRE[c] || "#888"}`, background: "#111114", display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: F_HEAD, fontWeight: 900, fontSize: size * .52, color: PG_TYRE[c] || "#888", lineHeight: 1 }}>{c}</span>;
+}
+// Barra di una strategia sui giri della gara: uno stint per mescola, col pallino della gomma all'inizio.
+function PgBar({ stints, laps, h = 18, upto = null }) {
+  let prev = 0;
+  return (
+    <div style={{ position: "relative", flex: 1, minWidth: 0, height: h, display: "flex", gap: 3 }}>
+      {stints.map((s, i) => { const w = Math.max(4, (s.to - prev) / laps * 100); prev = s.to; return (
+        <div key={i} style={{ position: "relative", width: w + "%", height: "100%", borderRadius: h / 2, background: s.c === "?" ? "repeating-linear-gradient(135deg, #2a2a30 0 4px, #1c1c21 4px 8px)" : alpha(PG_TYRE[s.c] || "#888", s.c === "H" ? .2 : .26), display: "flex", alignItems: "center", paddingLeft: 1 }}>
+          {s.c !== "?" && <PgTyre c={s.c} size={h - 2} />}
+        </div>
+      ); })}
+      {upto != null && <div aria-hidden="true" style={{ position: "absolute", top: -4, bottom: -4, left: Math.min(100, upto / laps * 100) + "%", width: 2, background: "#fff", borderRadius: 1 }} />}
+    </div>
+  );
+}
+function useMinuteTick() {
+  const [, setT] = useState(0);
+  useEffect(() => { const iv = setInterval(() => setT(x => x + 1), 30e3); return () => clearInterval(iv); }, []);
+}
+function PreGaraBlock({ race, pred = null, guest = false, league = null, onPick, onTune, onPresent, onChat }) {
+  useMinuteTick();
+  const info = CIRCUIT_INFO[race.circuitId] || {}, laps = Number.isInteger(info.laps) ? info.laps : 56;
+  const start = raceStartMs(race), now = nowMs(), locked = now >= PreGara.lockAt(start);
+  const P = PreGara.presets(laps), mineKey = pred ? PreGara.keyOf(pred.stints) : null;
+  const rows = pred && !P.some(p => p.key === mineKey) ? [...P, { key: mineKey, stops: pred.stints.length - 1, label: PreGara.stopsLabel(pred.stints.length - 1), desc: PreGara.desc(mineKey), stints: pred.stints, custom: true }] : P;
+  const left = Math.max(0, start - now), dd = Math.floor(left / 864e5), hh = Math.floor(left % 864e5 / 36e5), mm = Math.floor(left % 36e5 / 6e4);
+  const two = n => String(n).padStart(2, "0");
+  const tz = (() => { try { return new Date(start).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } })();
+  const dayName = (() => { try { return new Date(start).toLocaleDateString("it-IT", { weekday: "short" }).toUpperCase().replace(".", ""); } catch (e) { return ""; } })();
+  const card = { margin: "0 16px 14px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" };
+  const lp = league ? PreGara.leaguePicks(league.members, race.id) : null;
+  const scale = [1, Math.round(laps * .25), Math.round(laps * .5), Math.round(laps * .75), laps];
+  return (
+    <div data-pregara={race.id}>
+      <div data-pg-circuit="" style={{ ...card, padding: "14px 16px" }}>
+        <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, letterSpacing: 1.2, color: C.gold }}>PRIMA DEL VIA</span>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginTop: 4 }}>
+          <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text }}>Il circuito</span>
+          {Number.isFinite(start) && left > 0 && <span data-pg-count="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 18, color: C.text, fontVariantNumeric: "tabular-nums" }}>{dd} · {two(hh)} · {two(mm)} <span style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 11, color: C.muted }}>al semaforo verde</span></span>}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, marginTop: 10 }}>
+          {[[info.lengthKm ? String(info.lengthKm.toFixed(3)).replace(".", ",") : "–", "KM"], [info.laps || "–", "GIRI"], [info.corners || "–", "CURVE"], [tz || "–", dayName || "VIA"]].map(([v, l]) => (
+            <div key={l} style={{ padding: "8px 4px", borderRadius: 12, background: "rgba(255,255,255,.04)", textAlign: "center" }}>
+              <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontSize: 17, color: C.text }}>{v}</span>
+              <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, letterSpacing: .8, color: C.dim, marginTop: 2 }}>{l}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <button className="press" data-pg-present={race.circuitId} onClick={onPresent} style={{ ...card, position: "relative", display: "block", width: "calc(100% - 32px)", height: 150, padding: 0, textAlign: "left" }}>
+        <CircuitArt circuitId={race.circuitId} uid="pg" />
+        <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(13,13,16,.92) 0%, rgba(13,13,16,.55) 55%, rgba(13,13,16,.15) 100%)" }} />
+        <span style={{ position: "absolute", left: 16, bottom: 14, right: 16, display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ width: 44, height: 44, borderRadius: "50%", background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}><Icon name="play" size={16} color="#fff" /></span>
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: "#fff" }}>Guarda la presentazione</span>
+            <span style={{ display: "block", fontFamily: F_BODY, fontSize: 12, color: C.muted, marginTop: 2 }}>Il giro di pista sulla mappa, coi numeri veri</span>
+          </span>
+        </span>
+      </button>
+      <div data-pg-strategies="" style={card}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "11px 14px", background: `linear-gradient(90deg, ${C.accent}, ${shade(C.accent, .62)})` }}>
+          <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: "#fff" }}>STRATEGIE POSSIBILI</span>
+          <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: "#fff" }}>{pgShort(race.name)} · {laps} GIRI</span>
+        </div>
+        <div aria-hidden="true" style={{ display: "flex", justifyContent: "space-between", padding: "8px 14px 6px", borderBottom: `1px solid ${C.border}`, fontFamily: "ui-monospace, monospace", fontSize: 10.5, color: C.dim }}>
+          {scale.map(g => <span key={g}>G{g}</span>)}
+        </div>
+        {rows.map(r => { const mine = r.key === mineKey; return (
+          <button key={r.key} className="press" data-pg-row={r.key} data-pg-mine={mine ? "1" : undefined} disabled={locked} onClick={() => onPick(r.stints)} aria-pressed={mine}
+            style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 52, padding: "8px 14px", textAlign: "left", background: mine ? alpha(C.accent, .1) : "transparent", borderBottom: `1px solid ${C.border}`, cursor: locked ? "default" : "pointer" }}>
+            <span style={{ width: 66, flex: "0 0 auto" }}>
+              <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13, color: C.text }}>{r.label}</span>
+              <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 10, color: mine ? C.accentInk : C.dim, marginTop: 1 }}>{mine ? "LA TUA" : locked ? r.desc.split(" → ").map(x => x[0]).join("-") : "tocca"}</span>
+            </span>
+            <PgBar stints={r.stints} laps={laps} />
+          </button>
+        ); })}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "9px 14px 11px" }}>
+          <span style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>{locked ? "Scelte chiuse 15 minuti prima del via." : guest ? "Accedi per scegliere la tua strategia: +5 al FantaF1 se indovini le soste del vincitore." : "Tocca una riga per sceglierla · il giro della sosta lo regoli dopo. +5 al FantaF1 se indovini le soste del vincitore."}</span>
+          {!locked && !guest && <button className="press" data-pg-tune="" onClick={onTune} style={{ flex: "0 0 auto", minHeight: 36, padding: "0 10px", borderRadius: 999, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 11.5, color: C.text }}>Regola ›</button>}
+        </div>
+      </div>
+      {lp && (
+        <div data-pg-league={lp.total} style={{ ...card, padding: "13px 14px" }}>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+            <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>COSA HA SCELTO LA LEGA</span>
+            <span style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim, flexShrink: 0 }}>{lp.total} su {lp.members}</span>
+          </div>
+          {lp.total >= 3 ? lp.rows.slice(0, 4).map(r => (
+            <div key={r.key} style={{ marginTop: 9 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontFamily: F_BODY, fontSize: 12.5, color: C.text }}><span>{r.key.length - 1 === 1 ? "Una sosta" : "Due soste"} ({r.key.split("").join("–")})</span><b>{r.pct}%</b></div>
+              <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,.06)", marginTop: 5, overflow: "hidden" }}><div style={{ width: r.pct + "%", height: "100%", borderRadius: 3, background: r.key === "MH" ? "#F2B63D" : r.key === "SH" ? C.accent : "#E8E8EC" }} /></div>
+            </div>
+          )) : <p style={{ margin: "8px 0 0", fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Le percentuali arrivano con almeno 3 scelte nella lega {league.name}.</p>}
+        </div>
+      )}
+      {onChat && <button className="press" data-pg-chat="" onClick={onChat} style={{ ...card, display: "flex", alignItems: "center", gap: 12, width: "calc(100% - 32px)", padding: "12px 14px", textAlign: "left" }}>
+        <span style={{ width: 40, height: 40, borderRadius: 12, background: alpha(C.accent, .16), display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}><Icon name="chat" size={17} color={C.accentInk} /></span>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontSize: 15, color: C.text }}>Chat dei tifosi</span>
+          <span style={{ display: "block", fontFamily: F_BODY, fontSize: 12, color: C.muted, marginTop: 2 }}>Chi ha scelto cosa? Parlane prima del via</span>
+        </span>
+      </button>}
+    </div>
+  );
+}
+// In gara: la tua strategia contro il primo. Del primo l'app sa soste, gomma attuale ed età della gomma: l'ultimo stint
+// parte da (giro − età); gli stint prima, di cui non si sa la mescola, restano grigi a righe.
+function InGaraStrat({ st, pred }) {
+  const laps = st.totalLaps || (pred.stints[pred.stints.length - 1] || {}).to || 56, lap = Math.max(0, Math.min(laps, st.lap || 0));
+  const lead = (st.cars || []).find(c => c.pos === 1) || null;
+  const lastFrom = lead && Number.isFinite(lead.tyreAge) ? Math.max(1, lap - lead.tyreAge) : null;
+  const lst = lead && lead.tyre && lastFrom ? [...(lastFrom > 1 ? [{ c: "?", to: lastFrom - 1 }] : []), { c: lead.tyre, to: lap }, ...(lap < laps ? [{ c: "?", to: laps }] : [])] : null;
+  const myStop = pred.stints.length > 1 ? pred.stints[0].to : null;
+  const who = lead ? (driverById(lead.id) || {}).full || lead.id : null;
+  return (
+    <div data-pg-ingara="" style={{ margin: "0 16px 14px", padding: "13px 14px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+        <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>IN GARA · LA TUA vs IL PRIMO</span>
+        <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.accentInk, flexShrink: 0 }}>GIRO {lap}/{laps}</span>
+      </div>
+      <span style={{ display: "block", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, margin: "10px 0 5px" }}>Tu: {PreGara.stopsLabel(pred.stints.length - 1).toLowerCase()} ({PreGara.keyOf(pred.stints).split("").join("–")})</span>
+      <PgBar stints={pred.stints} laps={laps} h={14} upto={lap} />
+      {lst && <><span style={{ display: "block", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, margin: "10px 0 5px" }}>{who ? who.split(" ").slice(-1)[0] : "Il primo"} (finora)</span><PgBar stints={lst} laps={laps} h={14} upto={lap} /></>}
+      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        {lead && <span style={{ flex: 1, padding: "8px 10px", borderRadius: 10, background: "rgba(255,255,255,.04)", fontFamily: F_BODY, fontSize: 12, color: C.text }}>Soste: il primo {lead.stops || 0}{myStop ? ` · tu al g.${myStop}` : ""}</span>}
+        <span style={{ flex: 1, padding: "8px 10px", borderRadius: 10, background: "rgba(255,255,255,.04)", fontFamily: F_BODY, fontSize: 12, color: C.text }}>Punti: <b>a fine gara</b></span>
+      </div>
+    </div>
+  );
+}
 // 6/12: in Home a stagione finita: "classifica finale" al posto del podio dell'ultima gara.
 function FinalStandingsCard({ d, onOpen }) {
   const top3 = d.drivers.slice(0, 3);
@@ -10695,84 +10865,267 @@ function CommonsCredits() {
   );
 }
 
-// Scheda del pilota: bio, statistiche della carriera e i dati veri dell'ultimo weekend (D19): posizione e distacco
-// nell'ultima gara (lastRace) e il miglior giro in qualifica dello stesso round (TracingInsights, dati FastF1).
+// 19/12 (Edoardo, design "Sector 4: Scheda pilota", per tutti i piloti): numero di gara grande, squadra, bandiera,
+// "Campione" se ha vinto il titolo della stagione in calendario; vittorie, podi e titoli che contano da 0. Titoli con le
+// coppe: 0 solo il numero; 1-3 una coppa grande per titolo; 4-8 una coppa piccola per titolo con l'anno sotto; oltre 8
+// una coppa e "×N". "Record F1" solo a chi è primo di sempre. Sotto, i dati veri dell'ultimo weekend: posizione e
+// distacco in gara (risultato ufficiale) e miglior giro in qualifica (TracingInsights, dati FastF1). Niente foto (run67).
+// Anni e squadre dei titoli: si mostrano solo se sono tanti quanti i titoli della scheda.
+const TITLE_YEARS = {
+  hamilton: [[2008, "McLaren"], [2014, "Mercedes"], [2015, "Mercedes"], [2017, "Mercedes"], [2018, "Mercedes"], [2019, "Mercedes"], [2020, "Mercedes"]],
+  verstappen: [[2021, "Red Bull"], [2022, "Red Bull"], [2023, "Red Bull"], [2024, "Red Bull"]],
+  alonso: [[2005, "Renault"], [2006, "Renault"]],
+  norris: [[2025, "McLaren"]],
+  antonelli: [[2026, "Mercedes"]],
+};
+// I migliori di sempre fuori dalla griglia di oggi: Michael Schumacher, 91 vittorie, 155 podi, 7 titoli.
+const HIST_BEST = { wins: 91, podiums: 155, titles: 7 };
+const DP_MONO = "ui-monospace, 'JetBrains Mono', 'Roboto Mono', monospace";
+const DP_MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+const DP_MON = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+const DP = { sheet: "#111114", tile: "#19191d", line: "#26262c", muted: "#a8a8b0", soft: "#d6d6dc", faint: "#8e8e96", gold: "#F5B83D", goldLbl: "#d9b36a", purple: "#c48bff" };
+// Bandiere disegnate solo dove sono semplici e giuste; per le altre la nazionalità resta scritta.
+const NAT_FLAGS = {
+  "Italia": ["v", "#009246", "#FFFFFF", "#CE2B37"], "Francia": ["v", "#002654", "#FFFFFF", "#ED2939"],
+  "Paesi Bassi": ["h", "#AE1C28", "#FFFFFF", "#21468B"], "Germania": ["h", "#000000", "#DD0000", "#FFCC00"],
+  "Monaco": ["h", "#CE1126", "#FFFFFF"], "Spagna": ["h", "#AA151B", "#F1BF00", "#F1BF00", "#AA151B"],
+  "Thailandia": ["h", "#A51931", "#F4F5F8", "#2D2A4A", "#2D2A4A", "#F4F5F8", "#A51931"],
+  "Argentina": ["h", "#74ACDF", "#FFFFFF", "#74ACDF"], "Finlandia": ["x", "#FFFFFF", "#002F6C"], "Regno Unito": ["uk"],
+};
+function DpFlag({ nat }) {
+  const f = NAT_FLAGS[nat];
+  if (!f) return <span style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 11, color: DP.muted }}>{nat}</span>;
+  const box = { display: "block", flex: "0 0 auto", borderRadius: 3, boxShadow: "0 0 0 1px rgba(255,255,255,.28), 0 2px 6px rgba(0,0,0,.45)" };
+  if (f[0] === "uk") return (
+    <svg role="img" aria-label={nat} width="27" height="18" viewBox="0 0 60 30" preserveAspectRatio="none" style={box}>
+      <rect width="60" height="30" fill="#012169" />
+      <path d="M0,0 L60,30 M60,0 L0,30" stroke="#FFFFFF" strokeWidth="6" />
+      <path d="M0,0 L60,30 M60,0 L0,30" stroke="#C8102E" strokeWidth="2" />
+      <path d="M30,0 V30 M0,15 H60" stroke="#FFFFFF" strokeWidth="10" />
+      <path d="M30,0 V30 M0,15 H60" stroke="#C8102E" strokeWidth="6" />
+    </svg>
+  );
+  if (f[0] === "x") return (
+    <svg role="img" aria-label={nat} width="27" height="18" viewBox="0 0 18 11" preserveAspectRatio="none" style={box}>
+      <rect width="18" height="11" fill={f[1]} /><rect x="5" width="3" height="11" fill={f[2]} /><rect y="4" width="18" height="3" fill={f[2]} />
+    </svg>
+  );
+  const cols = f.slice(1), n = cols.length;
+  return (
+    <svg role="img" aria-label={nat} width="27" height="18" viewBox="0 0 3 2" preserveAspectRatio="none" style={box}>
+      {cols.map((c, i) => f[0] === "v" ? <rect key={i} x={3 / n * i} width={3 / n + .01} height="2" fill={c} /> : <rect key={i} y={2 / n * i} width="3" height={2 / n + .01} fill={c} />)}
+    </svg>
+  );
+}
+// Coppa del mondiale (dal design): argento con i bordi d'oro.
+function DpCup({ w = 30, h = 58, delay = 1.2 }) {
+  return (
+    <svg className="dp-pop" aria-hidden="true" width={w} height={h} viewBox="0 0 40 76" style={{ flex: "0 0 auto", animationDelay: delay + "s" }}>
+      <defs>
+        <linearGradient id="dpCupS" x1="0" x2="1"><stop offset="0" stopColor="#7d838c" /><stop offset=".35" stopColor="#f4f6f8" /><stop offset=".6" stopColor="#a4aab2" /><stop offset="1" stopColor="#dfe3e7" /></linearGradient>
+        <linearGradient id="dpCupG" x1="0" x2="1"><stop offset="0" stopColor="#a8781e" /><stop offset=".5" stopColor="#ffd875" /><stop offset="1" stopColor="#b8862a" /></linearGradient>
+      </defs>
+      <path d="M2 4h36l-11 50H13z" fill="url(#dpCupS)" />
+      <ellipse cx="20" cy="4" rx="18" ry="2.6" fill="url(#dpCupG)" />
+      <path d="M5 17l29-4M8 29l23-4M10 40l18-3M12 50l14-2" stroke="url(#dpCupG)" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      <rect x="12" y="53" width="16" height="5" rx="1.5" fill="url(#dpCupG)" />
+      <path d="M10 58h20l3 9H7z" fill="#15151a" stroke="url(#dpCupG)" strokeWidth="1" />
+      <path d="M4 67h32l2 7H2z" fill="url(#dpCupS)" />
+    </svg>
+  );
+}
+// Conta da 0 al valore in 0,9 secondi (dopo 0,7): con "Rimuovi animazioni" subito il valore.
+function useDpCount(key) {
+  const [k, setK] = useState(() => (prefersReduced() ? 1 : 0));
+  useEffect(() => {
+    if (prefersReduced()) { setK(1); return undefined; }
+    let raf = 0; const t0 = performance.now() + 700, dur = 900;
+    setK(0);
+    const step = now => { const x = Math.min(1, Math.max(0, (now - t0) / dur)); setK(1 - Math.pow(1 - x, 3)); if (x < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [key]);
+  return k;
+}
+// Colore della squadra leggibile come testo sul fondo scuro (le squadre scure si schiariscono).
+function dpInk(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "")); if (!m) return "#ffffff";
+  const n = parseInt(m[1], 16), rgb = [n >> 16, (n >> 8) & 255, n & 255];
+  const lum = (.2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]) / 255;
+  if (lum >= .45) return "#" + m[1];
+  const t = lum < .2 ? .55 : .35;
+  return "#" + rgb.map(c => Math.round(c + (255 - c) * t).toString(16).padStart(2, "0")).join("");
+}
+// "Bologna, 25 agosto 2006" → città, data e anni compiuti oggi.
+function dpBorn(born, now) {
+  const [city, date] = String(born || "").split(/,\s*/);
+  const m = /^(\d{1,2}) ([a-zà]+) (\d{4})$/i.exec(String(date || "").trim()), mo = m ? DP_MONTHS.indexOf(m[2].toLowerCase()) : -1;
+  if (!m || mo < 0) return born || "";
+  const d = new Date(now), y = +m[3];
+  const age = d.getUTCFullYear() - y - (d.getUTCMonth() < mo || (d.getUTCMonth() === mo && d.getUTCDate() < +m[1]) ? 1 : 0);
+  return `${city} · ${+m[1]} ${DP_MONTHS[mo]} ${y} · ${age} anni`;
+}
 function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
-  const ph = useCommonsPhoto("drivers", driver.id);   // G30
+  const [rk, setRk] = useState(0);
+  const k = useDpCount(rk);
   const row = lastRace && Array.isArray(lastRace.rows) ? lastRace.rows.find(r => r.id === driver.id) || null : null;
   const race = lastRace ? races.find(r => r.id === lastRace.raceId) || null : null;
   const Q = race ? (BtWeekend.quali || []).find(q => q.round === race.round) || null : null;
   const qd = Q && Q.drivers ? Q.drivers[driverCode(driver)] || null : null;
   const qs = qd ? qd.q.map((v, i) => [v, i]).filter(([v]) => v > 0) : [];
-  const qBest = qs.length ? Math.min(...qs.map(([v]) => v)) : null, qSeg = qs.length ? "Q" + (qs[qs.length - 1][1] + 1) : null;
-  const box = (label, value) => (
-    <div style={{ padding: 12, borderRadius: 12, background: "rgba(255,255,255,.04)" }}>
-      <span style={{ display: "block", fontFamily: F_BODY, fontSize: 10, color: C.dim, marginBottom: 3 }}>{label}</span>
-      <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 16, color: C.text }}>{value}</span>
+  const qBest = qs.length ? Math.min(...qs.map(([v]) => v)) : null, qReach = qs.length ? qs[qs.length - 1][1] + 1 : 0;
+  const col = driver.color || "#E8121D", ink = dpInk(col), num = CAR_NUMBERS[driver.id];
+  const words = String(driver.full || "").trim().split(/\s+/), first = words.slice(0, -1).join(" "), last = words.slice(-1)[0] || "";
+  const titles = Number.isFinite(driver.titles) ? driver.titles : 0;
+  const years = TITLE_YEARS[driver.id] && TITLE_YEARS[driver.id].length === titles ? TITLE_YEARS[driver.id] : null;
+  const seasonYear = (() => { const t = races.map(r => Date.parse(String(r.date || ""))).filter(Number.isFinite); return t.length ? new Date(Math.max(...t)).getUTCFullYear() : null; })();
+  const champ = years && seasonYear && years[years.length - 1][0] === seasonYear ? seasonYear : null;
+  const best = key => DRIVERS.reduce((m, d) => Math.max(m, Number.isFinite(d[key]) ? d[key] : 0), HIST_BEST[key]);
+  const record = key => Number.isFinite(driver[key]) && driver[key] > HIST_BEST[key] && driver[key] >= best(key);
+  const shortName = n => String(n || "").replace(/^(GP|Gran Premio)\s+(d(ell'|ella|ello|egli|el|ei|i)\s*)?/i, "").toUpperCase();
+  const dateShort = iso => { const t = Date.parse(String(iso || "").slice(0, 10)); if (!Number.isFinite(t)) return ""; const d = new Date(t); return d.getUTCDate() + " " + DP_MON[d.getUTCMonth()]; };
+  const up = delay => ({ className: "dp-up", style: { animationDelay: delay + "s" } });
+  const lbl = { fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: ".06em", color: DP.muted };
+  const big = { fontFamily: DP_MONO, fontWeight: 700, fontSize: 30, lineHeight: 1 };
+  const tile = { background: DP.tile, border: `1px solid ${DP.line}`, borderRadius: 16, padding: "14px 10px" };
+  const stat = (label, val, key, cols) => (
+    <div style={{ ...tile, textAlign: cols === 3 ? "center" : "left", padding: cols === 3 ? "14px 10px" : "14px 14px 12px" }}>
+      <div style={big}>{Math.round(val * k)}</div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: cols === 3 ? "center" : "space-between", gap: 6, marginTop: 8 }}>
+        <span style={lbl}>{label}</span>
+        {record(key) && <span data-dp-record={key} style={{ padding: "1px 7px", borderRadius: 6, border: "1px solid rgba(196,139,255,.45)", background: "rgba(196,139,255,.12)", fontFamily: F_BODY, fontWeight: 700, fontSize: 10, color: DP.purple }}>RECORD F1</span>}
+      </div>
     </div>
   );
+  const wins = Number.isFinite(driver.wins) ? driver.wins : 0, pods = Number.isFinite(driver.podiums) ? driver.podiums : 0;
+  const tTeams = years ? years.reduce((a, [y, t]) => { const g = a.find(x => x.t === t); if (g) g.to = y; else a.push({ t, from: y, to: y }); return a; }, []).map(g => g.t + " " + (g.from === g.to ? g.from : g.from + "–" + g.to)).join(" · ") : "";
+  const podiumCol = ["#F5B83D", "#C9CDD3", "#CD7F32"], podiumName = ["d'oro", "d'argento", "di bronzo"];
   return (
     <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.75)", zIndex: 600, display: "flex", alignItems: "flex-end" }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div data-driver-modal={driver.id} className="scrollcol" style={{ background: C.card, borderRadius: "24px 24px 0 0", width: "100%", maxHeight: "90%", position: "relative" }}>
-        <div style={{ position: "relative", height: 230, borderRadius: "24px 24px 0 0", overflow: "hidden", background: `linear-gradient(160deg, ${driver.color} 0%, ${driver.color}55 45%, ${C.card} 100%)` }}>
-          {false ? (
-            <img src={driver.photo} alt={driver.full} style={{ position: "absolute", right: 8, bottom: 0, height: 222, width: "auto", maxWidth: "50%", objectFit: "contain", objectPosition: "right bottom" }} />
-          ) : ph ? (
-            <>
-              <img data-commons-photo="" src={ph.thumb} alt={driver.full} style={{ position: "absolute", right: 0, top: 0, height: "100%", width: "56%", objectFit: "cover", objectPosition: "50% 18%", WebkitMaskImage: "linear-gradient(90deg, transparent 0%, #000 34%)", maskImage: "linear-gradient(90deg, transparent 0%, #000 34%)" }} />
-            </>
-          ) : (
-            <span data-geo-driver-big={driver.id} aria-hidden="true" style={{ position: "absolute", right: 14, bottom: 22, filter: "drop-shadow(0 10px 18px rgba(0,0,0,.45))" }}>
-              <DriverFace d={driver} size={190} />
-            </span>
-          )}
-          <button className="press" aria-label="Chiudi" onClick={onClose} style={{ position: "absolute", top: 14, right: 14, width: 32, height: 32, borderRadius: "50%", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Icon name="close" size={13} sw={2.2} color="#fff" />
+      <div key={rk} data-driver-modal={driver.id} className="scrollcol dp-sheet" style={{ background: DP.sheet, borderRadius: "26px 26px 0 0", width: "100%", maxHeight: "calc(100% - 28px)", position: "relative", fontFamily: F_BODY, color: "#fff" }}>
+        <div style={{ position: "relative", height: 236, overflow: "hidden", borderRadius: "26px 26px 0 0", background: `linear-gradient(135deg, ${shade(col, .24)} 0%, ${shade(col, .12)} 55%, ${DP.sheet} 100%)` }}>
+          <div aria-hidden="true" style={{ position: "absolute", left: -30, top: 0, width: 140, height: "100%", background: col, opacity: .12, transform: "skewX(-24deg)" }} />
+          <div className="dp-stripe" aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 60, height: "100%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent)" }} />
+          {num != null && <div className="dp-num" data-dp-number={num} aria-hidden="true" style={{ position: "absolute", left: 14, top: 18, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 190, lineHeight: .8, letterSpacing: -8, color: "transparent", WebkitTextStroke: `2px ${alpha(ink, .55)}`, whiteSpace: "nowrap" }}>{num}</div>}
+          {/* 19/12 (Edoardo): a destra, vicino al numero, il pilota stilizzato */}
+          <span className="dp-pop" data-geo-driver-big={driver.id} aria-hidden="true" style={{ position: "absolute", right: 6, bottom: 14, animationDelay: ".3s", filter: "drop-shadow(0 10px 18px rgba(0,0,0,.45))" }}>
+            <DriverFace d={driver} size={168} />
+          </span>
+          <button className="press" aria-label="Chiudi" onClick={onClose} style={{ position: "absolute", right: 14, top: 14, width: 44, height: 44, borderRadius: "50%", border: "1px solid rgba(255,255,255,.16)", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Icon name="close" size={15} sw={2.4} color="#fff" />
           </button>
-          <div style={{ position: "absolute", left: 18, bottom: 16, maxWidth: "48%" }}>
-            <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1.2, color: "rgba(255,255,255,.8)", marginBottom: 2 }}>{driver.team.toUpperCase()}</span>
-            <h2 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 24, lineHeight: 1.05, color: "#fff", margin: 0, textShadow: "0 2px 10px rgba(0,0,0,.4)" }}>{driver.full}</h2>
+          <div style={{ position: "absolute", left: 20, right: 20, bottom: 16 }}>
+            <div {...up(.35)} style={{ ...up(.35).style, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, letterSpacing: ".08em", color: ink }}>{String(driver.team || "").toUpperCase()}</span>
+              <DpFlag nat={driver.nat} />
+              {champ && <span data-dp-champ={champ} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 9px", borderRadius: 999, background: DP.gold, fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: "#1a1200" }}>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 4h10v4a5 5 0 0 1-10 0V4zM12 13v4M8 20h8" /></svg>Campione {champ}</span>}
+            </div>
+            {first && <div {...up(.45)} style={{ ...up(.45).style, marginTop: 6, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 700, fontSize: 18, lineHeight: 1, color: DP.soft }}>{first}</div>}
+            <h2 {...up(.55)} style={{ ...up(.55).style, margin: 0, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 38, lineHeight: 1, letterSpacing: -.5, color: "#fff", overflowWrap: "break-word", textShadow: "0 2px 12px rgba(0,0,0,.55)" }}>{last.toUpperCase()}</h2>
           </div>
         </div>
-        <div style={{ padding: "16px 22px 28px" }}>
-        {!driver.photo && ph && <span data-photo-credit="" style={{ display: "block", fontFamily: F_BODY, fontSize: 10, lineHeight: 1.35, color: C.dim, textAlign: "right", margin: "-8px 0 10px" }}>{ph.credit}</span>}
-        <span style={{ display: "block", fontFamily: F_BODY, fontSize: 11.5, color: C.dim, marginBottom: 10 }}>{driver.born} · {driver.nat}</span>
-        <p style={{ fontFamily: F_BODY, fontSize: 13, lineHeight: 1.55, color: C.muted, margin: "0 0 16px" }}>{driver.bio}</p>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 6 }}>
-          {[["VITTORIE", driver.wins, C.text], ["PODI", driver.podiums, C.text], ["TITOLI MONDIALI", driver.titles, C.gold]].map(([label, val, col]) => (
-            <div key={label} style={{ padding: "12px 6px", borderRadius: 12, background: "rgba(255,255,255,.04)", textAlign: "center" }}>
-              <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 900, fontSize: 24, color: col, lineHeight: 1.1 }}>{val}</span>
-              <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 600, fontSize: 9, letterSpacing: .6, color: C.dim, marginTop: 3 }}>{label}</span>
+        <div style={{ padding: "14px 20px 28px", display: "flex", flexDirection: "column", gap: 14 }}>
+          <div {...up(.6)} style={{ ...up(.6).style, fontSize: 13, color: DP.muted }}>{dpBorn(driver.born, nowMs())}</div>
+          {driver.bio && <p {...up(.65)} style={{ ...up(.65).style, margin: 0, fontSize: 14, lineHeight: 1.5, color: DP.soft }}>{driver.bio}</p>}
+          {titles < 2 ? (
+            <div data-dp-stats="" {...up(.7)} style={{ ...up(.7).style, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+              {stat("VITTORIE", wins, "wins", 3)}
+              {stat("PODI", pods, "podiums", 3)}
+              {titles === 1 ? (
+                <div data-dp-titles="1" style={{ background: "radial-gradient(circle at 50% 30%, #2a2414, #19191d 70%)", border: "1px solid #5a4516", borderRadius: 16, padding: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  <DpCup />
+                  <div><div style={{ ...big, color: DP.gold }}>{Math.round(k)}</div><div style={{ ...lbl, marginTop: 8, color: DP.goldLbl }}>TITOLO</div></div>
+                </div>
+              ) : (
+                <div data-dp-titles="0" style={{ ...tile, textAlign: "center" }}><div style={big}>0</div><div style={{ ...lbl, marginTop: 8 }}>TITOLI</div></div>
+              )}
             </div>
-          ))}
-        </div>
-        <span style={{ display: "block", fontFamily: F_BODY, fontSize: 10, color: C.dim, marginBottom: 18 }}>{STATS_NOTE}</span>
-        {driver.helmet && (
-          <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 14px", borderRadius: 16, marginBottom: 18, border: `1px solid ${C.border}`,
-            background: `radial-gradient(90% 130% at 18% 50%, ${driver.color}40 0%, rgba(255,255,255,.03) 70%)` }}>
-            <img src={driver.helmet} alt={"Casco di " + driver.full} style={{ width: 132, height: 104, objectFit: "contain", flexShrink: 0, filter: "drop-shadow(0 10px 14px rgba(0,0,0,.5))" }} />
-            <div style={{ minWidth: 0 }}>
-              <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim, marginBottom: 4 }}>IL CASCO</span>
-              <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 16, lineHeight: 1.2, color: C.text }}>{driver.full}</span>
-              {driver.helmetNote && <span style={{ display: "block", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, marginTop: 5 }}>{driver.helmetNote}</span>}
+          ) : (
+            <>
+              <div data-dp-stats="" {...up(.7)} style={{ ...up(.7).style, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+                {stat("VITTORIE", wins, "wins", 2)}
+                {stat("PODI", pods, "podiums", 2)}
+              </div>
+              <div data-dp-titles={titles} {...up(.75)} style={{ ...up(.75).style, background: "radial-gradient(120% 90% at 30% 0%, #2a2414, #19191d 70%)", border: "1px solid #5a4516", borderRadius: 18, padding: "14px 16px 12px" }}>
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                    <span style={{ ...big, fontSize: 32, color: DP.gold }}>{Math.round(titles * k)}</span>
+                    <span style={{ ...lbl, color: DP.goldLbl }}>TITOLI MONDIALI</span>
+                  </div>
+                  {titles === HIST_BEST.titles && titles >= best("titles") ? <span style={{ fontSize: 11.5, lineHeight: 1.3, color: DP.muted, textAlign: "right" }}>record condiviso<br />con Schumacher</span>
+                    : record("titles") ? <span style={{ padding: "1px 7px", borderRadius: 6, border: "1px solid rgba(196,139,255,.45)", background: "rgba(196,139,255,.12)", fontFamily: F_BODY, fontWeight: 700, fontSize: 10, color: DP.purple }}>RECORD F1</span> : null}
+                </div>
+                <div style={{ display: "flex", justifyContent: titles <= 3 ? "flex-start" : "space-between", alignItems: "flex-end", gap: titles <= 3 ? 14 : 4, marginTop: 12 }}>
+                  {titles > 8 ? (
+                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}><DpCup w={30} h={58} /><span style={{ ...big, fontSize: 24, color: DP.gold }}>×{titles}</span></span>
+                  ) : Array.from({ length: titles }, (_, i) => (
+                    <span key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                      <DpCup w={titles <= 3 ? 30 : 22} h={titles <= 3 ? 58 : 44} delay={1.1 + i * .08} />
+                      {titles >= 4 && years && <span style={{ fontFamily: DP_MONO, fontWeight: 700, fontSize: 11, color: DP.soft }}>'{String(years[i][0]).slice(2)}</span>}
+                    </span>
+                  ))}
+                </div>
+                {tTeams && <div style={{ marginTop: 10, fontSize: 12, color: DP.muted, textAlign: "center" }}>{tTeams}</div>}
+              </div>
+            </>
+          )}
+          <div data-dp-weekend="" {...up(.8)} style={{ ...up(.8).style, background: DP.tile, border: `1px solid ${DP.line}`, borderRadius: 18, padding: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+              <span style={{ ...lbl, fontSize: 11 }}>ULTIMO WEEKEND{lastRace ? " · " + shortName(lastRace.name) : ""}</span>
+              {race && <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: DP.faint, flexShrink: 0 }}>{dateShort(race.date)}</span>}
             </div>
+            {row ? (
+              <div data-driver-last="" style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 12 }}>
+                {row.pos >= 1 && row.pos <= 3 ? (
+                  <div style={{ width: 64, height: 64, borderRadius: 16, background: podiumCol[row.pos - 1], color: "#1a0e02", display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}>
+                    <svg className="dp-pop" role="img" aria-label={`Trofeo ${podiumName[row.pos - 1]}, ${row.pos}° posto`} width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ animationDelay: "1s" }}>
+                      <path d="M7 3.5h10v4.5a5 5 0 0 1-10 0V3.5z" fill="rgba(26,14,2,.14)" /><path d="M7 5.5H4a3 3 0 0 0 3 4M17 5.5h3a3 3 0 0 1-3 4M12 13v4M8 20.5h8M9 20.5l1-3.5h4l1 3.5" />
+                    </svg>
+                  </div>
+                ) : (
+                  <div style={{ width: 64, height: 64, borderRadius: 16, background: DP.line, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", fontFamily: DP_MONO, fontWeight: 700, fontSize: row.pos ? 22 : 15, color: "#fff" }}>{row.pos ? row.pos + "°" : "RIT"}</div>
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, color: DP.muted }}>{row.pos ? `${row.pos}° in gara · ${row.pos === 1 ? "tempo di gara" : "distacco dal primo"}` : "Ritirato"}</div>
+                  <div style={{ fontFamily: DP_MONO, fontWeight: 700, fontSize: 22, marginTop: 2, overflowWrap: "anywhere" }}>{row.time}</div>
+                </div>
+              </div>
+            ) : <p style={{ margin: "12px 0 0", fontSize: 13, color: DP.muted }}>Non ha corso l'ultima gara.</p>}
+            <div style={{ height: 1, background: DP.line, margin: "14px 0 12px" }} />
+            {qBest ? (
+              <div data-driver-quali="">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <span style={{ fontSize: 13, color: DP.muted }}>Qualifica · miglior giro</span>
+                  <span style={{ fontFamily: DP_MONO, fontWeight: 700, fontSize: 15, color: DP.purple }}>{fmtLapMs(qBest)}</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginTop: 10 }}>
+                  {[1, 2, 3].map(i => (
+                    <div key={i}>
+                      <div className={i <= qReach ? "dp-bar" : undefined} style={{ height: 6, borderRadius: 3, background: i <= qReach ? ink : DP.line, animationDelay: (.75 + i * .25) + "s" }} />
+                      <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 11, marginTop: 5, color: i === qReach ? "#fff" : DP.muted }}>{i === qReach ? `Q${i} raggiunta` : "Q" + i}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : <p style={{ margin: 0, fontSize: 13, color: DP.muted }}>Tempi della qualifica non disponibili.</p>}
           </div>
-        )}
-        <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim, marginBottom: 8 }}>ULTIMA GARA{lastRace ? " · " + lastRace.name.toUpperCase() : ""}</span>
-        {row ? (
-          <div data-driver-last="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 16 }}>
-            {box("POSIZIONE", row.pos ? "P" + row.pos : "RIT")}
-            {box(row.pos === 1 ? "TEMPO DI GARA" : "DISTACCO", row.time)}
+          {driver.helmet && (
+            <div {...up(.85)} style={{ ...up(.85).style, display: "flex", alignItems: "center", gap: 14, padding: "12px 14px", borderRadius: 18, border: `1px solid ${DP.line}`, background: `radial-gradient(90% 130% at 18% 50%, ${alpha(col, .25)} 0%, ${DP.tile} 70%)` }}>
+              <img src={driver.helmet} alt={"Casco di " + driver.full} style={{ width: 120, height: 96, objectFit: "contain", flexShrink: 0, filter: "drop-shadow(0 10px 14px rgba(0,0,0,.5))" }} />
+              <div style={{ minWidth: 0 }}>
+                <span style={{ display: "block", ...lbl, marginBottom: 4 }}>IL CASCO</span>
+                <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 16, lineHeight: 1.2, color: "#fff" }}>{driver.full}</span>
+                {driver.helmetNote && <span style={{ display: "block", fontSize: 11, color: DP.faint, marginTop: 5 }}>{driver.helmetNote}</span>}
+              </div>
+            </div>
+          )}
+          <div {...up(.9)} style={{ ...up(.9).style, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <span style={{ fontSize: 11, lineHeight: 1.4, color: DP.faint, maxWidth: 230 }}>{STATS_NOTE}. Gara: risultato ufficiale. Qualifica: TracingInsights (FastF1).</span>
+            <button className="press" data-dp-replay="" onClick={() => setRk(x => x + 1)} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", borderRadius: 999, border: "1px solid #2b2b31", background: "transparent", color: "#c9c9cf", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, flexShrink: 0 }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>Rivedi
+            </button>
           </div>
-        ) : <p style={{ margin: "0 0 16px", fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Non ha corso l'ultima gara.</p>}
-        <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim, marginBottom: 8 }}>QUALIFICA{race ? " · " + race.name.toUpperCase() : ""}</span>
-        {qBest ? (
-          <div data-driver-quali="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 16 }}>
-            {box("MIGLIOR GIRO", fmtLapMs(qBest))}
-            {box("FINO A", qSeg)}
-          </div>
-        ) : <p style={{ margin: "0 0 16px", fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Tempi della qualifica non disponibili.</p>}
-        <span style={{ display: "block", fontFamily: F_BODY, fontSize: 10, color: C.dim, lineHeight: 1.45 }}>Ultima gara: risultato ufficiale. Qualifica: tempi veri di TracingInsights (dati FastF1 del live timing).</span>
         </div>
       </div>
     </div>
@@ -12187,7 +12540,7 @@ function App() {
     if (!e.d.every(Boolean) || !e.c.every(Boolean) || (last && FantaSeason.sameSquad(last, e) && (last.n || "") === (e.n || ""))) return;
     const next = [...squadLog, e].slice(-80);
     setSquadLog(next);
-    FantaL.pushLog(leagueCodes, { aid: account.aid, name: account.name, team: squad.name, bonus: fantaBonusRef.current }, next);
+    FantaL.pushLog(leagueCodes, { aid: account.aid, name: account.name, team: squad.name, bonus: fantaBonusRef.current, strat: PreGara.stratKeys(stratPreds) }, next);
   }, [fantaUserReady, JSON.stringify([squad.drivers, squad.teams, squad.boost, squad.name])]);
   // 22/11 sera: l'icona del telefono segue la scelta (look.icon), la scuderia del cuore ("team") e l'8 agosto. Quando non
   // è stato l'utente a cambiarla (scuderia nuova, 8 agosto) cambia quando l'app va in secondo piano (now: false).
@@ -13114,7 +13467,7 @@ function App() {
     });
   };
   // Leghe FantaF1 vere (31/10).
-  const leagueMe = () => (account ? { aid: account.aid, name: account.name, team: squad.name, bonus: fantaBonusRef.current } : null);
+  const leagueMe = () => (account ? { aid: account.aid, name: account.name, team: squad.name, bonus: fantaBonusRef.current, strat: PreGara.stratKeys(stratPreds) } : null);
   const addLeague = l => { leaguesSeq.current++; setLeagueCodes(cs => [...cs.filter(c => c !== l.code), l.code]); setLeagues(ls => [...ls.filter(x => x.code !== l.code), l]); };
   const createLeague = name => {
     const me = leagueMe();
@@ -13502,15 +13855,21 @@ function App() {
     }),
     ...allPolls.filter(pl => pl.answer && votes[pl.id] === pl.answer).map(pl => ({ id: "poll:" + pl.id, kind: "sondaggio", label: "Sondaggio · " + pl.q, pts: 2 })),
     ...allPredictions.filter(q => BtLogic.predictionCorrect(q, predAnswers[q.id]) === true).map(q => ({ id: "pred:" + q.id, kind: "previsione", label: "Previsione · " + q.q, pts: BtLogic.RULES.predictionBonus })),
+    // 19/12 (Pre-gara): +5 se la strategia scelta ha le soste del vincitore (risultato vero del weekend)
+    ...Object.entries(stratPreds || {}).map(([rid, pred]) => {
+      const r = races.find(x => x.id === rid), R = r ? (BtWeekend.races || []).find(x => x.round === r.round) : null;
+      const pts = r && R ? PreGara.stratBonus(pred, R, raceStartMs(r)) : 0;
+      return pts ? { id: "strat:" + rid, kind: "strategia", label: "Strategia · " + r.name, pts } : null;
+    }).filter(Boolean),
   ];
   // 31/10: il totale dei bonus va nelle mie leghe quando cambia (anche la classifica di lega conta i pronostici).
   const bonusTotal = bonus.reduce((a, x) => a + x.pts, 0);
   fantaBonusRef.current = bonusTotal;
   useEffect(() => {
     if (!fantaUserReady || !roundsTried || !account || !leagueCodes.length) return;   // 8/11: dopo i risultati (bonus completi)
-    FantaL.pushLog(leagueCodes, { aid: account.aid, name: account.name, team: squad.name, bonus: bonusTotal }, squadLog);
-    setLeagues(ls => ls.map(l => ({ ...l, members: l.members.map(m => (m.aid === account.aid ? { ...m, bonus: bonusTotal } : m)) })));
-  }, [fantaUserReady, roundsTried, bonusTotal, leagueCodes.join(",")]);
+    FantaL.pushLog(leagueCodes, { aid: account.aid, name: account.name, team: squad.name, bonus: bonusTotal, strat: PreGara.stratKeys(stratPreds) }, squadLog);
+    setLeagues(ls => ls.map(l => ({ ...l, members: l.members.map(m => (m.aid === account.aid ? { ...m, bonus: bonusTotal, strat: PreGara.stratKeys(stratPreds) } : m)) })));
+  }, [fantaUserReady, roundsTried, bonusTotal, leagueCodes.join(","), JSON.stringify(PreGara.stratKeys(stratPreds))]);
   // Trofei (G31): dai dati veri dell'account e dei documenti condivisi (src/logic/trophies.js). Solo con un account e i
   // suoi dati letti (si salvano lì); un trofeo nuovo si segna con la data, con l'avviso, il suono della Shift Light e
   // la vibrazione. La squadra del FantaF1 conta solo se non è più quella di partenza.
@@ -14363,8 +14722,20 @@ function App() {
     };
   }) : null;
   fsAutoRef.current = fsData && fsData.champ && fsData.drivers.length >= 3 ? `bt-fs-champ-${fsData.year}` : null;
+  // 19/12 (Pre-gara): la strategia scelta col tocco è quella del Tire Strategy Predictor (stratPreds, nell'account).
+  const pregara = {
+    predOf: id => (stratPreds && stratPreds[id]) || null,
+    guest, league: (leagues || [])[0] || null,
+    onPick: (id, stints) => {
+      if (guest) { needLogin("Per scegliere la strategia serve un account."); return; }
+      if (userDataWait()) return;
+      setStratPreds(x => ({ ...x, [id]: { stints, at: nowMs() } })); showToast("Strategia scelta: puoi cambiarla fino a 15 minuti dal via");
+    },
+    onTune: () => { switchTab("garage"); setGarageGame("strategy"); },
+    onPresent: r => setMapSheet({ mode: "circuito", circuitId: r.circuitId, title: r.name, autoTour: true }),
+  };
   const openFs = (page, from) => { if (!fsData) return; fsFrom.current = from || "tab"; setFsPage(page); setView("stagione"); };
-  const withWrapCard = top => { const wc = wrapOk && wrapSeen !== wrapTag ? <WrappedCard ed={wrapEd.ed} year={wrapEd.year} onOpen={() => openWrapped("tab")} /> : null; const fc = fsData && fsData.drivers.length >= 3 ? <FinalStandingsCard d={fsData} onOpen={() => openFs("classifiche")} /> : null; return wc || top || fc ? <>{fc}{wc}{top}</> : null; };
+  const withWrapCard = top => { const wc = wrapOk && wrapSeen !== wrapTag ? <WrappedCard ed={wrapEd.ed} year={wrapEd.year} onOpen={() => openWrapped("tab")} /> : null; const fc = fsData && fsData.drivers.length >= 3 && finalCardOn(races, nowMs(), raceStartMs) ? <FinalStandingsCard d={fsData} onOpen={() => openFs("classifiche")} /> : null; return wc || top || fc ? <>{fc}{wc}{top}</> : null; };
   const fantaSessions = fantaRace && CIRCUIT_INFO[fantaRace.circuitId] ? CIRCUIT_INFO[fantaRace.circuitId].weekend || [] : [];
   const teamLockInfo = BtLogic.teamLock({ sessions: fantaSessions, now: nowMs() });   // solo l'ora vera: la prova DEMO non blocca (D23)
   // Previsioni sul weekend: si chiudono all'inizio della sessione a cui si riferiscono (o quando l'admin segna la risposta).
@@ -14454,7 +14825,7 @@ function App() {
       </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => openInstagram(ig && ig.handle)} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
-    else if (tab === "race") body = <RaceScreen seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => proGate("ss", () => setSsOpen(true))} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
+    else if (tab === "race") body = <RaceScreen pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
@@ -14600,6 +14971,7 @@ function App() {
         {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} />}
         {liveTrackOpen && <LiveMapView race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} onClose={() => setLiveTrackOpen(false)} />}
         {ssOpen && <Suspense fallback={<LazyWait full />}><SecondScreen chat={chats.find(c => c.id === "generale")} blocked={blocked} onChatSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : t => sendMessage("generale", t)} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} standings={shownStandings} layout={ssLayout} setLayout={setSsLayout} prefs={ssPrefs} setPrefs={setSsPrefs} vote={live ? votesNow.dotd[live.raceId] || {} : {}} onVote={(k, id) => live && voteDotd(live.raceId, k, id)} notice={notice} onCloseNotice={nextNotice} onClose={() => setSsOpen(false)} /></Suspense>}
+        {ssOpen && !proHas("ss") && <SsFrost busy={adBusy} hint={proHintOf("ss")} trialFree={!trial} onAd={Ads.canReward() ? () => watchAdPro() : null} onPremium={() => { setSsOpen(false); setPremiumOpen(true); }} onClose={() => setSsOpen(false)} />}
         {payFail && <PayFailCard onDone={() => setPayFail(false)} />}
         {champShow && <ChampionTakeover champ={champion} onClose={() => { local.set(champKey, true); setChampSeen(true); }} />}
         {pcView && <PcLinkSheet view={pcView} scanAvail={pcScanAvail} digits={pcDigits} busy={pcBusy} msg={pcMsg} onScanned={pcScanned} onGo={pcGo} onKey={pcKey} onClose={() => { pcTry.current++; setPcBusy(false); setPcView(null); }} link={{ fresh: !!pcRemote && nowMs() - pcRemote.seenAt < PairLogic.ACK_MS, ua: pcRemote && pcRemote.ua }} st={liveSt} panels={pcPanels} prefs={ssPrefs} onFocus={id => setSsPrefs(p => ({ ...p, tel: id }))} onPanel={id => pcPanelsSet(l => PairLogic.togglePanel(l, id))} onMove={(id, dir) => pcPanelsSet(l => PairLogic.movePanel(l, id, dir))} onUnlink={pcUnlink} />}
@@ -14609,7 +14981,7 @@ function App() {
         {telemetry && live && liveSt && <TelemetryModal live={live} st={liveSt} carId={telemetry.carId} lapNo={telemetry.lapNo} sector={telemetry.sector} onClose={() => setTelemetry(null)} />}
         {infoModal && <InfoModal title={infoModal.title} body={infoModal.body} extra={infoModal.credits ? <CommonsCredits /> : null} onClose={() => setInfoModal(null)} />}
         {helmetOpen && <HelmetEditor helmet={helmet} onSave={v => { if (!userDataWait()) setHelmet(v); }} onClose={() => setHelmetOpen(false)} />}
-        {mapSheet && <Suspense fallback={<LazyWait full />}><MappaSheet races={races} mode={mapSheet.mode} circuitId={mapSheet.circuitId || null} title={mapSheet.title || ""} onClose={() => setMapSheet(null)} /></Suspense>}
+        {mapSheet && <Suspense fallback={<LazyWait full />}><MappaSheet races={races} mode={mapSheet.mode} circuitId={mapSheet.circuitId || null} title={mapSheet.title || ""} autoTour={!!mapSheet.autoTour} onClose={() => setMapSheet(null)} /></Suspense>}
         {promoOpen && <PromoSheet guest={guest || !account} onRedeem={redeemPromo} onLogin={() => { setPromoOpen(false); needLogin("Per usare un codice promo serve un account."); }} onClose={() => setPromoOpen(false)} />}
         {themeOpen && <LookScreen theme={theme} favTeam={favTeam} look={look} iconInfo={iconInfo} onPickTheme={v => { if (!userDataWait()) setTheme(v); }} onLook={v => { if (!userDataWait()) setLook(cleanLook(v)); }} onApplyIcon={applyIcon} onClose={() => setThemeOpen(false)} />}
         {picker === "team" && <PickerModal title="SCUDERIA DEL CUORE" selected={favTeam} onPick={v => { if (!userDataWait()) setFavTeam(v); }} onClose={() => setPicker(null)}

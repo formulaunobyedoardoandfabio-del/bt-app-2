@@ -227,8 +227,9 @@ run({
     const t = norm(await inner(p, '[data-driver-modal]')); await ctx.close();
     const q = BtWeekend.quali.find(x => x.round === 15).drivers.LEC.q.filter(v => v > 0), best = Math.min(...q);
     const fmt = ms => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, '0')}`;
-    assert(/ULTIMA GARA/.test(t) && /GP dell'Azerbaigian/i.test(t) && /P4/.test(t) && /\+14\.136s/.test(t), 'ultima gara di Leclerc: ' + t.slice(-400));
-    assert(/QUALIFICA/.test(t) && t.includes(fmt(best)), `miglior giro in qualifica ${fmt(best)}: ` + t.slice(-400));
+    // 19/12: nuova scheda pilota ("Ultimo weekend · Azerbaigian", "4° in gara · distacco dal primo")
+    assert(/ULTIMO WEEKEND/.test(t) && /AZERBAIGIAN/.test(t) && /4° in gara/.test(t) && /\+14\.136s/.test(t), 'ultima gara di Leclerc: ' + t.slice(-400));
+    assert(/Qualifica · miglior giro/.test(t) && t.includes(fmt(best)), `miglior giro in qualifica ${fmt(best)}: ` + t.slice(-400));
     assert(!/IN QUESTA GARA|GRIGLIA|F1Dash/.test(t), 'ci sono ancora i dati inventati della scheda: ' + t.slice(0, 400));
     assert(!errs.length, errs.join(' | '));
   },

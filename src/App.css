@@ -472,3 +472,30 @@
 .tabmenu { animation: tabmenuin .17s cubic-bezier(.2,.8,.2,1) both; }
 .tabmenu-row:focus-visible { outline: 2px solid rgba(255,255,255,.55); outline-offset: -2px; border-radius: 12px; background: rgba(255,255,255,.08); }
 @media (prefers-reduced-motion: reduce) { .tabmenu { animation: none; } }
+
+/* 19/12 scheda pilota (design "Sector 4: Scheda pilota"): solo transform e opacità; con "Rimuovi animazioni" ferma. */
+@keyframes dpsheet { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+@keyframes dpup { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes dpnum { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+@keyframes dppop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+@keyframes dpbar { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes dpstripe { 0% { transform: translateX(-80px); } 60%, 100% { transform: translateX(480px); } }
+.dp-sheet { animation: dpsheet .5s cubic-bezier(.23,1,.32,1) both; }
+.dp-up { animation: dpup .4s ease both; }
+.dp-num { animation: dpnum .7s cubic-bezier(.23,1,.32,1) .15s both; }
+.dp-pop { animation: dppop .5s cubic-bezier(.34,1.56,.64,1) both; }
+.dp-bar { transform-origin: left center; animation: dpbar .4s ease both; }
+.dp-stripe { animation: dpstripe 3.2s ease-in-out 1s infinite; }
+@media (prefers-reduced-motion: reduce) { .dp-sheet, .dp-up, .dp-num, .dp-pop, .dp-bar { animation: none; } .dp-stripe { display: none; } }
+
+/* 19/12 bottone "Elimina definitivamente" (animazione allegata da Edoardo): coperchio che si apre, foglio che cade nel
+   cestino, luce che scorre mentre lavora, spunta che scatta alla fine. Con "Rimuovi animazioni" tutto fermo. */
+@keyframes dellid { 0%, 100% { transform: none; } 30%, 55% { transform: translateY(-2px) rotate(-24deg); } }
+@keyframes delpaper { 0%, 20% { opacity: 0; transform: translateY(-4px); } 35% { opacity: 1; } 70% { opacity: 1; transform: translateY(11px); } 80%, 100% { opacity: 0; transform: translateY(12px); } }
+@keyframes delsweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes delpop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+.del-lid { transform-box: fill-box; transform-origin: 15% 100%; animation: dellid 1.2s ease-in-out infinite; }
+.del-paper { animation: delpaper 1.2s ease-in infinite; }
+.del-sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.16), transparent); animation: delsweep 1.4s ease-in-out infinite; pointer-events: none; }
+.del-pop { animation: delpop .35s cubic-bezier(.34,1.56,.64,1) both; }
+@media (prefers-reduced-motion: reduce) { .del-lid, .del-paper, .del-sweep, .del-pop { animation: none; } .del-paper, .del-sweep { display: none; } }

@@ -7,7 +7,7 @@ require('./helpers');   // 5/12 (Login nuovo): apre "Continua con email" prima d
 // finto parte con quei documenti, così le prove li ritrovano.
 const SEED_20 = require('../fixtures/seed-2.0.json');
 const EXE = require('fs').existsSync('/opt/pw-browsers/chromium-1194/chrome-linux/chrome') ? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' : undefined;
-const NOW = '2026-09-30T11:48:00Z';
+const NOW = '2026-09-27T11:48:00Z';   // 19/12: il Ghost Lap si vede fino a 2 giorni dopo la gara (Baku 26/9)
 
 async function open(b, { now = NOW, width = 390, height = 844 } = {}) {
   const ctx = await b.newContext({ viewport: { width, height }, hasTouch: true });

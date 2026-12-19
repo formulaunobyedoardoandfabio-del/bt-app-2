@@ -37,5 +37,20 @@ t('classifica finale in ordine; righe rovinate scartate; giorni che mancano', ()
   assert.strictEqual(O.daysTo('', now), null);
 });
 
+t('card a tempo: classifica finale 7 giorni, Second Screen e Ghost Lap fino a 2 giorni dopo la gara', () => {
+  const st = r => Date.parse(r.t);
+  const R = [{ t: '2026-11-29T16:00:00Z' }, { t: '2026-12-06T13:00:00Z' }];
+  assert.strictEqual(O.finalCardOn(R, Date.parse('2026-12-06T15:00:00Z'), st), false, 'gara non ancora finita');
+  assert.strictEqual(O.finalCardOn(R, Date.parse('2026-12-13T16:00:00Z'), st), true, 'ultimo momento dei 7 giorni');
+  assert.strictEqual(O.finalCardOn(R, Date.parse('2026-12-13T16:01:00Z'), st), false, 'dopo 7 giorni sparisce');
+  assert.strictEqual(O.nearRace(R, Date.parse('2026-12-08T16:00:00Z'), st), true, 'fino a 2 giorni dopo la fine');
+  assert.strictEqual(O.nearRace(R, Date.parse('2026-12-08T16:01:00Z'), st), false, 'dopo 2 giorni niente');
+  assert.strictEqual(O.nearRace(R, Date.parse('2026-12-19T12:00:00Z'), st), false, 'in inverno niente');
+  assert.strictEqual(O.nearRace(R, Date.parse('2026-12-03T13:00:00Z'), st), true, 'da 3 giorni prima del via');
+  assert.strictEqual(O.nearRace(R, Date.parse('2026-12-03T12:59:00Z'), st), false);
+  assert.strictEqual(O.raceLongGone(R[0], Date.parse('2026-12-01T19:01:00Z'), st), true);
+  assert.strictEqual(O.raceLongGone(R[0], Date.parse('2026-12-01T19:00:00Z'), st), false);
+});
+
 console.log(`\n${pass} passati, ${fail} falliti`);
 process.exit(fail ? 1 : 0);

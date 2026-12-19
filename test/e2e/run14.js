@@ -13,6 +13,7 @@ const EXE = require('fs').existsSync('/opt/pw-browsers/chromium-1194/chrome-linu
 // Ora fissa (mercoledì prima del GP della Malesia, nessuna sessione in corso): così le chiusure del meteo e del
 // FantaF1 non dipendono dal giorno in cui si lanciano le prove.
 const NOW = '2026-09-30T11:48:00Z';
+const SS_NEAR = '2026-09-27T11:48:00Z';   // 19/12: il pulsante del Second Screen c'è fino a 2 giorni dopo la gara (Baku 26/9)
 async function open(b, { width = 390, height = 844, now = NOW, seed = null } = {}) {
   const ctx = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
   await ctx.addInitScript(() => { try { if (!localStorage.getItem('bt_bt-entry')) localStorage.setItem('bt_bt-entry', JSON.stringify('form')); } catch (e) {} });   // 7/11: benvenuto già visto (come helpers.js)
@@ -398,14 +399,14 @@ const tests = {
   // 18/10 (Edoardo): il Second Screen non è più Premium: si apre per tutti.
   // 1/11 (Edoardo): il Second Screen è una funzione Pro (Premium o un video nell'APK); prima (29/10) era gratis.
   async 'second screen: funzione Pro (senza Premium chiede Premium); col Premium senza diretta mostra la prossima gara'(b) {
-    const free = await open(b); await login(free.p); await goRace(free.p);
+    const free = await open(b, { now: SS_NEAR }); await login(free.p); await goRace(free.p);
     await tapText(free.p, 'Modalità Second Screen'); await w(free.p, 500);
-    const gate = await free.p.evaluate(() => ({ gate: document.querySelector('[data-pro-gate]') && document.querySelector('[data-pro-gate]').getAttribute('data-pro-gate'), ss: !!document.querySelector('[data-ss]'), video: !!document.querySelector('[data-pro-ad]') }));
+    const gate = await free.p.evaluate(() => ({ gate: document.querySelector('[data-ss-frost]') ? 'ss' : null, ss: !!document.querySelector('[data-ss]'), video: !!document.querySelector('[data-ss-frost-ad]') }));
     await free.ctx.close();
-    const { ctx, p } = await open(b, { seed: { pro: true } }); await login(p); await goRace(p);
+    const { ctx, p } = await open(b, { now: SS_NEAR, seed: { pro: true } }); await login(p); await goRace(p);
     await tapText(p, 'Modalità Second Screen'); await w(p, 500);
     const r = await stageInfo(p); const t2 = norm(await text(p)); await ctx.close();
-    assert(gate.gate === 'ss' && !gate.ss, 'senza Premium il Second Screen deve chiedere Premium: ' + JSON.stringify(gate));
+    assert(gate.gate === 'ss' && gate.ss, 'senza Premium il Second Screen si apre sotto il vetro (19/12): ' + JSON.stringify(gate));
     assert(!gate.video, 'sul sito non ci sono video con premio');
     assert(r && r.map && /Nessuna sessione in corso/.test(t2), 'senza diretta non si vede la mappa della prossima gara: ' + JSON.stringify(r) + ' ' + t2.slice(0, 400));
   },

@@ -63,7 +63,7 @@ const TOUR_CSS = `
 @media (prefers-reduced-motion:reduce){.tv-title>*,.tv-stat,.tv-round{animation:none}}
 `;
 
-export default function MappaSheet({ races = [], mode = "stagione", circuitId = null, title = "", onClose = () => {} }) {
+export default function MappaSheet({ races = [], mode = "stagione", circuitId = null, title = "", autoTour = false, onClose = () => {} }) {
   const pts = useMemo(() => {
     const nextId = (races.find(r => r.status === "LIVE") || races.find(r => r.status === "IN ARRIVO") || {}).id;
     const list = mode === "circuito" ? races.filter(r => r.circuitId === circuitId) : races;
@@ -86,6 +86,8 @@ export default function MappaSheet({ races = [], mode = "stagione", circuitId = 
   const info = p && p.circuit ? INFO[p.circuit] : null, fl = tourFacts(info);
   const startTour = () => { if (!canTour) return; setTick({ phase: "intro", frac: 0 }); setTour({ id: p.id, circuit: p.circuit, run: Date.now() }); };
   const onTour = e => { setTick(e); if (e.phase === "end" || e.phase === "stop") setTour(null); };
+  // 19/12 (Pre-gara, "Guarda la presentazione"): aperta dal tocco, la presentazione parte da sola (aspetta la mappa pronta)
+  useEffect(() => { if (autoTour) startTour(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const pick = id => { setTour(null); setTick({ phase: null, frac: 0 }); setSel(id); };
   // numeri del circuito in due pagine, come nelle grafiche TV: prima lunghezza e curve, poi record, giri e primo GP
   const byId = Object.fromEntries(fl.map(f => [f.id, f]));

@@ -64,7 +64,7 @@ t('lega: creata, un amico entra col codice, la storia della squadra va nel propr
   // Eliminazione dell'account: nelle sue leghe resta solo "uscito", senza nome né storia.
   firebase.__fake.setDoc('users/marco@b.it', { name: 'Marco', app2: { leagues: [lg.code] } });
   await L.cleanupFor({ email: 'marco@b.it', aid: 'umarco' });
-  assert.deepStrictEqual(firebase.__fake.doc('fanta/lega-' + lg.code).members.umarco, { name: '', team: '', color: doc.members.umarco.color, log: [], bonus: 0, gone: true });
+  assert.deepStrictEqual(firebase.__fake.doc('fanta/lega-' + lg.code).members.umarco, { name: '', team: '', color: doc.members.umarco.color, log: [], bonus: 0, strat: {}, gone: true });   // 19/12: anche la strategia pre-gara si cancella
   await L.leaveLeague(lg.code, 'umarco');
   assert.deepStrictEqual((await L.loadLeague(lg.code)).members.map(m => m.name), ['Tester']);
 });

@@ -249,6 +249,32 @@ function PfRow({ r, first }) {
     </div>
   );
 }
+// 19/12 (Edoardo, animazione "Account Deletion Button" allegata): l'eliminazione richiede qualche secondo e il bottone
+// che diventava grigio sembrava bloccato. Stessa sequenza della Lottie, fatta qui (niente libreria da 168 KB): rosso,
+// poi grigio col cestino che si apre e il foglio che ci cade dentro e una luce che scorre (sta lavorando), poi verde con
+// la spunta. Solo transform e opacità; con "Rimuovi animazioni" icone ferme e testo che dice cosa succede.
+function DeleteButton({ busy, done, onClick, red }) {
+  const bg = done ? "#1E9E57" : busy ? "#4A4A52" : red;
+  const label = done ? "ACCOUNT ELIMINATO" : busy ? "ELIMINAZIONE IN CORSO" : "ELIMINA DEFINITIVAMENTE";
+  return (
+    <button className="press" data-delete-btn={done ? "done" : busy ? "busy" : "idle"} onClick={onClick} disabled={busy || done} aria-busy={busy && !done}
+      style={{ position: "relative", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", gap: 9, width: "100%", minHeight: 48, padding: "12px 14px", borderRadius: 14, background: bg, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13.5, color: "#fff", marginBottom: 6, cursor: busy || done ? "default" : "pointer" }}>
+      {busy && !done && <span className="del-sweep" aria-hidden="true" />}
+      {done ? (
+        <svg className="del-pop" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+      ) : (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ overflow: "visible" }}>
+          {busy && <rect className="del-paper" x="9.5" y="-3" width="5" height="6" rx="1" fill="#fff" stroke="none" />}
+          <g className={busy ? "del-lid" : undefined}><path d="M4 7h16" /><path d="M9.5 7V4.5h5V7" /></g>
+          <path d="M6.5 7l1 13h9l1-13" /><path d="M10.5 11v5M13.5 11v5" />
+        </svg>
+      )}
+      <span style={{ position: "relative" }}>{label}</span>
+      <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{done ? "Account eliminato." : busy ? "Sto eliminando l'account, ci vuole qualche secondo. Non chiudere l'app." : ""}</span>
+    </button>
+  );
+}
+
 function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
@@ -275,13 +301,14 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   const [showDelPw, setShowDelPw] = useState(false);
   const [delErr, setDelErr] = useState("");
   const [delBusy, setDelBusy] = useState(false);
+  const [delDone, setDelDone] = useState(false);   // 19/12: spunta verde per un attimo, poi si chiude
   // 30/11: chi entra con Google o GitHub non ha una password: conferma con lo stesso servizio (delVia).
   const delSocial = delVia === "google.com" || delVia === "github.com";
   const doDelete = () => {
     if (delBusy) return;
     if (!delSocial && !delPw) { setDelErr(ACCOUNT_MSG["need-password"]); return; }
     setDelErr(""); setDelBusy(true);
-    Promise.resolve(onDeleteAccount && onDeleteAccount(delPw)).then(() => { setDelBusy(false); setConfirmDel(false); }, e => { setDelBusy(false); setDelErr(messageOf(e)); });
+    Promise.resolve(onDeleteAccount && onDeleteAccount(delPw)).then(() => { setDelDone(true); setTimeout(() => { setDelDone(false); setDelBusy(false); setConfirmDel(false); }, 900); }, e => { setDelBusy(false); setDelErr(messageOf(e)); });
   };
   // Profilo non ancora letto da Firebase (avvio senza rete): niente nome né "Su di te" da mostrare o modificare.
   const waiting = !!account && account.loaded === false;
@@ -637,7 +664,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}><input id="delPw" type={showDelPw ? "text" : "password"} value={delPw} onChange={e => { setDelPw(e.target.value); setDelErr(""); }} placeholder="••••••••" style={{ flex: 1, minWidth: 0, padding: "11px 13px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontSize: 14, color: C.text, ...(showDelPw ? PW_SHOWN : {}) }} /><PwEye on={showDelPw} onToggle={setShowDelPw} /></div>
             </>}
             {delErr && <p role="alert" style={{ margin: "0 0 10px", fontFamily: F_BODY, fontSize: 12, color: "#ff6b6b", lineHeight: 1.45 }}>{delErr}</p>}
-            <button className="press" onClick={doDelete} disabled={delBusy} style={{ display: "block", width: "100%", padding: "14px 0", borderRadius: 14, background: delBusy ? "#555" : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13.5, color: "#fff", marginBottom: 6 }}>ELIMINA DEFINITIVAMENTE</button>
+            <DeleteButton busy={delBusy} done={delDone} onClick={doDelete} red={C.accent} />
             <button className="press" onClick={() => { setConfirmDel(false); setDelPw(""); setDelErr(""); }} style={{ display: "block", width: "100%", padding: "12px 0", fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.muted }}>Annulla</button>
           </div>
         </div>

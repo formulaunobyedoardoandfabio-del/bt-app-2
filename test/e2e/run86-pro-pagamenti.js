@@ -42,17 +42,20 @@ const NEWS = { 'shared/bt-news': { __arr: [
   { id: 'esclusiva', title: 'Il retroscena del rinnovo di Leclerc', summary: 'Solo per i Premium', category: 'ESCLUSIVA', premium: true, content: 'Il testo esclusivo della notizia.', date: '2026-10-06T10:00:00Z', image: '' },
 ] } };
 const TRIAL_USED = { 'users/a@b.it': { name: 'Tester', email: 'a@b.it', about: { birth: null, follow: 2, fan: 'vivo' }, app2: { premium: { sub: false, trial: { start: 1, end: 2 } } } } };
-const ss = p => p.evaluate(() => ({ open: !!document.querySelector('[data-ss]'), gate: (document.querySelector('[data-pro-gate]') || { getAttribute: () => null }).getAttribute('data-pro-gate'), video: !!document.querySelector('[data-pro-ad]') }));
+// 19/12: senza Pro il Second Screen si apre sotto il vetro (data-ss-frost) con video e Premium; il pulsante c'è solo
+// vicino a una gara (SS_NOW: il giorno dopo Sepang).
+const SS_NOW = '2026-10-05T12:00:00Z';
+const ss = p => p.evaluate(() => { const fr = !!document.querySelector('[data-ss-frost]'); return { open: !!document.querySelector('[data-ss]') && !fr, gate: fr ? 'ss' : (document.querySelector('[data-pro-gate]') || { getAttribute: () => null }).getAttribute('data-pro-gate'), video: !!document.querySelector('[data-ss-frost-ad], [data-pro-ad]') }; });
 const openSS = async p => { await goTab(p, 'RACE'); await w(p, 400); await tapText(p, 'Modalità Second Screen'); await w(p, 600); };
 const doc = (p, k) => p.evaluate(k => window.firebase.__fake.doc(k), k);
 const chip = p => p.evaluate(() => { const c = document.querySelector('[data-premium-chip]'); return c ? c.getAttribute('data-premium-chip') : null; });
 
 run({
   async 'APK senza Premium: il Second Screen chiede un video; guardato fino in fondo si apre e le funzioni Pro restano sbloccate'(b) {
-    const { ctx, p, errs } = await open(b, { init: PHONE({ reward: 'ok' }) }); await login(p); await w(p, 600);
+    const { ctx, p, errs } = await open(b, { now: SS_NOW, init: PHONE({ reward: 'ok' }) }); await login(p); await w(p, 600);
     await openSS(p);
     const before = await ss(p), sheet = await text(p);
-    await tapSel(p, '[data-pro-ad]'); await w(p, 1000);   // l'avviso resta 2,2 s
+    await tapSel(p, '[data-ss-frost-ad]'); await w(p, 1000);   // l'avviso resta 2,2 s
     const after = await ss(p), page = await text(p), ads = await p.evaluate(() => window.__ads.slice());
     await ctx.close();
     assert(before.gate === 'ss' && before.video && !before.open, 'prima del video: ' + JSON.stringify(before));
@@ -64,9 +67,9 @@ run({
   },
 
   async 'APK senza annunci da Google (AdMob non ancora approvato): sbloccato lo stesso'(b) {
-    const { ctx, p, errs } = await open(b, { init: PHONE({ reward: 'nofill' }) }); await login(p); await w(p, 600);
+    const { ctx, p, errs } = await open(b, { now: SS_NOW, init: PHONE({ reward: 'nofill' }) }); await login(p); await w(p, 600);
     await openSS(p);
-    await tapSel(p, '[data-pro-ad]'); await w(p, 1000);   // l'avviso resta 2,2 s
+    await tapSel(p, '[data-ss-frost-ad]'); await w(p, 1000);   // l'avviso resta 2,2 s
     const after = await ss(p), page = await text(p);
     await ctx.close();
     assert(after.open, 'senza annunci il Second Screen si apre lo stesso: ' + JSON.stringify(after));
@@ -75,15 +78,15 @@ run({
   },
 
   async 'APK: video chiuso prima della fine → resta bloccato; sul sito niente video, solo Premium'(b) {
-    const apk = await open(b, { init: PHONE({ reward: 'skip' }) }); await login(apk.p); await w(apk.p, 600);
+    const apk = await open(b, { now: SS_NOW, init: PHONE({ reward: 'skip' }) }); await login(apk.p); await w(apk.p, 600);
     await openSS(apk.p);
-    await tapSel(apk.p, '[data-pro-ad]'); await w(apk.p, 1000);
+    await tapSel(apk.p, '[data-ss-frost-ad]'); await w(apk.p, 1000);
     const after = await ss(apk.p), page = await text(apk.p);
     await apk.ctx.close();
-    const web = await open(b); await login(web.p);
+    const web = await open(b, { now: SS_NOW }); await login(web.p);
     await openSS(web.p);
     const site = await ss(web.p);
-    await tapSel(web.p, '[data-pro-premium]'); await w(web.p, 500);
+    await tapSel(web.p, '[data-ss-frost-premium]'); await w(web.p, 500);
     const prem = await text(web.p);
     await web.ctx.close();
     assert(!after.open && after.gate === 'ss', 'senza premio resta bloccato: ' + JSON.stringify(after));
@@ -94,8 +97,8 @@ run({
   },
 
   async 'notizia Premium: un video la sblocca e resta sbloccata; il video del Pro non sblocca le notizie'(b) {
-    const { ctx, p, errs } = await open(b, { init: PHONE({ reward: 'ok' }), seed: { addDocs: NEWS } }); await login(p); await w(p, 600);
-    await openSS(p); await tapSel(p, '[data-pro-ad]'); await w(p, 2400);   // Pro col video
+    const { ctx, p, errs } = await open(b, { now: SS_NOW, init: PHONE({ reward: 'ok' }), seed: { addDocs: NEWS } }); await login(p); await w(p, 600);
+    await openSS(p); await tapSel(p, '[data-ss-frost-ad]'); await w(p, 2400);   // Pro col video
     await tapSel(p, '[aria-label="Chiudi Second Screen"]').catch(() => {}); await w(p, 400);
     await goTab(p, 'HOME'); await w(p, 400);
     await tapText(p, 'Il retroscena del rinnovo di Leclerc'); await w(p, 600);

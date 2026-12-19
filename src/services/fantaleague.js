@@ -17,12 +17,14 @@ const mkErr = code => Object.assign(new Error(code), { code });
 const codeOk = c => (typeof c === "string" && /^BT-[A-Z0-9]{4,6}$/.test(c) ? c : null);
 const docId = code => "lega-" + code;
 const bonusOk = v => (Number.isInteger(v) && v >= 0 && v <= 5000 ? v : 0);
+// 19/12 (Pre-gara): la strategia scelta per ogni gara, { <raceId>: "MH" | "SH" | "SMH" | ... }, per "Cosa ha scelto la lega".
+const stratOk = v => (isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k, x]) => /^[A-Za-z0-9_-]{1,40}$/.test(k) && /^[SMHIW]{2,5}$/.test(String(x))).slice(-30)) : {});
 
 function cleanLeague(code, d) {
   if (!isObj(d)) return null;
   const members = Object.entries(isObj(d.members) ? d.members : {})
     .filter(([aid, m]) => /^[A-Za-z0-9_-]{1,40}$/.test(aid) && isObj(m) && !m.gone)
-    .map(([aid, m], i) => ({ aid, name: String(m.name || "Tifoso").slice(0, 30), team: String(m.team || "").slice(0, 40), color: /^#[0-9A-F]{6}$/i.test(m.color || "") ? m.color : COLORS[i % COLORS.length], log: FS.cleanLog(m.log).slice(-LOG_MAX), bonus: bonusOk(m.bonus) }));
+    .map(([aid, m], i) => ({ aid, name: String(m.name || "Tifoso").slice(0, 30), team: String(m.team || "").slice(0, 40), color: /^#[0-9A-F]{6}$/i.test(m.color || "") ? m.color : COLORS[i % COLORS.length], log: FS.cleanLog(m.log).slice(-LOG_MAX), bonus: bonusOk(m.bonus), strat: stratOk(m.strat) }));
   return { code, name: String(d.name || "Lega").slice(0, 40), owner: String(d.owner || ""), created: Number(d.created) || 0, members };
 }
 
@@ -60,7 +62,7 @@ function createFantaLeague({ fetch: f = (...a) => fetch(...a), now = () => Date.
   const results = () => (inflight = inflight || load().finally(() => { inflight = null; }));
 
   const loadLeague = async code => (codeOk(code) ? cleanLeague(code, await dbGet("fanta", docId(code))) : null);
-  const member = (me, log, i = 0) => ({ name: me.name, team: me.team || "", color: COLORS[i % COLORS.length], log: FS.cleanLog(log).slice(-LOG_MAX), bonus: bonusOk(me.bonus), gone: false });
+  const member = (me, log, i = 0) => ({ name: me.name, team: me.team || "", color: COLORS[i % COLORS.length], log: FS.cleanLog(log).slice(-LOG_MAX), bonus: bonusOk(me.bonus), strat: stratOk(me.strat), gone: false });
   async function createLeague(name, me, log) {
     const n = String(name || "").trim().slice(0, 40);
     if (!n) throw mkErr("name");
@@ -84,11 +86,11 @@ function createFantaLeague({ fetch: f = (...a) => fetch(...a), now = () => Date.
   // Squadra cambiata (o nome della squadra): la storia aggiornata va in tutte le mie leghe.
   async function pushLog(codes, me, log) {
     for (const c of (codes || []).filter(codeOk)) {
-      await dbSet("fanta", docId(c), { members: { [me.aid]: { name: me.name, team: me.team || "", log: FS.cleanLog(log).slice(-LOG_MAX), bonus: bonusOk(me.bonus), gone: false } } }).catch(() => {});
+      await dbSet("fanta", docId(c), { members: { [me.aid]: { name: me.name, team: me.team || "", log: FS.cleanLog(log).slice(-LOG_MAX), bonus: bonusOk(me.bonus), strat: stratOk(me.strat), gone: false } } }).catch(() => {});
     }
   }
   // 12/12: chi esce non lascia nella lega nome, squadra e storia (come cleanupFor); se rientra joinLeague li riscrive.
-  const leaveLeague = (code, aid) => (codeOk(code) ? dbSet("fanta", docId(code), { members: { [aid]: { gone: true, name: "", team: "", log: [], bonus: 0 } } }) : Promise.resolve());
+  const leaveLeague = (code, aid) => (codeOk(code) ? dbSet("fanta", docId(code), { members: { [aid]: { gone: true, name: "", team: "", log: [], bonus: 0, strat: {} } } }) : Promise.resolve());
   const renameLeague = (code, name) => { const n = String(name || "").trim().slice(0, 40); return n && codeOk(code) ? dbSet("fanta", docId(code), { name: n }) : Promise.resolve(); };
 
   // Classifica di una lega: punti veri di ogni membro (dalla sua storia e dai risultati), dal primo all'ultimo.
@@ -111,7 +113,7 @@ function createFantaLeague({ fetch: f = (...a) => fetch(...a), now = () => Date.
     const doc = await dbGet("users", email).catch(() => null);
     const codes = doc && doc.app2 && Array.isArray(doc.app2.leagues) ? doc.app2.leagues : [];
     const aid = (user && user.aid) || authorId(email);
-    for (const c of codes.filter(codeOk)) await dbSet("fanta", docId(c), { members: { [aid]: { gone: true, name: "", team: "", log: [], bonus: 0 } } }).catch(() => {});
+    for (const c of codes.filter(codeOk)) await dbSet("fanta", docId(c), { members: { [aid]: { gone: true, name: "", team: "", log: [], bonus: 0, strat: {} } } }).catch(() => {});
   }
 
   return { cleanupFor, results, loadLeague, createLeague, joinLeague, pushLog, leaveLeague, renameLeague, standings };
