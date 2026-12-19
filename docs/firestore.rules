@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function hasEmail() {
+      return isAuthenticated() && request.auth.token.email != null;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Admin: solo admins/<email> (senza admin: false), che scrivono solo gli admin. Come l'app (src/services/account.js).
+    // 6/12: tolto il vecchio controllo su users/<uid>.isAdmin della 1.0.
+    function isAdmin() {
+      return hasEmail() && exists(/databases/$(database)/documents/admins/$(myEmail())) &&
+        get(/databases/$(database)/documents/admins/$(myEmail())).data.get('admin', true) != false;
+    }
+    function isMe(userId) {
+      return isAuthenticated() && (request.auth.uid == userId || (hasEmail() && myEmail() == userId));
+    }
+    // Campi che scrive solo il server (pagamenti: Stripe con api/stripe-webhook.js, Google Play con api/play-verify.js,
+    // Premium della 1.0 con api/premium-migrate.js) o l'admin: l'utente non li mette, non li cambia e non li toglie.
+    // 12/12 revisione B: prima l'utente poteva toglierli, e togliendo premiumSource e premiumUntil restava isPremium senza
+    // scadenza (Premium per sempre). Cancellare tutto il profilo (Elimina account) resta permesso. Le raccolte
+    // stripeEvents e playPurchases non hanno regole: le usa solo il server.
+    function serverKeys() {
+      return ['isAdmin', 'isPremium', 'plan', 'premiumSource', 'premiumUntil', 'stripe', 'play', 'legacyPremium',
+        'stripeSubscriptionId', 'stripeCustomerId', 'stripeEventAt'];
+    }
+    function serverFieldsKept() {
+      return resource == null ? !request.resource.data.keys().hasAny(serverKeys())
+        : !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverKeys());
+    }
+
+    // 1. ADMINS: ognuno legge il proprio documento; il resto solo gli admin
+    match /admins/{email} {
+      allow get: if hasEmail() && myEmail() == email;
+      allow read, write: if isAdmin();
+    }
+
+    // 2. USERS: il proprio profilo (users/<email> nella 2.0, users/<uid> prima); elenco solo agli admin
+    // 6/12: ognuno legge solo il proprio profilo, come fa l'app (account.js, appdata.js, fantaleague.js).
+    match /users/{userId} {
+      allow get: if isMe(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if (isMe(userId) && serverFieldsKept()) || isAdmin();
+      allow delete: if isMe(userId) || isAdmin();
+    }
+
+    // 3. NEWS, RACES, FANTA
+    match /news/{document=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+    match /races/{document=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+    match /fanta/{document=**} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // 4. CHAT
+    match /chat/{document=**} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // 5. COSTRUTTORI E PILOTI
+    match /costruttori/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /piloti/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 13/12 (QA): chat e segnalazioni (shared/bt-chat-*, una lista __arr). Prima un utente poteva scriverci qualsiasi cosa:
+    // un messaggio enorme (fino a 1 MB) arrivava a tutti e poteva riempire la stanza, così nessuno scriveva più.
+    // Ora il documento ha solo __arr (una lista) e ogni scrittura aggiunge al massimo un elemento (un messaggio, una
+    // reazione, la voce del profilo o una segnalazione, come fanno con arrayUnion sia la 2.0 sia la 1.0): una mappa con
+    // txt (se c'è) di al massimo 500 caratteri e user (se c'è) di al massimo 60. Togliere elementi (moderazione, reazioni
+    // cambiate, Elimina account) resta permesso; cancellare tutto il documento ora lo fa solo l'admin.
+    function chatItemOk(x) {
+      return x is map
+        && (!('txt' in x) || (x.txt is string && x.txt.size() <= 500))
+        && (!('user' in x) || (x.user is string && x.user.size() <= 60));
+    }
+    function chatWriteOk() {
+      let d = request.resource.data;
+      let added = d.__arr.removeAll(resource == null ? [] : resource.data.get('__arr', []));
+      return d.keys().hasOnly(['__arr']) && d.__arr is list && added.size() <= 1
+        && (added.size() == 0 || chatItemOk(added[0]));
+    }
+
+    // 6. SHARED: lettura per tutti; scrivono gli admin; chat, segnalazioni e feedback della 2.0 anche gli utenti
+    match /shared/{doc} {
+      allow read: if true;
+      allow write: if isAdmin();
+      allow create, update: if isAuthenticated() && doc in ['bt-chat-generale', 'bt-chat-live-gara', 'bt-chat-fantaf1-talk', 'bt-chat-boxradio', 'bt-chat-paddocktalk', 'bt-chat', 'bt-chat-reports']
+        && chatWriteOk();
+      allow create: if doc.matches('bt-feedback-.*') && (request.resource.data.user == 'anonimo' || (hasEmail() && request.resource.data.user == myEmail()));
+      allow delete: if doc.matches('bt-feedback-.*') && hasEmail() && resource.data.user == myEmail();
+    }
+    match /shared/{doc}/{rest=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 7. RESETS
+    match /resets/{document=**} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // 8. COLLEGA PC (21/11): pair/<6 cifre> collega il telefono allo schermo grande del PC (src/logic/pair.js).
+    // Il PC non ha l'account: legge il documento del suo codice e può cambiare solo pc (la sua risposta), panels
+    // (i pannelli scelti con Modifica) e prefs (il pilota). Tutto il resto lo scrive solo il telefono che l'ha creato;
+    // un collegamento scaduto (12 ore) può essere preso da un altro account.
+    match /pair/{code} {
+      allow get: if code.matches('^[1-9][0-9]{5}$');
+      allow create: if isAuthenticated() && code.matches('^[1-9][0-9]{5}$')
+        && request.resource.data.owner == request.auth.uid;
+      allow update: if isAuthenticated() && request.resource.data.owner == request.auth.uid
+        && (resource.data.owner == request.auth.uid || resource.data.exp < request.time.toMillis());
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pc', 'panels', 'prefs'])
+        && resource.data.exp > request.time.toMillis()
+        && (!('panels' in request.resource.data) || (request.resource.data.panels is list && request.resource.data.panels.size() <= 13))
+        && (!('prefs' in request.resource.data) || request.resource.data.prefs is map)
+        && (!('pc' in request.resource.data) || request.resource.data.pc == null || request.resource.data.pc is map);
+      allow delete: if isAuthenticated() && resource.data.owner == request.auth.uid;
+    }
+  }
+}
