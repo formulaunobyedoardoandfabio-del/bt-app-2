@@ -6548,28 +6548,35 @@ function PitStopGame({ best, onResult, onBack }) {
   const live = s.phase === "go" ? (performance.now() - s.start + s.penaltyMs) / 1000 : s.phase === "done" ? s.time : 0;
   const rating = s.phase === "done" ? PIT_RATING[BtLogic.pitRating(s.time)] : null;
   return (
-    <div className="scrollcol" data-pit-phase={s.phase} style={{ height: "100%" }}>
+    // 19/12 (Edoardo): semafori, cronometro e "Inizia" stanno insieme in alto; la macchina prende lo spazio che resta
+    // (contenitore "size": altezza = la più piccola tra spazio libero, 495 px e larghezza × 1,65), così su un telefono si
+    // vede tutto senza scorrere. Spiegazione sotto la macchina, risultato sopra.
+    <div className="scrollcol" data-pit-phase={s.phase} style={{ height: "100%", display: "flex", flexDirection: "column" }}>
       <GameHeader title="PIT STOP CHALLENGE" sub="Cambia le 4 gomme nel minor tempo possibile. Obiettivo: sotto i 2,0 secondi." onBack={onBack} />
-      <div style={{ margin: "0 16px 10px", display: "flex", alignItems: "center", gap: 10 }}>
-        <div style={{ display: "flex", gap: 6 }}>{[1, 2, 3].map(k => <span key={k} style={{ width: 18, height: 18, borderRadius: "50%", background: lights >= k ? LED_RED : "#2A2A30", boxShadow: lights >= k ? "0 0 10px rgba(255,24,1,.8)" : "none" }} />)}</div>
-        <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: s.phase === "go" ? "#3ED66B" : C.muted }}>{s.phase === "ready" ? "Pronto?" : s.phase === "lights" ? "Aspetta il via…" : s.phase === "go" ? "VIA!" : "FINITO"}</span>
-        <span data-pit-clock="" style={{ marginLeft: "auto", fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtSec(live)} s</span>
+      <div data-pit-controls="" style={{ flex: "0 0 auto", margin: "0 16px 10px", padding: "10px 12px 12px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", gap: 6 }}>{[1, 2, 3].map(k => <span key={k} style={{ width: 18, height: 18, borderRadius: "50%", background: lights >= k ? LED_RED : "#2A2A30", boxShadow: lights >= k ? "0 0 10px rgba(255,24,1,.8)" : "none" }} />)}</div>
+          <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: s.phase === "go" ? "#3ED66B" : C.muted }}>{s.phase === "ready" ? "Pronto?" : s.phase === "lights" ? "Aspetta il via…" : s.phase === "go" ? "VIA!" : "FINITO"}</span>
+          <span data-pit-clock="" style={{ marginLeft: "auto", fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtSec(live)} s</span>
+        </div>
+        <button className="press" data-pit-start="" disabled={s.phase === "lights" || s.phase === "go"} onClick={start} style={{ display: "block", width: "100%", minHeight: 46, marginTop: 10, padding: "12px 0", borderRadius: 12, background: s.phase === "lights" || s.phase === "go" ? alpha(C.accent, .3) : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: "#fff" }}>{s.phase === "done" ? "RIPROVA" : "INIZIA IL PIT STOP"}</button>
       </div>
-      <div style={{ position: "relative", margin: "0 auto 10px", width: "min(300px, 78%)", aspectRatio: "200 / 330", borderRadius: 20, background: "repeating-linear-gradient(0deg, #1C1C21 0 18px, #19191E 18px 36px)", border: `1px solid ${C.border}` }}>
-        <PitCar />
-        {BtLogic.PIT_WHEELS.map(id => <PitWheel key={id} id={id} n={s.steps[id]} active={s.phase === "go"} onTap={tap} />)}
-      </div>
-      <p style={{ margin: "0 16px 10px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, textAlign: "center" }}>Per ogni ruota tocca 4 volte, in ordine: <b style={{ color: C.text }}>1 svita · 2 togli la gomma vecchia · 3 monta la nuova · 4 avvita</b>. Le ruote sono indipendenti: usa due dita! Se tocchi di nuovo la stessa ruota troppo in fretta sbagli (+0,2 s).</p>
       {s.phase === "done" ? (
-        <div data-pit-result="" style={{ margin: "0 16px 12px", padding: 14, borderRadius: 16, background: C.card, border: `1px solid ${s.time < 2 ? C.gold : C.border}`, textAlign: "center" }}>
-          <div data-pit-time={s.time} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 34, color: C.text }}>{fmtSec(s.time)} secondi</div>
-          <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: s.time < 2 ? C.gold : C.text, marginTop: 2 }}>{rating[0]}</div>
-          <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, marginTop: 3 }}>{rating[1]}</div>
-          {(s.errors > 0) && <div style={{ fontFamily: F_BODY, fontSize: 12, color: TIMING.yellow, marginTop: 6 }}>{s.falseStart ? "Partenza anticipata: +0,5 s. " : ""}Errori: {s.errors} (penalità +{(s.penaltyMs / 1000).toFixed(1).replace(".", ",")} s)</div>}
-          {best != null && <div data-pit-best={best} style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.gold, marginTop: 6 }}>Il tuo record: {fmtSec(best)} s</div>}
+        <div data-pit-result="" style={{ flex: "0 0 auto", margin: "0 16px 10px", padding: "10px 12px", borderRadius: 16, background: C.card, border: `1px solid ${s.time < 2 ? C.gold : C.border}`, textAlign: "center" }}>
+          <div data-pit-time={s.time} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 28, color: C.text }}>{fmtSec(s.time)} secondi</div>
+          <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: s.time < 2 ? C.gold : C.text, marginTop: 1 }}>{rating[0]}</div>
+          <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, marginTop: 2 }}>{rating[1]}</div>
+          {(s.errors > 0) && <div style={{ fontFamily: F_BODY, fontSize: 12, color: TIMING.yellow, marginTop: 4 }}>{s.falseStart ? "Partenza anticipata: +0,5 s. " : ""}Errori: {s.errors} (penalità +{(s.penaltyMs / 1000).toFixed(1).replace(".", ",")} s)</div>}
+          {best != null && <div data-pit-best={best} style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.gold, marginTop: 4 }}>Il tuo record: {fmtSec(best)} s</div>}
         </div>
       ) : null}
-      <button className="press" data-pit-start="" disabled={s.phase === "lights" || s.phase === "go"} onClick={start} style={{ display: "block", width: "calc(100% - 32px)", margin: "0 16px 18px", padding: "13px 0", borderRadius: 14, background: s.phase === "lights" || s.phase === "go" ? alpha(C.accent, .3) : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: "#fff" }}>{s.phase === "done" ? "RIPROVA" : "INIZIA IL PIT STOP"}</button>
+      <div style={{ flex: "1 1 auto", minHeight: 230, margin: "0 16px 10px", containerType: "size", display: "flex", justifyContent: "center" }}>
+        <div data-pit-car="" style={{ position: "relative", height: "min(100cqh, 495px, calc(100cqw * 1.65))", aspectRatio: "200 / 330", borderRadius: 20, background: "repeating-linear-gradient(0deg, #1C1C21 0 18px, #19191E 18px 36px)", border: `1px solid ${C.border}` }}>
+          <PitCar />
+          {BtLogic.PIT_WHEELS.map(id => <PitWheel key={id} id={id} n={s.steps[id]} active={s.phase === "go"} onTap={tap} />)}
+        </div>
+      </div>
+      <p style={{ flex: "0 0 auto", margin: "0 16px 14px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, textAlign: "center" }}>Per ogni ruota tocca 4 volte, in ordine: <b style={{ color: C.text }}>1 svita · 2 togli la gomma vecchia · 3 monta la nuova · 4 avvita</b>. Le ruote sono indipendenti: usa due dita! Se tocchi di nuovo la stessa ruota troppo in fretta sbagli (+0,2 s).</p>
     </div>
   );
 }
