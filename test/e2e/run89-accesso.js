@@ -1,72 +1,47 @@
 // 7/11 (Edoardo: "metti il primo file HTML al posto di signup e login, il secondo per la schermata di caricamento
 // se internet è molto lento"): design "Accesso e Registrazione" e "Icone F1 in orbita" (src/benvenuto/).
-// Schede di benvenuto (6 + l'Entrata), giro guidato dell'ospite, accesso col nuovo stile, orbita quando la rete è lenta.
+// 19/12: niente più schede di benvenuto né Entrata: la prima schermata è l'accesso. Giro guidato dell'ospite, accesso col nuovo stile, orbita quando la rete è lenta.
 // Uso: node test/build-test.js && node test/e2e/run89-accesso.js [filtro]
 const { open, w, text, norm, inner, count, has, tapText, tapSel, goTab, login, assert, run } = require('./helpers');
 
-const entry = p => p.evaluate(() => JSON.parse(localStorage.getItem('bt_bt-entry') || 'null'));
-const step = p => p.evaluate(() => { const e = document.querySelector('[data-welcome]'); return e ? { kind: e.getAttribute('data-welcome'), n: +e.getAttribute('data-welcome-step') } : null; });
+const loginMode = p => p.evaluate(() => { const e = document.querySelector('[data-login]'); return e ? e.getAttribute('data-login') : null; });
 const BAKU_LIVE = { 'shared/bt-races': { __arr: [{ id: 'r15', name: "GP dell'Azerbaigian", circuit: 'Baku City Circuit', country: 'Azerbaigian', round: 15, date: '2026-09-26T15:00:00', status: 'LIVE', totalLaps: 51, circuitId: 'az-2016' }] } };
 
 run({
-  async 'primo avvio: sei schede con le barre, Avanti fino all\'Entrata, che resta ricordata'(b) {
+  async 'primo avvio: subito la schermata di accesso, niente schede di benvenuto né Entrata'(b) {
     const { ctx, p, errs } = await open(b, { welcome: true });
-    const s0 = await step(p), bars0 = await count(p, '[data-welcome-bar="on"]'), all = await count(p, '[data-welcome-bar]');
-    const t0 = await text(p);
-    const titles = [];
-    for (let i = 0; i < 6; i++) { titles.push(norm(await inner(p, '[data-welcome] h1'))); await tapSel(p, '[data-welcome-next]'); await w(p, 350); }
-    const s1 = await step(p), t1 = await text(p), e1 = await entry(p), barsDoor = await count(p, '[data-welcome-bar="on"]');
-    const login0 = await has(p, '#authEmail');
+    const lm = await loginMode(p), t0 = await text(p);
+    const old = await p.evaluate(() => ({ welcome: !!document.querySelector('[data-welcome]'), bars: document.querySelectorAll('[data-welcome-bar]').length, door: !!document.querySelector('[data-login-door]'), skip: !!document.querySelector('[data-welcome-skip]') }));
+    const guest = await has(p, '[data-login-guest]');
     await ctx.close();
-    assert(s0 && s0.kind === 'slide' && s0.n === 0 && bars0 === 1 && all === 7, 'prima scheda e 7 barre: ' + JSON.stringify({ s0, bars0, all }));
-    assert(/Salta/.test(t0) && !login0, 'sulla prima scheda c\'è Salta e non c\'è ancora l\'accesso');
-    assert(titles.join('|') === 'Le notizie che contano, subito|La gara, secondo per secondo|Costruisci la tua squadra|Parlane con chi tifa come te|La telemetria, giro per giro|Tutto sullo stesso schermo', 'titoli delle schede: ' + titles.join('|'));
-    assert(s1 && s1.kind === 'door' && barsDoor === 7, 'dopo la sesta scheda l\'Entrata con tutte le barre: ' + JSON.stringify({ s1, barsDoor }));
-    assert(/Il paddock è aperto/.test(t1) && /Entra come ospite/.test(t1) && /Crea il tuo account/.test(t1) && /Ho già un account/.test(t1) && !/Salta/.test(t1), 'testi dell\'Entrata: ' + t1.slice(0, 200));
-    assert(e1 === 'door', 'l\'Entrata vista non si ricorda: ' + e1);
+    assert(lm === 'login', 'al primo avvio si apre ACCEDI: ' + lm);
+    assert(!old.welcome && old.bars === 0 && !old.door && !old.skip, 'restano pezzi delle vecchie schede: ' + JSON.stringify(old));
+    assert(!/Il paddock è aperto/.test(t0) && /Sei a un tocco dalla pista/.test(t0), 'testi della prima schermata: ' + t0.slice(0, 200));
+    assert(guest && /ENTRA COME OSPITE/.test(t0), 'manca ENTRA COME OSPITE');
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'Salta porta all\'Entrata; lo swipe a sinistra va avanti e a destra torna indietro'(b) {
+  async 'dalla schermata di accesso si crea l\'account (REGISTRATI) e si torna ad ACCEDI; poi si entra'(b) {
     const { ctx, p, errs } = await open(b, { welcome: true });
-    const swipe = async dx => { const box = await p.evaluate(() => { const r = document.querySelector('[data-welcome]').getBoundingClientRect(); return { x: r.width / 2, y: r.height / 2 }; }); await p.mouse.move(box.x, box.y); await p.mouse.down(); await p.mouse.move(box.x + dx, box.y + 4, { steps: 6 }); await p.mouse.up(); await w(p, 350); };
-    await swipe(-140); const a = await step(p);
-    await swipe(-140); const b2 = await step(p);
-    await swipe(140); const c = await step(p);
-    await tapSel(p, '[data-welcome-skip]'); await w(p, 350); const d = await step(p);
-    await ctx.close();
-    assert(a.n === 1 && b2.n === 2 && c.n === 1, 'swipe tra le schede: ' + JSON.stringify([a, b2, c]));
-    assert(d.kind === 'door', 'Salta non porta all\'Entrata: ' + JSON.stringify(d));
-    assert(!errs.length, errs.join(' | '));
-  },
-
-  async 'riaperta l\'app dopo le schede: subito l\'Entrata, poi Crea il tuo account e Ho già un account'(b) {
-    const { ctx, p, errs } = await open(b, { welcome: true, init: () => { try { localStorage.setItem('bt_bt-entry', JSON.stringify('door')); } catch (e) {} } });
-    const s0 = await step(p);
-    await tapSel(p, '[data-door-register]'); await w(p, 400);
-    const reg = await p.evaluate(() => { const e = document.querySelector('[data-login]'); return e ? e.getAttribute('data-login') : null; });
-    const regText = await text(p);
-    await tapSel(p, '[data-login-door]'); await w(p, 400);
-    const back = await step(p);
-    await tapSel(p, '[data-door-login]'); await w(p, 400);
-    const lg = await p.evaluate(() => { const e = document.querySelector('[data-login]'); return e ? e.getAttribute('data-login') : null; });
+    await tapText(p, 'REGISTRATI', { exact: true }); await w(p, 400);
+    const reg = await loginMode(p), regText = await text(p);
+    await tapText(p, 'ACCEDI', { exact: true }); await w(p, 400);
+    const lg = await loginMode(p);
     const font = await p.evaluate(() => getComputedStyle(document.querySelector('[data-login] h1')).fontFamily);
     await login(p); await w(p, 600);
-    const inApp = await has(p, '[aria-label="Profilo"]'), e1 = await entry(p);
+    const inApp = await has(p, '[aria-label="Profilo"]');
     await ctx.close();
-    assert(s0 && s0.kind === 'door', 'con le schede già viste si parte dall\'Entrata: ' + JSON.stringify(s0));
-    assert(reg === 'register' && /Crea il tuo account/.test(regText) && /Data di nascita/.test(regText), 'Crea il tuo account apre la registrazione: ' + reg);
-    assert(back && back.kind === 'door', 'la freccia indietro non torna all\'Entrata: ' + JSON.stringify(back));
+    assert(reg === 'register' && /Data di nascita/.test(regText), 'REGISTRATI apre la registrazione: ' + reg);
     // 5/12: design "B&T: Login nuovo", titolo in Titillium Web (prima Manrope)
-    assert(lg === 'login' && /Titillium/.test(font),'Ho già un account apre ACCEDI col carattere del design: ' + lg + ' ' + font);
-    assert(inApp && e1 === 'form', 'dopo l\'accesso si entra e il telefono ricorda l\'accesso: ' + inApp + ' ' + e1);
+    assert(lg === 'login' && /Titillium/.test(font), 'ACCEDI col carattere del design: ' + lg + ' ' + font);
+    assert(inApp, 'dopo l\'accesso si entra: ' + inApp);
     assert(!errs.length, errs.join(' | '));
   },
 
   // 15/11: il giro guidato ora è a tappe in tutta l'app (src/ui/guida.jsx); per l'ospite si saltano i pezzi che non vede.
-  async 'ospite dall\'Entrata: giro guidato a tappe sulle parti vere dell\'app, una volta sola'(b) {
-    const { ctx, p, errs } = await open(b, { welcome: true, init: () => { try { localStorage.setItem('bt_bt-entry', JSON.stringify('door')); } catch (e) {} } });
-    await tapSel(p, '[data-door-guest]'); await w(p, 900);
+  async 'ospite dalla schermata di accesso: giro guidato a tappe sulle parti vere dell\'app, una volta sola'(b) {
+    const { ctx, p, errs } = await open(b, { welcome: true });
+    await tapSel(p, '[data-login-guest]'); await w(p, 900);
     const seen = [];
     for (let i = 0; i < 30; i++) {
       await p.waitForFunction(() => !!document.querySelector('[data-tour-spot="on"]') || !document.querySelector('[data-guest-tour]'), null, { timeout: 4000 }).catch(() => {});
@@ -86,12 +61,12 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'giro guidato: Registrati apre la registrazione; ENTRA COME OSPITE da Accedi fa il giro (15/11)'(b) {
-    const { ctx, p, errs } = await open(b, { welcome: true, init: () => { try { localStorage.setItem('bt_bt-entry', JSON.stringify('door')); } catch (e) {} } });
-    await tapSel(p, '[data-door-guest]'); await w(p, 600);
+  async 'giro guidato: Registrati apre la registrazione; ENTRA COME OSPITE fa il giro solo la prima volta (15/11)'(b) {
+    const { ctx, p, errs } = await open(b, { welcome: true });
+    await tapSel(p, '[data-login-guest]'); await w(p, 600);
     for (let i = 0; i < 30 && !(await has(p, '[data-tour-register]')); i++) { await tapSel(p, '[data-tour-next]'); await w(p, 900); }
     await tapSel(p, '[data-tour-register]'); await w(p, 500);
-    const mode = await p.evaluate(() => { const e = document.querySelector('[data-login]'); return e ? e.getAttribute('data-login') : null; });
+    const mode = await loginMode(p);
     await ctx.close();
     const two = await open(b);
     await tapText(two.p, 'ENTRA COME OSPITE'); await w(two.p, 700);
@@ -126,9 +101,9 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'Rimuovi animazioni: schede e orbita ferme'(b) {
+  async 'Rimuovi animazioni: la schermata di accesso non ha animazioni CSS in corso'(b) {
     const { ctx, p, errs } = await open(b, { welcome: true, reducedMotion: 'reduce' });
-    const anims = await p.evaluate(() => [...document.querySelectorAll('[data-welcome] *')].filter(e => getComputedStyle(e).animationName !== 'none').length);
+    const anims = await p.evaluate(() => [...document.querySelectorAll('[data-login] *')].filter(e => getComputedStyle(e).animationName !== 'none' && getComputedStyle(e).animationIterationCount === 'infinite').length);
     await ctx.close();
     assert(anims === 0, 'con "Rimuovi animazioni" si muovono ancora ' + anims + ' elementi');
     assert(!errs.length, errs.join(' | '));

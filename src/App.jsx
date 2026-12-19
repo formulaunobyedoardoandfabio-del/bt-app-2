@@ -102,7 +102,7 @@ import { createProfiles } from "./services/profiles";
 import PremiumFlow from "./premium/Premium";
 import FaceRating from "./feedback/FaceRating";
 import ReceiptPdf from "./premium/receipt-pdf";
-import { WelcomeFlow, GuestTour, OrbitLoader, SlowSwap, ENTRY_KEY, TOUR_KEY, WT } from "./benvenuto/Benvenuto";
+import { GuestTour, OrbitLoader, SlowSwap, TOUR_KEY, WT } from "./benvenuto/Benvenuto";
 
 // 30/11 app più veloce: i dati veri dentro l'app (Ghost Lap, gare, qualifiche e prove libere 2026, circa 1 MB) non sono più
 // nel file principale. Arrivano in un pezzo a parte subito dopo il primo disegno, così login e Home compaiono prima
@@ -2251,8 +2251,8 @@ function PwEye({ on, onToggle }) {
     </button>
   );
 }
-// 7/11: stile del design "Accesso e Registrazione" (Manrope, fondo #0B0B0C, tasto bianco). onDoor: aperto
-// dall'Entrata (la freccia e il tasto indietro tornano lì); initialMode "register": si apre su REGISTRATI.
+// 7/11: stile del design "Accesso e Registrazione" (Manrope, fondo #0B0B0C, tasto bianco). 19/12: è la prima schermata
+// per chi non ha l'account (niente più schede di benvenuto né Entrata); initialMode "register": si apre su REGISTRATI.
 // 30/11 (Edoardo: "accedere con Google, con GitHub"): i segni ufficiali dei due servizi, solo nei tasti di accesso
 // (le linee guida di Google e GitHub li permettono lì); mai in icona, schede del Play Store o pubblicità.
 function SocialMark({ provider, size = 18 }) {
@@ -2271,7 +2271,7 @@ function SocialMark({ provider, size = 18 }) {
   );
 }
 const SOCIAL_NAME = { "google.com": "Google", "github.com": "GitHub" };
-function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, initialMode = "login" }) {
+function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMode = "login" }) {
   const [mode, setMode] = useState(initialMode === "register" ? "register" : "login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -2301,8 +2301,8 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
   // e il modulo con l'email (ACCEDI / REGISTRATI). Arrivati da "Crea il tuo account" si parte dal modulo.
   const [view, setView] = useState(initialMode === "register" ? "mail" : "start");
   const pickMode = m => { setMode(m); setView("mail"); setErr(""); setInfo(""); };
-  // Tasto indietro: dal modulo torna alle scelte rapide (ACCEDI); aperto dall'Entrata su REGISTRATI torna all'Entrata.
-  useBack(view === "mail" || !!onDoor || !!social, () => { if (social) cancelSocial(); else if (view === "mail" && !(onDoor && initialMode === "register" && !isLogin)) { setView("start"); setMode("login"); setErr(""); } else if (onDoor) onDoor(); });
+  // Tasto indietro: dal modulo torna alle scelte rapide (ACCEDI); da "Ultimo passo" annulla.
+  useBack(view === "mail" || !!social, () => { if (social) cancelSocial(); else { setView("start"); setMode("login"); setErr(""); } });
   // Password diverse (G08): fuori pista quando la conferma è lunga almeno quanto la password (o dopo CREA ACCOUNT).
   const offTrack = !isLogin && pw2 !== "" && pw !== pw2 && (pw2.length >= pw.length || kerbTried);
   const typePw = v => { setPw(v); if (aborts) setAborts(0); };
@@ -2417,7 +2417,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
   useLayoutEffect(() => {
     const root = rootRef.current, panel = panelRef.current, hero = heroRef.current; if (!root || !panel || !hero) return undefined;
     const layout = () => {
-      const pw = root.clientWidth, hh = pw * 794 / 1100, top = onBack || onDoor ? 64 : 24, avail = panel.offsetTop - top - 14;
+      const pw = root.clientWidth, hh = pw * 794 / 1100, top = onBack ? 64 : 24, avail = panel.offsetTop - top - 14;
       const sc = Math.max(.42, Math.min(1, avail / hh)), y = top + Math.max(0, (avail - hh * sc) * .4);
       hero.style.setProperty("--hero-s", sc.toFixed(3)); hero.style.setProperty("--hero-y", Math.round(y) + "px");
     };
@@ -2425,7 +2425,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
     let ro = null;
     if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(layout); ro.observe(panel); ro.observe(root); } else window.addEventListener("resize", layout);
     return () => { if (ro) ro.disconnect(); else window.removeEventListener("resize", layout); };
-  }, [onBack, onDoor]);
+  }, [onBack]);
   const ringAt = (e, p) => { const r = e.currentTarget.getBoundingClientRect(); setSocRing({ p, x: e.clientX - r.left, y: e.clientY - r.top, k: Date.now() }); };
   const socBtn = (p, i, mini) => (
     <button key={p + (mini ? "-mini" : "")} type="button" className={"soc-btn " + (p === "google.com" ? "soc-g" : "soc-h") + (socialBusy === p ? " soc-load" : "")} {...(mini ? { "data-social-mini": p } : { "data-social": p })}
@@ -2456,7 +2456,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
   const busyLabel = shiftDone ? "Accesso riuscito" : socialBusy || isLogin ? "Accesso in corso" : "Creazione dell'account in corso";
 
   return (
-    <div ref={rootRef} className={"btl " + phase + (exitAt ? " exit" : "") + (onBack || onDoor ? " has-top" : "")} data-login={isLogin ? "login" : "register"} data-login-view={social ? "social" : view} style={{ "--btl-accent": C.accent, "--btl-on-accent": C.onAccent }}>
+    <div ref={rootRef} className={"btl " + phase + (exitAt ? " exit" : "") + (onBack ? " has-top" : "")} data-login={isLogin ? "login" : "register"} data-login-view={social ? "social" : view} style={{ "--btl-accent": C.accent, "--btl-on-accent": C.onAccent }}>
       <style>{LOGIN_CSS}</style>
       <LoginTrack rootRef={rootRef} heroRef={heroRef} ledsRef={ledsRef} startAt={startAt} reduced={RM} exitAt={exitAt} />
       <div ref={heroRef} className="hero" aria-hidden="true"><div className="hero-in">
@@ -2468,11 +2468,6 @@ function LoginScreen({ auth, onDone, onGuest, onBack, onDoor, reason, onHold, in
       {onBack && (
         <button className="press topbtn" aria-label="Torna all'app" onClick={() => { if (social) cancelSocial(); onBack(); }} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
           <Icon name="back" size={15} color="#A1A1AA" /> Torna all'app
-        </button>
-      )}
-      {onDoor && !onBack && (
-        <button className="press topbtn" aria-label="Torna all'entrata" data-login-door="" onClick={() => { if (social) cancelSocial(); onDoor(); }} style={{ width: 44, padding: 0, justifyContent: "center", borderRadius: "50%" }}>
-          <Icon name="back" size={18} color="#fff" />
         </button>
       )}
 
@@ -12165,20 +12160,14 @@ function App() {
   const [loginReason, setLoginReason] = useState(null);
   const [loginMode, setLoginMode] = useState("login");   // 7/11: dal giro guidato si apre già su REGISTRATI
   const needLogin = (reason) => { setLoginReason(reason); setLoginMode("login"); setLoginOpen(true); };
-  // 7/11: prima dell'accesso. "slides": le sei schede di benvenuto, poi l'Entrata; "door": l'Entrata; "form": accedi o
-  // registrati (su questo telefono si è già entrati con un account: dopo l'uscita si torna qui). ENTRY_KEY lo ricorda.
-  const [entryView, setEntryView] = useState(() => { const v = local.get(ENTRY_KEY); return v === "form" || v === "door" ? v : "slides"; });
-  const [entryMode, setEntryMode] = useState("login");
+  // 19/12: chi non ha l'account vede subito Accedi (le schede di benvenuto e l'Entrata non esistono più).
   const [tourOn, setTourOn] = useState(false);
   const tourDemo = useRef(false);   // 15/11: il giro guidato ha fatto partire la prova diretta (va fermata alla fine)   // giro guidato dell'ospite entrato dall'Entrata (una volta per telefono)
   // 7/11: post dei profili ufficiali (public/data/social.json); si riguarda quando si torna in Home (al massimo ogni 15 min).
   const [socialPosts, setSocialPosts] = useState([]);
   const [socialOpen, setSocialOpen] = useState(null);
   useEffect(() => { if (tab !== "home") return; let alive = true; SocialFeed.load().then(p => { if (alive) setSocialPosts(p); }); return () => { alive = false; }; }, [tab]);
-  const entryDone = () => { local.set(ENTRY_KEY, "form"); setEntryView("form"); setEntryMode("login"); };
   const tourEnd = () => { local.set(TOUR_KEY, { ts: Date.now() }); setTourOn(false); };
-  // Un account entrato su questo telefono (anche con la sessione salvata, da prima del 7/11): uscendo si torna ad Accedi.
-  useEffect(() => { if (authed && local.get(ENTRY_KEY) !== "form") { local.set(ENTRY_KEY, "form"); setEntryView("form"); } }, [authed]);
   const [adminTab, setAdminTab] = useState("NEWS");
   const [fantaStats, setFantaStats] = useState(shared0.fantaStats);
   const [standings, setStandings] = useState(shared0.standings);   // { note, drivers, teams, guests }
@@ -14652,22 +14641,15 @@ function App() {
   if ((!authed || loginHold) && !guest) {
     // 15/11: chi entra come ospite (dall'Entrata o da Accedi) ha il giro guidato col pallino, una volta per telefono
     const guestIn = () => { setGuest(true); if (!local.get(TOUR_KEY)) setTourOn(true); else showToast("Stai navigando come ospite"); };
-    if (entryView !== "form" && !loginHold) return shell(
-      <WelcomeFlow logo={BT_LOGO} startAt={entryView === "door" ? 99 : 0} useBack={useBack}
-        onSeen={() => { if (!local.get(ENTRY_KEY)) local.set(ENTRY_KEY, "door"); }}
-        onGuest={() => guestIn(true)}
-        onRegister={() => { fx.buzz("select"); setEntryMode("register"); setEntryView("form"); }}
-        onLogin={() => { fx.buzz("select"); setEntryMode("login"); setEntryView("form"); }} />
-    );
     return shell(
-      <LoginScreen key={entryMode} initialMode={entryMode} auth={Account} onHold={setLoginHold} onDoor={() => setEntryView("door")} onDone={r => { entryDone(r); tourAfterSignup(r); }} onGuest={() => guestIn(false)} />
+      <LoginScreen initialMode="login" auth={Account} onHold={setLoginHold} onDone={r => tourAfterSignup(r)} onGuest={() => guestIn(false)} />
     );
   }
   if (loginOpen && (!authed || loginHold)) {
     return shell(
       <>
         <LoginScreen key={loginMode} initialMode={loginMode} auth={Account} onHold={setLoginHold} reason={loginReason} onBack={closeLogin}
-          onDone={r => { entryDone(); setGuest(false); setLoginOpen(false); setLoginReason(null); setLoginMode("login"); showToast(r && r.created ? "Account creato" : "Accesso effettuato"); tourAfterSignup(r); }} />
+          onDone={r => { setGuest(false); setLoginOpen(false); setLoginReason(null); setLoginMode("login"); showToast(r && r.created ? "Account creato" : "Accesso effettuato"); tourAfterSignup(r); }} />
         {toast && <div className="toast">{toastBody(toast)}</div>}
       </>
     );

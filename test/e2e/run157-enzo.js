@@ -372,8 +372,8 @@ run({
     assert(!errs.length, errs.join(' | '));
     // ospite: nessuna chiamata, la risposta onesta di sempre
     const calls0 = calls.length;
-    const g = await open(b, { seed: SEED, reducedMotion: 'reduce', routes, welcome: true, init: () => { try { localStorage.setItem('bt_bt-entry', JSON.stringify('door')); } catch (e) {} } });
-    await tapSel(g.p, '[data-door-guest]'); await w(g.p, 900);
+    const g = await open(b, { seed: SEED, reducedMotion: 'reduce', routes, welcome: true });
+    await tapSel(g.p, '[data-login-guest]'); await w(g.p, 900);
     await skipTour(g.p); await w(g.p, 700);
     const hasSearch = await g.p.evaluate(() => !!document.querySelector('[data-enzo-search]'));
     assert(hasSearch, 'ospite in Home col campo di Enzo');

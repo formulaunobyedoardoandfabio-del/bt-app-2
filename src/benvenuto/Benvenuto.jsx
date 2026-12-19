@@ -1,95 +1,23 @@
 // 7/11 (Edoardo, design "Accesso e Registrazione" e "Icone F1 in orbita" di Claude Design):
-// - WelcomeFlow: sei schede di benvenuto (barre come le storie, Salta e Avanti, swipe a destra e a sinistra) e
-//   l'Entrata ("Il paddock è aperto": entra come ospite, crea il tuo account, ho già un account);
-// - GuestTour: il giro guidato in 5 passi sopra l'app vera, per chi entra come ospite dall'Entrata;
+// - GuestTour: il giro guidato in 5 passi sopra l'app vera, per chi entra come ospite dalla schermata di accesso;
 // - OrbitLoader: le icone F1 in orbita, il caricamento quando la rete è lenta; SlowSwap lo mette al posto del
 //   caricamento normale solo dopo un po'.
-// I disegni delle schede sono in ./disegni.jsx (generato da tools/disegni2jsx.py). Animazioni solo transform e opacity,
-// ferme con "Rimuovi animazioni" (Benvenuto.css). I dati nelle schede sono di esempio e lo dicono.
+// 19/12: le schede di benvenuto e l'Entrata (la porta d'ingresso) sono state eliminate: la prima schermata è l'accesso.
+// L'orbita è disegnata in ./disegni.jsx (generato da tools/disegni2jsx.py). Animazioni solo transform e opacity,
+// ferme con "Rimuovi animazioni" (Benvenuto.css).
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import "./disegni.css";
 import "./Benvenuto.css";
-import { SLIDE_TEXT as DESIGN_TEXT, SLIDE_ART, DoorArt, OrbitArt } from "./disegni";
+import { OrbitArt } from "./disegni";
 import { LiveOrb } from "../ui/effetti";   // 15/11: il pallino guida del giro (variante Auto: nera sul riquadro chiaro)
 
-// 7/11 sera: in Home non c'è più il filtro a gomma (Edoardo l'ha tolto): la prima scheda non lo promette più.
-const SLIDE_TEXT = DESIGN_TEXT.map((s, i) => (i === 0 ? { ...s, text: "Cerca, salva con uno swipe e leggi senza rumore." } : s));
-
 export const WT = { bg: "#0B0B0C", ink: "#F4F4F5", muted: "#A1A1AA", line: "#2A2A2E", card: "#151517", edge: "#232327", out: "#3A3A40", red: "#FF1801", font: "'Manrope', 'Work Sans', system-ui, sans-serif" };
-export const ENTRY_KEY = "bt-entry";        // "door": schede già viste; "form": su questo telefono si è già entrati con un account
 export const TOUR_KEY = "bt-guest-tour";    // giro guidato dell'ospite già fatto
-const LAST = SLIDE_ART.length;              // 6: l'Entrata
 const ART_W = 342;
-
-// Il disegno largo 342 si rimpicciolisce sui telefoni stretti (mai più grande).
-function FitArt({ h, children }) {
-  const ref = useRef(null);
-  const [k, setK] = useState(1);
-  useLayoutEffect(() => {
-    const m = () => { const el = ref.current; if (el) setK(Math.min(1, (el.clientWidth || ART_W) / ART_W)); };
-    m();
-    window.addEventListener("resize", m);
-    return () => window.removeEventListener("resize", m);
-  }, []);
-  return (
-    <div ref={ref} style={{ position: "relative", flex: "0 1 auto", minHeight: 0, height: h * k, overflow: "hidden" }}>
-      <div style={{ width: ART_W, transform: k < 1 ? `scale(${k})` : undefined, transformOrigin: "top left" }}>{children}</div>
-      <div aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 40, background: `linear-gradient(to bottom, rgba(11,11,12,0), ${WT.bg})`, pointerEvents: "none" }} />
-    </div>
-  );
-}
 
 const bigBtn = { display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: 56, boxSizing: "border-box", borderRadius: 16, fontFamily: WT.font, fontSize: 17, fontWeight: 800, cursor: "pointer" };
 export const btnWhite = { ...bigBtn, border: "none", background: WT.ink, color: WT.bg };
 export const btnOutline = { ...bigBtn, border: `1px solid ${WT.out}`, background: "transparent", color: WT.ink };
-
-export function WelcomeFlow({ logo, startAt = 0, onSeen, onGuest, onRegister, onLogin, useBack, onStep }) {
-  const [step, setStep] = useState(Math.max(0, Math.min(LAST, startAt)));
-  const [dir, setDir] = useState(1);
-  const go = n => { const t = Math.max(0, Math.min(LAST, n)); if (t === step) return; setDir(t > step ? 1 : -1); setStep(t); if (onStep) onStep(t); };
-  useEffect(() => { if (step === LAST && onSeen) onSeen(); }, [step === LAST]);
-  // Indietro del telefono: scheda prima (dall'Entrata aperta da sola non c'è niente prima).
-  if (useBack) useBack(step > 0 && !(startAt >= LAST && step === LAST), () => go(step - 1));
-  const down = useRef(null);
-  const onDown = e => { down.current = { x: e.clientX, y: e.clientY }; };
-  const onUp = e => {
-    const d = down.current; down.current = null;
-    if (!d) return;
-    const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-    if (dx < 0 && step < LAST) go(step + 1);
-    else if (dx > 0 && step > 0 && !(startAt >= LAST)) go(step - 1);
-  };
-  const door = step === LAST;
-  const txt = door ? { title: "Il paddock è aperto", text: "Guarda l'app com'è, senza account. Ti iscrivi quando vuoi." } : SLIDE_TEXT[step];
-  const Art = door ? null : SLIDE_ART[step];
-  return (
-    <div className="wt-root" data-welcome={door ? "door" : "slide"} data-welcome-step={step}
-      onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { down.current = null; }}
-      style={{ height: "100%", boxSizing: "border-box", display: "flex", flexDirection: "column", overflow: "hidden", background: WT.bg, color: WT.ink, fontFamily: WT.font, padding: "14px 24px 24px", touchAction: "pan-y" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 16, height: 44, flexShrink: 0 }}>
-        <div role="img" aria-label={`Passo ${step + 1} di ${LAST + 1}`} style={{ flex: 1, display: "flex", gap: 6 }}>
-          {Array.from({ length: LAST + 1 }, (_, i) => <div key={i} data-welcome-bar={i <= step ? "on" : "off"} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= step ? WT.ink : WT.line, transition: "background-color .2s ease" }} />)}
-        </div>
-        {!door && <button type="button" data-welcome-skip="" onClick={() => go(LAST)} style={{ display: "flex", alignItems: "center", minHeight: 44, padding: "0 4px", border: "none", background: "none", fontFamily: WT.font, fontSize: 15, fontWeight: 700, color: WT.muted, cursor: "pointer" }}>Salta</button>}
-      </div>
-      <div key={step} className={dir > 0 ? "wt-in" : "wt-in wt-back"} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-        <FitArt h={door ? 320 : 420}>{door ? <DoorArt logo={logo} /> : <Art />}</FitArt>
-        <h1 style={{ margin: "20px 0 0", fontSize: 32, lineHeight: 1.1, fontWeight: 800, letterSpacing: -0.5, color: WT.ink, overflowWrap: "break-word", flexShrink: 0 }}>{txt.title}</h1>
-        <p style={{ margin: "10px 0 0", fontSize: 16, lineHeight: "24px", fontWeight: 500, color: WT.muted, flexShrink: 0 }}>{txt.text}</p>
-      </div>
-      {door ? (
-        <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 12, flexShrink: 0 }}>
-          <button type="button" className="wt-btn" data-door-guest="" onClick={onGuest} style={btnWhite}>Entra come ospite</button>
-          <button type="button" className="wt-btn" data-door-register="" onClick={onRegister} style={btnOutline}>Crea il tuo account</button>
-          <button type="button" data-door-login="" onClick={onLogin} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, border: "none", background: "none", fontFamily: WT.font, fontSize: 15, fontWeight: 700, color: WT.muted, cursor: "pointer" }}>Ho già un account</button>
-        </div>
-      ) : (
-        <button type="button" className="wt-btn" data-welcome-next="" onClick={() => go(step + 1)} style={{ ...btnWhite, marginTop: 20, flexShrink: 0 }}>Avanti</button>
-      )}
-    </div>
-  );
-}
 
 // Il giro guidato: i riquadri si accendono sulle parti vere dell'app (si misurano), il cartello si sposta sopra o sotto.
 const TOUR_GUEST = [

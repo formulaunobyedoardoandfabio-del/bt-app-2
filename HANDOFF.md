@@ -2447,3 +2447,11 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Admin: Pannello Admin, scheda FANTA F1, sezione "CONSIGLI FANTA" per il prossimo GP: elenco automatici (sola lettura), interruttore "Mostra i consigli automatici", nuovo consiglio (pilota + testo fino a 160 caratteri, al massimo 5 per gara), cestino con conferma. Salvato in `shared/bt-fantatips` come `{ races: { <idGara>: { auto, custom: [{ id, driverId, note, at }] } } }` (chiave `fantatips` in `appdata.js`). Nella scheda i consigli dell'admin escono per primi ("Redazione"), poi gli automatici ("Dai risultati veri").
 - Edoardo non deve configurare niente: le regole Firestore già lasciano scrivere `shared/*` solo agli admin.
 - Verified: `node test/unit/fanta-tips.test.js && node test/unit/appdata.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run161-aiuti-fanta run104-fanta-budget`
+
+
+## 19/12 sera: via le schede di benvenuto e l'Entrata, il login è la prima schermata
+- Eliminati `WelcomeFlow` (7 barre e schede), l'Entrata "Il paddock è aperto", `FitArt`, `ENTRY_KEY`, i disegni delle schede e della porta (`disegni.jsx`/`disegni.css`) e la freccia "Torna all'entrata" (`onDoor`) di `LoginScreen`. Restano `GuestTour`, `OrbitLoader`, `SlowSwap`, `TOUR_KEY`.
+- Chi non ha l'account e non è ospite vede sempre `LoginScreen` (ACCEDI); REGISTRATI è la scheda accanto; "Prima voglio guardare: ENTRA COME OSPITE" fa partire il giro guidato una volta per telefono.
+- Prove aggiornate: run89-accesso (nuovo comportamento), run157-enzo (`[data-login-guest]`), run155 (la freccia non c'è più, si esce con Annulla); `welcome` in helpers.js non scrive più `bt-entry`.
+- Da configurare: niente. `tools/disegni2jsx.py` genera ancora le vecchie schede se rieseguito: non rilanciarlo.
+- Verified: `node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run89-accesso run157-enzo run155-completa-iscrizione run13 run85-duolingo run102-premium run142-google-github run31-account`

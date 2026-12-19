@@ -37,7 +37,7 @@ async function open(b, { now = NOW, width = 390, height = 844, seed, query = '',
     if (seed) window.__btSeed = seed;
   }, { now, seed });
   if (acceptTerms) await ctx.addInitScript(() => { try { if (!localStorage.getItem('bt_bt-terms-accepted')) localStorage.setItem('bt_bt-terms-accepted', JSON.stringify({ ts: 1 })); } catch (e) {} });
-  if (!welcome) await ctx.addInitScript(() => { try { if (!localStorage.getItem('bt_bt-entry')) localStorage.setItem('bt_bt-entry', JSON.stringify('form')); } catch (e) {} });
+  // 19/12: niente più schede di benvenuto: `welcome` (telefono nuovo) non cambia più nulla, si apre sempre l'accesso.
   if (capacitor) await ctx.addInitScript(capacitor);   // funzione che crea window.Capacitor con plugin finti
   // OpenF1 di serie non risponde (come senza rete): le prove che lo usano mettono le loro risposte in routes, che
   // vengono prima perché registrate dopo.

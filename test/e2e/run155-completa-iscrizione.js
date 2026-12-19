@@ -47,11 +47,11 @@ run({
     assert(!d, 'profilo creato annullando');
     assert(!errs.length, errs.join(' | '));
   },
-  async 'Completa l\'iscrizione: anche la freccia in alto (torna all\'entrata) esce'(b) {
+  async 'Completa l\'iscrizione: la freccia verso l\'entrata non c\'è più, si esce con Annulla'(b) {
     const { ctx, p, errs } = await open(b, { seed: SEED });
     await login(p, { email: 'zeta@b.it', pw: 'zzzzzz12' });
-    assert(await p.$('[data-social-finish="password"]') && await p.$('[data-login-door]'), 'manca la schermata da completare o la freccia');
-    await tapSel(p, '[data-login-door]'); await w(p, 400);
+    assert(await p.$('[data-social-finish="password"]') && !(await p.$('[data-login-door]')), 'manca la schermata da completare o resta la vecchia freccia');
+    await tapSel(p, '[data-social-cancel]'); await w(p, 400);
     const st = await authState(p), d = await doc(p, 'users/zeta@b.it');
     await ctx.close();
     assert(st.current == null, 'sessione rimasta aperta');
