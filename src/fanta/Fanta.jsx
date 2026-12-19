@@ -570,7 +570,7 @@ const LEAGUE_ZONES = {
   q1: { label: "ZONA Q1", bg: "rgba(255,24,1,.13)", line: "rgba(255,90,95,.45)", ink: "#FF5A5F" },
   q2: { label: "ZONA Q2", bg: "rgba(255,210,31,.11)", line: "rgba(255,210,31,.45)", ink: "#FFD23F" },
 };
-function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null, oscar = null, onOscar = null }) {
+function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null, oscar = null, onOscar = null }) {
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick(n => n + 1), 30000); return () => clearInterval(iv); }, []);
   const bonusPts = bonus.reduce((a, b) => a + b.pts, 0);
@@ -610,10 +610,9 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
   const myPos = rows.findIndex(r => r.me) + 1;
   // I migliori di tutte le mie leghe (ognuno contato una volta sola).
   const everyone = [...new Map(leagues.flatMap(l => l.members).map(m => [m.aid, { ...m, me: m.aid === meAid }])).values()].sort((a, b) => b.pts - a.pts);
-  const TIPS = [
-    { driver: "C. Leclerc", note: "Veloce nelle ultime gare: buon potenziale su un tracciato con curve veloci come Sepang." },
-    { driver: "K. Antonelli", note: "Leader del mondiale: il 2X più sicuro per il weekend." },
-  ];
+  // 19/12: i consigli arrivano da App (redazione dell'admin per prima, poi quelli calcolati dai risultati veri).
+  const TIPS = Array.isArray(tips) ? tips : [];
+  const tip = TIPS.length ? TIPS[tipI % TIPS.length] : null;
   // 5/12: i tasti delle leghe stanno nella scheda Leghe; se arrivano da fuori (invito, NFC) la scheda si apre da sola.
   const openMode = m => { if (m === "create" && !isPremium) { onPremium(); return; } setTab("leghe"); setDraft(m === "rename" && league ? league.name : ""); setMode(mode === m ? null : m); };
   const submit = () => {
@@ -744,8 +743,9 @@ function FantaScreen({ focusLeague = null, onInvite = null, onJoinTap = null, el
           </div>
           {isPremium ? (
             <div className="card" data-fanta-tips="">
-              <div className="ch"><h3>Consiglio pre-gara</h3><span className="r">{tipI + 1} di {TIPS.length}</span></div>
-              <div className="tip"><b>{TIPS[tipI].driver}</b><span>{TIPS[tipI].note}</span></div>
+              <div className="ch"><h3>Consiglio pre-gara</h3>{tip && <span className="r">{TIPS.indexOf(tip) + 1} di {TIPS.length}</span>}</div>
+              {tip ? <div className="tip" data-fanta-tip={tip.source}><b>{tip.driver}</b><span>{tip.note}</span><small style={{ display: "block", marginTop: 3, fontSize: 10.5, letterSpacing: .6, color: C.dim }}>{tip.source === "custom" ? "Redazione" : "Dai risultati veri"}</small></div>
+                : <div className="tip" data-fanta-tip="none"><span>Consigli in arrivo per questo weekend.</span></div>}
               {TIPS.length > 1 && <button type="button" className="link" onClick={() => setTipI(i => (i + 1) % TIPS.length)}>Vedi l'altro consiglio ›</button>}
             </div>
           ) : (

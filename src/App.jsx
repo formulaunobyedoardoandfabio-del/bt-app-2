@@ -94,6 +94,7 @@ import CopertinaGP, { hasCover } from "./ui/CopertinaGP";   // 1/12: copertine d
 import FantaSeason from "./logic/fanta-season";
 import { createWrappedTrack } from "./services/wrapped-track";
 import { buildWrapped, editionNow } from "./logic/wrapped";
+import * as FantaTips from "./logic/fanta-tips";   // 19/12: Aiuti Fanta automatici + quelli dell'admin
 import * as PreGara from "./logic/pregara";   // 19/12: strategie pre-gara (design "Sector 4: Pre-gara")
 import { seasonOver, finalCardOn, nearRace, raceLongGone, champion as osChampion, finalTable } from "./logic/offseason";
 import { createFantaLeague } from "./services/fantaleague";
@@ -9444,6 +9445,46 @@ function AdminPollsTab({ polls, votes, onAnswer }) {
   );
 }
 
+// 19/12: "CONSIGLI FANTA" per il prossimo GP: i consigli automatici (solo lettura), l'interruttore e quelli scritti a mano.
+function AdminFantaTipsSection({ doc, setDoc, auto = [], race = null, drivers = [], onToast }) {
+  const [pilot, setPilot] = useState(""), [text, setText] = useState("");
+  if (!race || !setDoc) return <div data-admin-fantatips="" style={aCard}><div style={aTitle}>CONSIGLI FANTA</div><p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11.5, color: C.muted }}>Nessun GP in arrivo: i consigli si scrivono quando c'è il prossimo weekend.</p></div>;
+  const cur = (doc && doc.races && doc.races[race.id]) || { auto: true, custom: [] };
+  const patch = (fn, msg) => setDoc(d => { const r = (d && d.races && d.races[race.id]) || { auto: true, custom: [] }; return { races: { ...(d && d.races), [race.id]: fn(r) } }; }).then(ok => ok && msg && onToast(msg));
+  const add = () => {
+    const note = text.trim();
+    if (!pilot) { onToast("Scegli il pilota"); return; }
+    if (!note) { onToast("Scrivi il consiglio"); return; }
+    if (cur.custom.length >= FantaTips.MAX_CUSTOM) { onToast("Al massimo " + FantaTips.MAX_CUSTOM + " consigli per gara"); return; }
+    patch(r => ({ ...r, custom: [...r.custom, { id: "t" + Date.now(), driverId: pilot, note: note.slice(0, FantaTips.MAX_NOTE), at: Date.now() }] }), "Consiglio aggiunto").then(() => { setText(""); setPilot(""); });
+  };
+  const nameOf = id => { const d = drivers.find(x => x.id === id); return d ? d.name : id; };
+  return (
+    <div data-admin-fantatips="" style={aCard}>
+      <div style={aTitle}>CONSIGLI FANTA · {race.name}</div>
+      <p style={{ margin: "0 2px 10px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.5 }}>Quelli della redazione escono per primi nella scheda Fanta (Premium). Gli automatici si calcolano dai risultati veri.</p>
+      <div style={{ ...aLabel }}>AUTOMATICI CHE ESCONO ORA</div>
+      {auto.length ? auto.map(t => <div key={t.id} data-fantatip-auto={t.kind} style={{ fontFamily: F_BODY, fontSize: 12, color: C.text, margin: "0 0 6px", lineHeight: 1.4 }}><b>{t.driver}</b> · {t.note}</div>) : <p style={{ margin: "0 0 8px", fontFamily: F_BODY, fontSize: 11.5, color: C.dim }}>Nessun dato sufficiente per i consigli automatici.</p>}
+      <div style={{ margin: "8px 0 12px", display: "flex", alignItems: "center", gap: 10 }}><span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 600, fontSize: 12.5, color: C.text }}>Mostra i consigli automatici</span><Toggle on={cur.auto !== false} onChange={v => patch(r => ({ ...r, auto: v }), v ? "Consigli automatici accesi" : "Consigli automatici spenti")} label="Mostra i consigli automatici" /></div>
+      <div style={aLabel}>NUOVO CONSIGLIO</div>
+      <label htmlFor="ftPilot" style={{ ...aLabel, fontWeight: 600 }}>Pilota</label>
+      <select id="ftPilot" value={pilot} onChange={e => setPilot(e.target.value)} style={{ ...aInput, marginBottom: 8 }}>
+        <option value="">Scegli il pilota</option>
+        {drivers.map(d => <option key={d.id} value={d.id}>{d.full || d.name}</option>)}
+      </select>
+      <label htmlFor="ftText" style={{ ...aLabel, fontWeight: 600 }}>Consiglio ({text.length}/{FantaTips.MAX_NOTE})</label>
+      <input id="ftText" value={text} maxLength={FantaTips.MAX_NOTE} onChange={e => setText(e.target.value)} placeholder="Es. Veloce sul giro secco: punta su di lui in qualifica" style={{ ...aInput, marginBottom: 8 }} />
+      <button className="press" data-fantatip-add="" onClick={add} style={{ width: "100%", padding: "11px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>AGGIUNGI CONSIGLIO</button>
+      {cur.custom.map(c => (
+        <div key={c.id} data-fantatip-custom={c.id} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+          <div style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontSize: 12, color: C.text, lineHeight: 1.4 }}><b>{nameOf(c.driverId)}</b> · {c.note}</div>
+          <TrashBtn label={"Elimina il consiglio su " + nameOf(c.driverId)} onClick={() => patch(r => ({ ...r, custom: r.custom.filter(x => x.id !== c.id) }), "Consiglio eliminato")} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function AdminFantaTab({ fantaStats, setFantaStats, onToast, latestRound = null }) {
   const [kind, setKind] = useState("drivers");
   const toDraft = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { price: String(v.price), change: v.change == null ? "" : String(v.change), pts: String(v.pts) }]));
@@ -10068,7 +10109,7 @@ function AdminChatTab({ chats, reports, banned, onDeleteMsg, onSuspend, onUnsusp
 // Impronta di un valore: le schede con la bozza (classifiche, prezzi FantaF1, Instagram) si rifanno da capo quando i
 // dati sotto cambiano (riletti da Firebase o appena salvati), così SALVA non riscrive valori vecchi (revisione Fase B, C2).
 const versionOf = v => { const s = JSON.stringify(v) || ""; let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "." + s.length; };
-function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, onMigrateLegacy = null,saleCfg = null, onSale = null, termCodes = [], onTermCodes = null, histAuto = [], hiddenQs = [], onHideQ = null, flags = null, onFlags = null, takes = [], onTakes = null, photos, setPhotos, silly = {}, onSilly, highlights = [], setHighlights, onBack, onPublish, articles, setArticles, fantaStats, fantaLatestRound = null, setFantaStats, standings, setStandings, races, setRaces, extraRaces = [], setExtraRaces, ig, setIg, sentNotifs, onSendNotif, onDeleteNotif, onToast, tab, setTab, chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnoreReport, liveProps = {}, polls = [], votes = {}, onPollAnswer, predictions = [], setPredictions, predAnswers = {}, holidayCfg = null, onHolidays = null, holiday = null }) {
+function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, onMigrateLegacy = null,saleCfg = null, onSale = null, termCodes = [], onTermCodes = null, histAuto = [], hiddenQs = [], onHideQ = null, flags = null, onFlags = null, takes = [], onTakes = null, photos, setPhotos, silly = {}, onSilly, highlights = [], setHighlights, fantaTips = null, setFantaTips = null, tipsAuto = [], tipsRace = null, tipsDrivers = [], onBack, onPublish, articles, setArticles, fantaStats, fantaLatestRound = null, setFantaStats, standings, setStandings, races, setRaces, extraRaces = [], setExtraRaces, ig, setIg, sentNotifs, onSendNotif, onDeleteNotif, onToast, tab, setTab, chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnoreReport, liveProps = {}, polls = [], votes = {}, onPollAnswer, predictions = [], setPredictions, predAnswers = {}, holidayCfg = null, onHolidays = null, holiday = null }) {
   return (
     <div className="scrollcol" style={{ height: "100%" }}>
       <SubHeader title="PANNELLO ADMIN" onBack={onBack} />
@@ -10078,7 +10119,7 @@ function AdminScreen({ promo = null, onPromoLoad = null, onPromo = null, onMigra
       <div style={{ padding: "0 16px 28px" }}>
         {tab === "NEWS" && <AdminNewsTab articles={articles} setArticles={setArticles} onPublish={onPublish} onToast={onToast} />}
         {tab === "SONDAGGI" && <AdminPollsTab polls={polls} votes={votes} onAnswer={onPollAnswer} />}
-        {tab === "FANTA F1" && <AdminFantaTab key={"fs:" + versionOf(fantaStats)} fantaStats={fantaStats} setFantaStats={setFantaStats} onToast={onToast} latestRound={fantaLatestRound} />}
+        {tab === "FANTA F1" && <><AdminFantaTipsSection doc={fantaTips} setDoc={setFantaTips} auto={tipsAuto} race={tipsRace} drivers={tipsDrivers} onToast={onToast} /><AdminFantaTab key={"fs:" + versionOf(fantaStats)} fantaStats={fantaStats} setFantaStats={setFantaStats} onToast={onToast} latestRound={fantaLatestRound} /></>}
         {tab === "FUNZIONI" && <AdminFlagsTab flags={flags} onSave={onFlags} />}
         {tab === "FEEDBACK" && <AdminFeedbackTab />}
         {tab === "PROMO" && <><AdminSaleBox cfg={saleCfg} onSave={onSale} /><AdminLegacyPremiumBox onMigrate={onMigrateLegacy} /><AdminPromoTab doc={promo} onLoad={onPromoLoad} onSave={onPromo} /></>}
@@ -11902,6 +11943,7 @@ function App() {
   const [offTry, setOffTry] = useState("idle");   // idle | trying | failed
   useEffect(() => { if (netOn && !offPick) setOffTry("idle"); }, [netOn]);
   const [pitBest, setPitBest] = useState(USER_INIT.pitBest);   // Garage: miglior tempo del Pit Stop Challenge
+  const [fantaTips, setFantaTips] = useState(shared0.fantatips);   // 19/12: consigli Fanta dell'admin per gara
   const [highlights, setHighlights] = useState(shared0.highlights);   // archivio "Video HIGHLIGHTS esclusivi" (Premium)
   const [sillyPreds, setSillyPreds] = useState(USER_INIT.sillyPreds);       // Silly Season: { sedile: { pick, renew, at } }
   const [stratPreds, setStratPreds] = useState(USER_INIT.stratPreds);       // Tire Strategy Predictor: { gara: { stints, at } }
@@ -12416,7 +12458,7 @@ function App() {
     promo: keep(setPromoDoc),
     news: keep(setArticles), races: keep(setRacesDoc), notifs: keep(setNotifsRaw), ig: keep(setIg),
     standings: v => { addStandingsGuests(v.guests); keep(setStandings)(v); },
-    highlights: keep(setHighlights), silly: keep(setSillyOfficial), predictions: keep(setPredictions),
+    highlights: keep(setHighlights), fantatips: keep(setFantaTips), silly: keep(setSillyOfficial), predictions: keep(setPredictions),
     homePoll: keep(setHomePoll), fantaStats: keep(setFantaStats), driverPhotos: keep(setDriverPhotos), commonsPhotos: keep(setCommonsPhotos),
     trophies: keep(setTrophyCfg), holidays: v => { keep(setHolidayCfg)(v); local.set("bt-holidays-cfg", v); },
     sale: v => { keep(setSaleCfg)(v); local.set("bt-sale-cfg", v); },
@@ -12450,6 +12492,7 @@ function App() {
     fantaStats: u => commitShared("fantaStats", u),
     ig: u => commitShared("ig", u),
     highlights: u => commitShared("highlights", u),
+    fantatips: u => commitShared("fantatips", u),
     predictions: u => commitShared("predictions", u),
     commonsPhotos: u => commitShared("commonsPhotos", u),
   };
@@ -14681,6 +14724,10 @@ function App() {
   })();
   // Weekend del FantaF1: quello in diretta, altrimenti la prossima gara. La squadra si blocca all'inizio delle qualifiche.
   const fantaRace = (live && !demoOn && races.find(r => r.id === live.raceId)) || weekendRace(races);
+  // 19/12: Aiuti Fanta. Automatici dai dati veri (ultime gare, mondiale, prezzi), poi quelli scritti dall'admin per questo GP.
+  const fantaTipDrivers = DRIVERS.map(d => ({ id: d.id, code: driverCode(d), name: d.name, full: d.full }));
+  const fantaTipsAuto = fantaRace ? FantaTips.autoTips({ drivers: fantaTipDrivers, races: BtWeekend.races, standings: shownStandings, fanta: shownFantaStats, round: fantaRace.round }) : [];
+  const fantaTipsShown = fantaRace ? FantaTips.tipsFor({ doc: fantaTips, raceId: fantaRace.id, auto: fantaTipsAuto, nameOf: id => { const d = driverById(id); return d ? d.name : null; } }) : [];
   const fantaSeason = FantaSeason.seasonPoints({ log: squadLog, rounds: fantaRounds, lockOf: fantaLockOf });
   const fantaReal = new Set(fantaRounds.map(r => r.round));
   const fantaLive = fantaWeekends.filter(w => { const r = races.find(x => x.id === w.raceId); return !(r && fantaReal.has(r.round)); });
@@ -14815,7 +14862,7 @@ function App() {
   if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} fan={aboutMe && aboutMe.fan} />;
   else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} onMap={(id, title) => setMapSheet({ mode: "circuito", circuitId: id, title })} />;
   else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => openInstagram(ig && ig.handle)} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
-  else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} onMigrateLegacy={() => Account.idToken().then(t => Billing.migrateLegacy(t))} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
+  else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} onMigrateLegacy={() => Account.idToken().then(t => Billing.migrateLegacy(t))} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} fantaTips={fantaTips} setFantaTips={adminSet.fantatips} tipsAuto={fantaTipsAuto} tipsRace={fantaRace} tipsDrivers={fantaTipDrivers} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
   else if (view === "oscar" && osOver && fsData && leagueRows.some(l => l.code === oscarCode)) body = <Suspense fallback={<LazyWait full />}><FantaOscarScreen year={fsData.year} league={leagueRows.find(l => l.code === oscarCode)} rounds={fantaRounds} lockOf={fantaLockOf} meAid={account ? account.aid : null} igHandle={ig && ig.handle} onClose={() => setView("tab")} onChat={shareToChat} onToast={showToast} /></Suspense>;
@@ -14875,7 +14922,7 @@ function App() {
     else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
       if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} league={(leagues || [])[0] || null} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
-    else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} /></Suspense>;
+    else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen tips={fantaTipsShown} focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} /></Suspense>;
     return body;
   }
 

@@ -2441,3 +2441,9 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Prove cambiate: `weekend.test.js` (tolto il test di `communityPicks`), run20 (in Home solo i video con link), run23 (senza lega niente percentuali). Già rosse prima: `weekend.test.js` degrado Messico FP2, run9, run11, run146-diretta-pc, run33-playstore.
 - Edoardo non deve configurare niente.
 - Verified: `node test/unit/pregara.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run20 run23 run102-premium run69-richieste`
+
+## Aiuti Fanta automatici e dell'admin (19/12)
+- La scheda "Consiglio pre-gara" del Fanta (Premium) non ha più testi scritti a mano: `src/logic/fanta-tips.js` calcola fino a 3 consigli dai dati veri: forma (più punti F1 nelle ultime 3 gare già corse prima del GP, da `real-weekend.js`), leader del mondiale (classifica piloti) e affare (punti FantaF1 per M$ dalla tabella prezzi). Se manca un dato, quel consiglio non esce. Senza consigli: "Consigli in arrivo per questo weekend."
+- Admin: Pannello Admin, scheda FANTA F1, sezione "CONSIGLI FANTA" per il prossimo GP: elenco automatici (sola lettura), interruttore "Mostra i consigli automatici", nuovo consiglio (pilota + testo fino a 160 caratteri, al massimo 5 per gara), cestino con conferma. Salvato in `shared/bt-fantatips` come `{ races: { <idGara>: { auto, custom: [{ id, driverId, note, at }] } } }` (chiave `fantatips` in `appdata.js`). Nella scheda i consigli dell'admin escono per primi ("Redazione"), poi gli automatici ("Dai risultati veri").
+- Edoardo non deve configurare niente: le regole Firestore già lasciano scrivere `shared/*` solo agli admin.
+- Verified: `node test/unit/fanta-tips.test.js && node test/unit/appdata.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run161-aiuti-fanta run104-fanta-budget`
