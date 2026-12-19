@@ -12947,7 +12947,7 @@ function App() {
   // le classifiche che mostra l'app, le notizie pubblicate (le Premium, se non sei Premium, solo con il sommario).
   const enzoRaceToday = () => !!realLiveRace || races.some(r => { const d = Date.parse((r.date || "") + "T12:00:00Z"), n = nowMs(); return n > d - 2.6 * 86400000 && n < d + 0.6 * 86400000; });
   const enzoData = () => {
-    const named = (rows, byId, key) => (Array.isArray(rows) ? rows : []).map(r => { const x = byId(r.id); return { id: r.id, position: r.position, points: r.points, name: x ? x[key] : r.name || "" }; });
+    const named = (rows, byId, key) => (Array.isArray(rows) ? rows : []).map(r => { const x = byId(r.id); return { id: r.id, position: r.position, points: r.points, name: x ? x[key] : r.name || "", ...(x && x.team ? { team: x.team } : {}) }; });
     const st = shownStandings;
     return {
       races: races.map(r => { const info = CIRCUIT_INFO[r.circuitId] || {}; return { name: r.name, circuit: r.circuit, country: r.country, date: r.date, status: r.status, sprint: !!info.sprint, sessions: Array.isArray(info.weekend) ? info.weekend : [] }; }),
@@ -12956,6 +12956,8 @@ function App() {
       favDriver: favDriver ? { id: favDriver, name: (driverById(favDriver) || {}).full || "" } : null,
       favTeam: favTeam ? { id: favTeam, name: (teamById(favTeam) || {}).name || "" } : null,
       raceToday: enzoRaceToday(),
+      // 19/12: l'ultima gara vera (solo se è il risultato ufficiale, non la demo): nomi dei primi tre
+      lastRace: lastRace && lastRace.real && Array.isArray(lastRace.rows) && lastRace.rows.length ? { name: lastRace.name, podium: lastRace.rows.slice(0, 3).map(r => (driverById(r.id) || {}).full || "").filter(Boolean) } : null,
       // 13/12 (Enzo, conti e azioni): la squadra vera col prezzo pagato e quello di oggi, le azioni fatte oggi, lo stato dell'utente
       fanta: guest ? null : { squad, stats: shownFantaStats, listing: fantaStats, budget: FANTA_BUDGET, base: squadBase, freeTransfers, names: Object.fromEntries([...DRIVERS.map(d => [d.id, d.full]), ...TEAMS.map(t => [t.id, t.name])]) },
       guest, isPremium, acts: enzoActs(), saved, reminders: notifPrefs.reminders !== false,

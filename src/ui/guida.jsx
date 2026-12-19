@@ -540,6 +540,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     const sq = at && at.kind === "squad" && q && Brain.understand(q).intent === "unknown";
     if (askAi && q && (u.intent === "unknown" || sq)) { askAiNow(q, !!sq); return; }
     const a = Brain.answer(u, getData ? getData() : {}, now());
+    if (a.toAi && askAi && q) { askAiNow(q, false); return; }   // un pilota che la classifica non ha: lo sa l'AI
     awaiting.current = a.ask || null;
     const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: true, q: q || (at ? at.label : ""), intent: u.intent || "", provider: "app" });
     if (!a.steps.length || reduced()) { patch(k, () => ({ n: a.steps.length, state: "done", open: false })); finish(a); return; }

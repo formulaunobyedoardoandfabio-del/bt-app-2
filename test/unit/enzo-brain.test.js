@@ -282,5 +282,75 @@ t('limite giornaliero: 20 (50 con Premium) per giorno di Roma; da un altro giorn
   assert.ok(at(false).action.atLimit && !at(true).action.atLimit);
 });
 
+// ---- 19/12 (Enzo F): più frasi capite, nuove intenzioni con i dati veri ----
+const TABLE = [
+  // orari
+  ['quando si corre', 'gp_times'], ['quando si corre?', 'gp_times'], ['prossimo gp', 'gp_times'], ['prossima gara', 'gp_times'], ['a che ora è la gara', 'gp_times'], ['a che ora e la gara', 'gp_times'],
+  ['orari qualifiche', 'gp_times'], ['orari gp', 'gp_times'], ['orrari', 'gp_times'], ['calendario', 'gp_times'], ['quando inizia il prossimo gran premio', 'gp_times'], ['quanto manca alla gara', 'gp_times'],
+  ['a che ora corrono', 'gp_times'], ['che giorno si corre', 'gp_times'], ['orario prove libere', 'gp_times'], ['next race', 'gp_times'], ['when is the next race', 'gp_times'], ['race schedule', 'gp_times'], ['a che ora le qualifiche?', 'gp_times'],
+  // classifiche
+  ['classifica piloti', 'standings_drivers'], ['classifica mondiale', 'standings_drivers'], ['classifica del mondiale', 'standings_drivers'], ['chi è primo', 'standings_drivers'], ['chi e primo', 'standings_drivers'], ['chi è in testa al mondiale', 'standings_drivers'],
+  ['chi guida il mondiale', 'standings_drivers'], ['chi comanda', 'standings_drivers'], ['chi vince il mondiale', 'standings_drivers'], ['clasifica', 'standings_drivers'], ['punti mondiale', 'standings_drivers'], ['driver standings', 'standings_drivers'], ['who leads', 'standings_drivers'],
+  ['classifica costruttori', 'standings_teams'], ['classifica scuderie', 'standings_teams'], ['mondiale costruttori', 'standings_teams'], ['clasifica costrutori', 'standings_teams'], ['constructors standings', 'standings_teams'],
+  // notizie
+  ['news', 'news'], ['ultime notizie', 'news'], ['novità', 'news'], ['ultime news', 'news'], ['notizie del paddock', 'news'], ['latest news', 'news'],
+  // ultima gara
+  ['chi ha vinto l\'ultima gara', 'last_race'], ['chi ha vinto l ultima gara?', 'last_race'], ['risultati', 'last_race'], ['risultato ultima gara', 'last_race'], ['podio', 'last_race'], ['com\'è andata l\'ultima gara', 'last_race'], ['chi ha vinto la scorsa gara', 'last_race'], ['who won the last race', 'last_race'], ['last race', 'last_race'],
+  // pilota e scuderia
+  ['quanti punti ha Leclerc', 'driver_info'], ['quanti punti ha leclerc?', 'driver_info'], ['in che posizione è Russell', 'driver_info'], ['per chi corre Hamilton', 'driver_info'], ['dove corre Alonso', 'driver_info'], ['posizione di Antonelli', 'driver_info'], ['chi è Norris', 'driver_info'],
+  ['quanti punti ha la ferrari', 'team_info'], ['che team è Williams', 'team_info'], ['in che posizione è la mercedes', 'team_info'],
+  // Fanta e app
+  ['come funziona il fanta', 'fanta_help'], ['come funziona il fanta f1?', 'fanta_help'], ['regole del fanta', 'fanta_help'], ['come si gioca al fanta', 'fanta_help'], ['spiegami il fanta', 'fanta_help'], ['come funziona il fnata', 'fanta_help'],
+  ['quanto vale la mia squadra', 'fanta_value'], ['quanto mi resta di budget', 'fanta_budget'],
+  ['come creo una lega', 'go'], ['dove vedo la telemetria', 'go'], ['portami alla community', 'go'],
+  ['dove trovo il garage', 'app_help'], ['dove vedo le strategie', 'app_help'], ['dove trovo il vostro instagram', 'app_help'], ['quali sono le schede', 'app_help'],
+  ['aiuto', 'capabilities'], ['cosa sai fare', 'capabilities'], ['cosa sai fare?', 'capabilities'], ['help', 'capabilities'], ['what can you do', 'capabilities'], ['ciao', 'greet'], ['buonasera', 'greet'],
+  // devono restare sconosciute (vanno all'AI)
+  ['chi era Senna?', 'unknown'], ['chi ha vinto la gara di ieri', 'unknown'], ['chi è stato il pilota più giovane a vincere un mondiale', 'unknown'], ['quanti mondiali ha vinto Schumacher', 'unknown'], ['perché si usano le gomme dure', 'unknown'],
+  ['cosa significa DRS', 'unknown'], ['che tempo fa domani', 'unknown'], ['mi dai la ricetta della carbonara?', 'unknown'], ['raccontami di Monza', 'unknown'],
+];
+t('tabella: ' + TABLE.length + ' frasi → intenzione attesa', () => {
+  assert.ok(TABLE.length >= 60);
+  const bad = TABLE.filter(([q, want]) => I(q) !== want).map(([q, want]) => q + ' → ' + I(q) + ' (voluto ' + want + ')');
+  assert.deepStrictEqual(bad, []);
+});
+
+const ST2 = {
+  source: 'jolpica', note: 'x',
+  drivers: [{ id: 'antonelli', name: 'Kimi Antonelli', team: 'Mercedes', position: 1, points: 302 }, { id: 'russell', name: 'George Russell', team: 'Mercedes', position: 2, points: 236 }, { id: 'leclerc', name: 'Charles Leclerc', team: 'Ferrari', position: 5, points: 179.5 }],
+  teams: [{ id: 'mercedes', name: 'Mercedes', position: 1, points: 538 }, { id: 'ferrari', name: 'Ferrari', position: 2, points: 378 }],
+};
+const D2 = { ...DATA, standings: ST2, lastRace: { name: 'GP dell\'Azerbaigian', podium: ['George Russell', 'Kimi Antonelli', 'Charles Leclerc'] } };
+t('pilota e scuderia: solo dai dati della classifica; nome sconosciuto → all\'AI', () => {
+  const a = B.answer(B.understand('quanti punti ha Leclerc'), D2, NOW);
+  assert.ok(/^Charles Leclerc corre per Ferrari e è 5° nella classifica piloti con 179,5 pt, a 122,5 dal primo\.$/.test(a.text) || /Charles Leclerc corre per Ferrari/.test(a.text), a.text);
+  assert.ok(/5° nella classifica piloti con 179,5 pt, a 122,5 dal primo/.test(a.text) && /Jolpica/.test(a.sources[0].label), a.text);
+  const k = B.answer(B.understand('quanti punti ha Kimi'), D2, NOW);
+  assert.ok(/1° nella classifica piloti con 302 pt\./.test(k.text) && !/dal primo/.test(k.text), k.text);
+  const tm = B.answer(B.understand('quanti punti ha la ferrari'), D2, NOW);
+  assert.ok(/^Ferrari è 2° nella classifica costruttori con 378 pt\. Piloti: Charles Leclerc \(5°\)\.$/.test(tm.text), tm.text);
+  const un = B.answer(B.understand('chi è Senna'), D2, NOW);
+  assert.ok(un.toAi === true && un.text === B.UNKNOWN, JSON.stringify(un));
+  assert.ok(B.answer(B.understand('chi è Senna'), {}, NOW).toAi === true);
+  for (const o of [a, k, tm]) for (const n of numbersIn(o.text)) assert.ok(JSON.stringify(ST2).includes(n.replace(',', '.')) || n === '122,5' || /^[12]$/.test(n), n);
+});
+t('ultima gara: podio dai dati; senza dati lo dice', () => {
+  const a = B.answer(B.understand('chi ha vinto l\'ultima gara'), D2, NOW);
+  assert.strictEqual(a.text, 'Ultima gara, GP dell\'Azerbaigian: ha vinto George Russell. Podio: 1° George Russell, 2° Kimi Antonelli, 3° Charles Leclerc.');
+  assert.ok(/risultato ufficiale/.test(a.sources[0].label));
+  const n = B.answer('last_race', { ...D2, lastRace: null }, NOW);
+  assert.ok(/non c'è ancora/.test(n.text) && !n.sources.length);
+});
+t('Fanta e app: regole dai testi dell\'app, offerta di aprire il Fanta, Garage e Instagram', () => {
+  const f = B.answer(B.understand('come funziona il fanta'), D2, NOW);
+  assert.ok(/5 piloti e 2 scuderie/.test(f.text) && /BT-AB12/.test(f.text) && f.offer && f.offer.go === Enzo.DEMO.fanta && !f.go, JSON.stringify(f));
+  const g = B.answer(B.understand('dove trovo il garage'), D2, NOW);
+  assert.ok(/Garage/.test(g.text) && /degrado gomme/.test(g.text) && !g.go);
+  const ig = B.answer(B.understand('dove trovo il vostro instagram'), { ...D2, igHandle: 'altro_nome' }, NOW);
+  assert.ok(/@altro_nome/.test(ig.text), ig.text);
+  assert.ok(/@bt_formula1/.test(B.answer(B.understand('dove trovo il vostro instagram'), D2, NOW).text));
+  assert.ok(/Home.*Garage.*Fanta.*Race/.test(B.answer(B.understand('quali sono le schede'), D2, NOW).text));
+});
+
 console.log(`\n${pass} passati, ${fail} falliti`);
 if (fail) process.exit(1);

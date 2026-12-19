@@ -16,7 +16,9 @@
 // Prove: test/unit/enzo-brain.test.js.
 const Enzo = require("./enzo");
 const BtLogic = require("./bt-logic");
+const Know = require("./enzo-know");
 
+const FANTA_SRC_HELP = [{ label: "Fonte: i testi del Fanta nell'app" }];
 const UNKNOWN = "Questa non la so: chiedimi orari, classifiche, notizie o il Fanta. Per tutto il resto c'è Google. Aria!";
 const CAN = "So fare poche cose, ma vere: gli orari del prossimo GP in ora italiana, le classifiche piloti e costruttori e le ultime notizie dell'app. Faccio i conti della tua squadra del Fanta e, solo se confermi, qualche azione: creare o entrare in una lega, salvare una notizia, accendere i promemoria. E ti porto alla telemetria, al Fanta o alla Community. Il resto lo fa Google.";
 const SESSION_NAMES = { FP1: "Prove libere 1", FP2: "Prove libere 2", FP3: "Prove libere 3", SQ: "Qualifiche Sprint", SPRINT: "Sprint", QUALI: "Qualifiche", RACE: "Gara" };
@@ -50,12 +52,12 @@ function like(word, stem) {
 const W = {
   help: ["aiut", "help", "=comandi", "istruzion"],
   greet: ["ciao", "=salve", "buongiorno", "buonasera", "=hey", "=ehi", "=ehila", "=hola"],
-  strongTime: ["orari", "orario", "calendario", "ripart"],
-  when: ["quando", "=manca", "=mancano", "inizi", "comincia", "prossim"],
-  race: ["=gara", "=gare", "=gp", "granpremio", "=premio", "sessio", "qualific", "sprint", "libere", "=prove", "weekend", "=corre", "=corsa"],
-  rank: ["classific", "mondial", "campion", "=punti", "punteggi", "leader", "comanda", "=titolo"],
-  teams: ["costrutt", "scuderi", "=team", "=squadre"],
-  news: ["notizi", "=news", "articol", "paddock"],
+  strongTime: ["orari", "orario", "calendario", "ripart", "schedule", "timetable"],
+  when: ["quando", "=manca", "=mancano", "inizi", "comincia", "prossim", "=giorno", "=when", "=next"],
+  race: ["=gara", "=gare", "=gp", "granpremio", "=premio", "sessio", "qualific", "sprint", "libere", "=prove", "weekend", "=corre", "corron", "=corsa", "=race", "=qualifying"],
+  rank: ["classific", "mondial", "campion", "=punti", "punteggi", "leader", "comanda", "=titolo", "standing", "=points"],
+  teams: ["costrutt", "scuderi", "=team", "=squadre", "constructor"],
+  news: ["notizi", "=news", "articol", "paddock", "novita"],
   verbs: ["portami", "=porta", "=apri", "aprimi", "=vai", "andare", "=dove", "mostra", "=fammi"],
   telemetry: ["telemetr", "cronometr", "=tempi", "=diretta", "=live", "distacch", "=gomme"],
   fanta: ["=fanta", "=lega", "=leghe", "pronostic", "=budget", "=squadra"],
@@ -79,12 +81,40 @@ function actionOf(text, t) {
   return null;
 }
 
+// Nuove intenzioni (19/12). Solo domande a cui i dati o i testi dell'app rispondono davvero; il resto va all'AI.
+const LAST_WORD = /\b(ultim[ao]|scors[ao]|precedente|appena (finita|conclusa|corsa)|last)\b/;
+const RESULT_WORD = /chi ha vinto|vincitore|\bpodio\b|risultat|com e andata|who won|winner|\bresults?\b|\bha vinto\b/;
+const TEAM_NAMES = /\b(scuderia|team|costruttor\w*|ferrari|mercedes|mclaren|red bull|williams|alpine|haas|audi|cadillac|racing bulls|aston martin)\b/;
+const ASK_STAT = /quanti punti (ha|fa|ci ha|hanno|ha fatto)|\bpunti (di|del|della|dell)\b|in che posizione|che posizione|posizione (di|del|della)|a che punto (e|sta)|dove (e|sta) in classifica|per chi corre|con chi corre|dove corre|che (team|scuderia)|in che (team|scuderia|squadra)|di che (team|scuderia|squadra)|^chi e [a-z]+( [a-z]+)?$|how many points|\bwhere is\b/;
+function newIntent(t) {
+  const fanta = /fanta|fnata|fatna/.test(t);
+  if (fanta && /\b(regole|regolamento|come (funziona|funzionano|si gioca|gioco|giocare|si fa|faccio)|spiega|spiegami|cos e|che cos e|a cosa serve|how does|how to)\b/.test(t)) return { intent: "fanta_help" };
+  if (/\bcome si gioca\b/.test(t)) return { intent: "fanta_help" };
+  if (/\bchi (e|sta|e il|e in) (primo|in testa|davanti|il primo|il leader|vincendo)\b|\bchi (vince|comanda|guida il mondiale)\b|\bwho leads\b|\bwho is (first|leading)\b/.test(t)) return { intent: "standings_drivers" };
+  const lastRace = !/qualific|libere|prove|sprint|fanta|sondagg|mondial|campion|prossim|quando|a che ora|orari/.test(t) && (
+    (RESULT_WORD.test(t) && LAST_WORD.test(t)) || /^(i |il |gli )?(risultati|risultato|podio|results|last race|ultima gara)( della gara| gara| gp| dell ultima gara| dell ultimo gp)?$/.test(t) ||
+    (LAST_WORD.test(t) && /\b(gara|gp|gran premio|corsa|race)\b/.test(t) && /com e andata|come e andata|chi ha|risultat|podio|vincitore|winner|who/.test(t)));
+  if (lastRace) return { intent: "last_race" };
+  if (ASK_STAT.test(t) && !/fanta|\bho\b|\bmia\b|\bmio\b|\bmie\b|\bmiei\b|budget|lega/.test(t)) return { intent: TEAM_NAMES.test(t) ? "team_info" : "driver_info", q: t };
+  if (/\b(dove|come) (trovo|vedo|apro|si trova|e|sta|vado|faccio a vedere)\b|\bwhere (is|do i find)\b|\bcosa c e\b|\bquali (sono le )?(schede|sezioni)\b|\bsegui(rvi|rci)\b/.test(t)) {
+    const hit = Know.APP_HELP.find(x => x.re.test(t));
+    if (hit) return { intent: "app_help", key: hit.key };
+  }
+  return null;
+}
+
 function understand(text) {
   const t = norm(text), words = t ? t.split(" ") : [];
   const has = key => words.some(w => W[key].some(s => like(w, s)));
   if (!words.length) return { intent: "unknown" };
   const act = actionOf(text, t);
   if (act) return act;
+  const ni = newIntent(t);
+  if (ni) return ni;
+  // domande di storia o "perché ...": le sa l'AI, non le classifiche di oggi
+  if (/^(perche|come mai|cosa significa|che cosa significa|cos e|che cos e|chi e stato|chi e il piu|chi era|chi fu)\b|\bmondiali\b|\btitoli\b|\b(19\d\d|200\d|201\d|202[0-5])\b|\bstori[ac]/.test(t) && !/fanta|\bleg(a|he)\b/.test(t)) return { intent: "unknown" };
+  if (/\b(what can you do|cosa puoi fare|che cosa fai|cosa fai)\b/.test(t)) return { intent: "capabilities" };
+  if (/\b(next (race|gp|grand prix)|race (time|times|schedule)|when is the (next )?(race|gp|grand prix))\b/.test(t)) return { intent: "gp_times" };
   if (has("help") || /\b(cosa|che) (sai|puoi) fare\b|\bcome funzion/.test(t)) return { intent: "capabilities" };
   if (has("strongTime") || ((has("when") || /\ba che ora\b/.test(t)) && has("race"))) return { intent: "gp_times" };
   if (/\bvend(ere|o|i|iamo|erlo|erla)\b|\bcedere\b/.test(t)) return { intent: "fanta_sell", text: String(text) };
@@ -186,6 +216,50 @@ function news(data) {
     sources: items.map(x => ({ label: `Fonte: notizia «${x.title}»`, articleId: x.id })),
     card: { kind: "news", items },
   };
+}
+
+// ---- 19/12: domande su un pilota o una scuderia, ultima gara, regole del Fanta, dove trovo ... ----
+const STOP = new Set(["quanti", "punti", "posizione", "classifica", "squadra", "scuderia", "team", "corre", "dove", "chi", "come", "sono", "della", "dello", "delle", "degli", "nella", "nello", "quale", "which", "where", "many", "points", "ancora", "adesso", "oggi"]);
+function resolveName(q, data, teamFirst) {
+  const st = data.standings || null;
+  const words = norm(q).split(" ").filter(w => w.length >= 4 && !STOP.has(w));
+  const hit = name => norm(name).split(" ").some(nw => nw.length >= 4 && !STOP.has(nw) && words.some(w => like(w, nw)));
+  const list = (st && Array.isArray(st.drivers) ? st.drivers : []).filter(r => r && r.name && Number.isInteger(r.position) && isFinite(r.points));
+  const tl = (st && Array.isArray(st.teams) ? st.teams : []).filter(r => r && r.name && Number.isInteger(r.position) && isFinite(r.points));
+  const d = list.find(r => hit(r.name)), t = tl.find(r => hit(r.name));
+  if (teamFirst && t) return { team: t, list, tl };
+  return d ? { driver: d, list, tl } : t ? { team: t, list, tl } : { list, tl };
+}
+const stSrc = st => [{ label: "Fonte: classifica " + (st && st.source === "jolpica" ? "Jolpica F1" : "dell'app") }];
+function whoInfo(u, d) {
+  const steps = ["Leggo la classifica dell'app"];
+  const r = resolveName(u.q || "", d, u.intent === "team_info");
+  if (r.driver) {
+    const x = r.driver, lead = Math.min(...r.list.map(y => y.position)) === x.position, first = r.list.slice().sort((a, b) => a.position - b.position)[0];
+    steps.push("Cerco " + x.name);
+    const gap = !lead && first ? `, a ${pts(Math.round((first.points - x.points) * 10) / 10)} dal primo` : "";
+    return { steps, text: `${x.name}${x.team ? " corre per " + x.team + " e" : ""} è ${x.position}° nella classifica piloti con ${pts(x.points)} pt${gap}.`, sources: stSrc(d.standings) };
+  }
+  if (r.team) {
+    const x = r.team, mates = r.list.filter(y => y.team && y.team === x.name).sort((a, b) => a.position - b.position);
+    steps.push("Cerco " + x.name);
+    return { steps, text: `${x.name} è ${x.position}° nella classifica costruttori con ${pts(x.points)} pt.` + (mates.length ? " Piloti: " + mates.map(y => `${y.name} (${y.position}°)`).join(", ") + "." : ""), sources: stSrc(d.standings) };
+  }
+  // nome non trovato nella classifica: se è una domanda sulla classifica si risponde con quella, altrimenti la sa l'AI
+  if (/classific|mondial|campion|punti del|points/.test(norm(u.q || "")) && r.list.length) return standings(false, d);
+  return { steps: [...steps, "Non lo trovo nella classifica"], text: UNKNOWN, sources: [], toAi: true };
+}
+function lastRace(d) {
+  const steps = ["Leggo l'ultima gara dell'app"], l = d.lastRace;
+  const p = l && Array.isArray(l.podium) ? l.podium.filter(Boolean) : [];
+  if (!l || !l.name || !p.length) return { steps, text: "Il risultato dell'ultima gara nell'app non c'è ancora. Riprova tra poco, io intanto non mi muovo.", sources: [] };
+  steps.push("Prendo il podio");
+  return { steps, text: `Ultima gara, ${l.name}: ha vinto ${p[0]}.` + (p.length > 1 ? " Podio: " + p.slice(0, 3).map((x, i) => `${i + 1}° ${x}`).join(", ") + "." : ""), sources: [{ label: "Fonte: risultato ufficiale dell'app" }] };
+}
+function appHelp(u, d) {
+  const h = Know.APP_HELP.find(x => x.key === u.key);
+  if (!h) return { steps: ["Cerco tra le cose che so fare"], text: UNKNOWN, sources: [] };
+  return { steps: ["Cerco dove sta nell'app"], text: typeof h.text === "function" ? h.text(d.igHandle) : h.text, sources: [{ label: "Fonte: le schede dell'app" }] };
 }
 
 // ---- Conti del Fanta: solo i numeri veri della squadra (pagato = quanto è costato, oggi = prezzo di adesso) ----
@@ -356,6 +430,10 @@ function answer(intent, data = {}, now = Date.now()) {
     case "standings_drivers": return standings(false, d);
     case "standings_teams": return standings(true, d);
     case "news": return news(d);
+    case "driver_info": case "team_info": return whoInfo(u, d);
+    case "last_race": return lastRace(d);
+    case "fanta_help": return { steps: ["Leggo le regole del Fanta nell'app"], text: Know.FANTA_HELP, sources: FANTA_SRC_HELP, offer: { label: "Apri il Fanta", go: Enzo.DEMO.fanta } };
+    case "app_help": return appHelp(u, d);
     case "fanta_value": return fantaValue(d);
     case "fanta_budget": return fantaBudget(d);
     case "fanta_sell": return fantaSell(d, u.text);

@@ -17,8 +17,8 @@ function firstSentence(text) {
 function buildContext(d, now = Date.now(), { squad = false } = {}) {
   const data = d || {}, out = {};
   const st = data.standings || null;
-  const top = rows => (Array.isArray(rows) ? rows : []).filter(r => r && Number.isInteger(r.position) && r.name).sort((a, b) => a.position - b.position).slice(0, 10).map(r => ({ p: r.position, name: String(r.name), pts: Number(r.points) || 0 }));
-  if (st) { out.drivers = top(st.drivers); out.teams = top(st.teams); }
+  const top = (rows, max) => (Array.isArray(rows) ? rows : []).filter(r => r && Number.isInteger(r.position) && r.name).sort((a, b) => a.position - b.position).slice(0, max).map(r => ({ p: r.position, name: String(r.name), ...(r.team ? { team: String(r.team) } : {}), pts: Number(r.points) || 0 }));
+  if (st) { out.drivers = top(st.drivers, 24); out.teams = top(st.teams, 12); }
   const races = Array.isArray(data.races) ? data.races : [];
   const next = races.find(r => r && r.status === "LIVE") || races.find(r => r && r.status === "IN ARRIVO");
   if (next) {
@@ -27,6 +27,17 @@ function buildContext(d, now = Date.now(), { squad = false } = {}) {
       .map(s => ({ name: SESSION_NAMES[s.key] || s.key, rome: f.format(new Date(s.at)) }));
     out.gp = { name: next.name || "", circuit: next.circuit || "", date: String(next.date || "").slice(0, 10), sessions };
   }
+  // calendario della stagione: corsa / prossima / da fare (i nomi e le date sono quelli del calendario dell'app)
+  let marked = false;
+  out.calendar = races.filter(r => r && r.name).slice(0, 26).map(r => {
+    const upcoming = r.status === "LIVE" || r.status === "IN ARRIVO";
+    const state = r.status === "CONCLUSA" ? "fatta" : upcoming && !marked ? (marked = true, "prossima") : "da fare";
+    return { name: String(r.name), date: String(r.date || "").slice(0, 10), state };
+  });
+  const lr = data.lastRace;
+  if (lr && lr.name && Array.isArray(lr.podium) && lr.podium.length) out.lastRace = { name: String(lr.name), podium: lr.podium.slice(0, 3).map(String) };
+  const fd = data.favDriver && data.favDriver.name, ft = data.favTeam && data.favTeam.name;
+  if (fd || ft) out.fav = { ...(fd ? { driver: String(fd) } : {}), ...(ft ? { team: String(ft) } : {}) };
   const at = a => { const v = Date.parse(a.date); return isFinite(v) ? v : -Infinity; };
   out.news = (Array.isArray(data.news) ? data.news : []).filter(a => a && a.title).slice().sort((x, y) => at(y) - at(x)).slice(0, 5).map(a => ({ title: String(a.title), first: firstSentence(a.text) }));
   const fa = data.fanta;
