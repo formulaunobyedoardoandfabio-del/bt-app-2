@@ -10,6 +10,32 @@ const SHOTS = path.join(__dirname, '..', 'logs', 'run157');
 fs.mkdirSync(SHOTS, { recursive: true });
 const shot = (p, name) => p.screenshot({ path: path.join(SHOTS, name + '.png') }).catch(() => {});
 const news = n => ({ id: 'n' + n, title: 'Notizia numero ' + n, summary: 'Riassunto ' + n, category: 'NEWS', author: 'Team B&T', image: '', content: `Testo della notizia ${n}. Seconda frase da non leggere.`, published: true, date: `2026-10-0${n}T10:00:00Z` });
+
+// 19/12: Wikipedia (it) finta. WIKI_NONE = nessun risultato (la domanda passa all'AI come prima); wikiRoutes(fix) = pagine di prova.
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+const wikiRoutes = (fix, hits) => ({
+  'https://it.wikipedia.org/**': async r => {
+    const req = r.request(), u = new URL(req.url());
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    if (hits) hits.push(u.pathname + u.search);
+    if (u.pathname === '/w/rest.php/v1/search/page') { const q = u.searchParams.get('q'); return r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ pages: (fix && fix.search && fix.search[q]) || [] }) }); }
+    const key = decodeURIComponent(u.pathname.replace('/api/rest_v1/page/summary/', ''));
+    const sum = fix && fix.summary && fix.summary[key];
+    return sum ? r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(sum) }) : r.fulfill({ status: 404, headers: CORS, body: '{}' });
+  },
+});
+const WIKI_NONE = wikiRoutes(null);
+const WIKI_FIX = {
+  search: { Senna: [{ title: 'Ayrton Senna', key: 'Ayrton_Senna', description: 'pilota automobilistico brasiliano' }], Leclerc: [{ title: 'Charles Leclerc', key: 'Charles_Leclerc', description: 'pilota automobilistico monegasco' }] },
+  summary: {
+    Ayrton_Senna: { type: 'standard', title: 'Ayrton Senna', extract: 'Ayrton Senna da Silva è stato un pilota automobilistico brasiliano. Detiene tre titoli mondiali di Formula 1. Frase tre. Frase quattro che non entra.', content_urls: { mobile: { page: 'https://it.m.wikipedia.org/wiki/Ayrton_Senna' } } },
+    Charles_Leclerc: { type: 'standard', title: 'Charles Leclerc', extract: 'Charles Leclerc è un pilota automobilistico monegasco.', content_urls: { mobile: { page: 'https://it.m.wikipedia.org/wiki/Charles_Leclerc' } } },
+  },
+};
+const PILOTI = [
+  { id: 'p1', name: 'Andrea Kimi Antonelli', team: 'MERCEDES', position: 1, points: 302 },
+  { id: 'p5', name: 'Charles Leclerc', team: 'FERRARI', position: 5, points: 179 },
+];
 const SEED = { addDocs: { 'shared/bt-news': { __arr: [1, 2, 3, 4, 5, 6].map(news) } } };
 const triple = async p => { for (let k = 0; k < 3; k++) { await tapSel(p, '[data-nav-tab="home"]'); await w(p, 130); } await w(p, 700); };
 const lastEnzo = p => p.evaluate(() => { const m = [...document.querySelectorAll('[data-enzo-msg="enzo"]')]; return m.length ? m[m.length - 1].textContent : ''; });
@@ -241,7 +267,7 @@ run({
 
   async 'admin: nessun riquadro Terminale; un codice scritto a Enzo (06) si esegue con le stesse righe del terminale del Box; il resto è un messaggio normale e non fa bloccare; 080824 apre il pannello; il diag dell\'AI come passi'(b) {
     const calls = [];
-    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
+    const routes = { ...WIKI_NONE, 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
       const m = r.request().method();
       if (m === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
       if (m === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, models: [] }) });
@@ -316,7 +342,7 @@ run({
   async 'domanda che Enzo non sa: la chiede all\'AI (api/enzo-ai finta) con il gettone e il CONTEXT, senza email; risposta con "Risposta AI (Groq)" e il tasto della pagina; al limite lo dice; ospite senza AI'(b) {
     const calls = [];
     let reply = { ok: true, text: 'Senna ha vinto tre mondiali. Adesso lasciami dormire.', provider: 'Groq', go: 'fanta' };
-    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
+    const routes = { ...WIKI_NONE, 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
       if (r.request().method() === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, models: [] }) });
       calls.push({ auth: r.request().headers().authorization || '', body: r.request().postData() || '' });
@@ -362,7 +388,7 @@ run({
   async 'selettore del modello: senza Premium i modelli hanno il lucchetto e aprono la pagina Premium; Esc chiude solo il menu; con Premium scelgo Groq e l\'API finta riceve model; la scelta resta; Gemini nascosto ai minorenni'(b) {
     const posts = [];
     const MODELS = [{ id: 'groq', name: 'Groq', model: 'Llama 3.1 8B', adult: false }, { id: 'cloudflare', name: 'Cloudflare', model: 'Llama 3.3 70B', adult: false }, { id: 'gemini', name: 'Gemini', model: '3.5 Flash-Lite', adult: true }];
-    const routes = { 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
+    const routes = { ...WIKI_NONE, 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
       const m = r.request().method();
       const h = { 'access-control-allow-origin': '*' };
       if (m === 'OPTIONS') return r.fulfill({ status: 204, headers: { ...h, 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
@@ -505,6 +531,42 @@ run({
     assert(m.apart && m.inView, 'la barra non copre il pezzo: ' + JSON.stringify(m));
     assert(m.bar.h < 80 && m.hidden && /Riapri/.test(m.text), 'barra compatta con "Riapri": ' + JSON.stringify(m));
     assert(after.h === before && after.dock === 'sheet' && !after.spot && after.input, 'Riapri riporta il foglio com\'era: ' + JSON.stringify({ before, after }));
+    assert(!errs.length, errs.join(' | '));
+  },
+  async 'chi era Senna: risposta da Wikipedia (testo intero, fonte CC BY-SA col link) senza chiamare l\'AI; chi è Leclerc: Wikipedia + riga dei dati dell\'app; Wikipedia giù: passa all\'AI'(b) {
+    const ai = [], hits = [];
+    let aiReply = { ok: true, text: 'Leclerc? Un monegasco veloce.', provider: 'Groq' };
+    const aiRoute = { 'https://bt-app-2.vercel.app/api/enzo-ai*': async r => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
+      if (r.request().method() === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, models: [] }) });
+      ai.push(r.request().postData() || '');
+      await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(aiReply) });
+    } };
+    let wiki = wikiRoutes(WIKI_FIX, hits);
+    const routes = { ...aiRoute, 'https://it.wikipedia.org/**': (r) => wiki['https://it.wikipedia.org/**'](r) };
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: { ...SEED.addDocs, 'shared/bt-piloti': { __arr: PILOTI } } }, reducedMotion: 'reduce', routes });
+    await login(p); await w(p, 900);
+    await tapSel(p, '[data-enzo-search]'); await w(p, 700);
+    const read = async () => { await p.evaluate(() => { const t = [...document.querySelectorAll('[data-enzo-think-toggle]')].pop(); if (t && t.getAttribute('aria-expanded') !== 'true') t.click(); }); await w(p, 200); return readNow(); };
+    const readNow = () => p.evaluate(() => ({ src: [...document.querySelectorAll('[data-enzo-source]')].map(e => ({ t: e.textContent, url: e.getAttribute('data-enzo-url') })), steps: [...document.querySelectorAll('[data-enzo-step]')].map(e => e.textContent) }));
+    await p.fill('[data-enzo-input]', 'chi era Senna?'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
+    const senna = await lastEnzo(p), sSrc = await read(), aiAfterSenna = ai.length;
+    await shot(p, 'wiki-senna');
+    await p.fill('[data-enzo-input]', 'chi è Leclerc'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
+    const lec = await lastEnzo(p), lSrc = await read();
+    await shot(p, 'wiki-leclerc');
+    wiki = wikiRoutes(null, null);
+    await p.fill('[data-enzo-input]', 'chi era Niki Lauda'); await p.press('[data-enzo-input]', 'Enter'); await w(p, 1500);
+    const down = await lastEnzo(p);
+    await ctx.close();
+    assert(/^Ayrton Senna da Silva è stato un pilota automobilistico brasiliano\. Detiene tre titoli mondiali di Formula 1\. Frase tre\.$/.test(senna), 'testo di Wikipedia a frasi intere: ' + senna);
+    assert(aiAfterSenna === 0, 'nessuna chiamata all\'AI per Senna: ' + aiAfterSenna);
+    assert(sSrc.src.some(x => x.t === 'Fonte: Wikipedia (CC BY-SA)' && x.url === 'https://it.m.wikipedia.org/wiki/Ayrton_Senna') && !sSrc.src.some(x => /Dati: app/.test(x.t)), 'fonte con il link: ' + JSON.stringify(sSrc.src));
+    assert(sSrc.steps.some(x => /Cerco su Wikipedia/.test(x)), 'passo vero: ' + sSrc.steps);
+    assert(/^Charles Leclerc è un pilota automobilistico monegasco\.\s*Nel 2026 su Sector 4: 5° con 179 pt/.test(lec), 'Wikipedia + dati dell\'app: ' + lec);
+    assert(lSrc.src.some(x => /Wikipedia \(CC BY-SA\)/.test(x.t)) && lSrc.src.some(x => x.t === 'Dati: app Sector 4'), 'due fonti: ' + JSON.stringify(lSrc.src));
+    assert(down === 'Leclerc? Un monegasco veloce.' && ai.length === 1, 'Wikipedia senza risultati: risponde l\'AI: ' + down + ' / ' + ai.length);
+    assert(hits.some(h => /search\/page\?q=Senna&limit=5/.test(h)) && hits.some(h => /summary\/Ayrton_Senna/.test(h)), 'le due chiamate a Wikipedia: ' + hits);
     assert(!errs.length, errs.join(' | '));
   },
 });

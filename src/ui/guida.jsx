@@ -12,6 +12,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { LiveOrb, TypeText } from "./effetti";
 import Enzo from "../logic/enzo";
 import Brain from "../logic/enzo-brain";
+import Subject from "../logic/enzo-subject";
 
 const reduced = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = "'Manrope', 'Work Sans', system-ui, sans-serif";
@@ -264,6 +265,8 @@ const NO_ATT = "Dall'app non ho niente da allegare per ora. Per una volta non è
 // 13/12 Enzo con l'AI (api/enzo-ai.js): solo per le domande che il cervello non sa. La pagina che l'AI può suggerire
 // viene solo da questo elenco (le schede di enzo.js) e diventa un tasto.
 const AI_STEPS = ["Cerco tra le cose che so fare", "Non la so: chiedo all'AI"];
+const WIKI_STEP = "Cerco su Wikipedia";
+const WIKI_SRC = "Fonte: Wikipedia (CC BY-SA)";
 const AI_GO = { telemetry: "Apri la telemetria", fanta: "Apri il Fanta", news: "Apri le notizie", community: "Apri la Community" };
 const AI_LIMIT = "Oggi all'AI ho già chiesto 60 cose per te: basta così, anche lei ha diritto al riposo. Senza AI ti dico solo orari, classifiche, notizie e il Fanta.";
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
@@ -439,7 +442,7 @@ const loadSize = () => { try { const v = parseInt(window.localStorage.getItem(SI
 const saveSize = i => { try { window.localStorage.setItem(SIZE_KEY, String(i)); } catch (e) { /* niente */ } };
 const SPOT_MS = 7000;   // quanto resta acceso il pezzo, poi il foglio torna com'era
 
-export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null, askAi = null, listModels = null, premium = false, adult = false, onPremium = null, modelPref = "", onModelPref = null, onRate = null }) {
+export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null, askAi = null, listModels = null, premium = false, adult = false, onPremium = null, modelPref = "", onModelPref = null, onRate = null, askWiki = null, onOpenUrl = null }) {
   const [size, setSizeS] = useState(loadSize), [drag, setDrag] = useState(0), [dock, setDock] = useState("bottom");
   const dragRef = useRef(null);
   const setSize = i => { setSizeS(i); saveSize(i); };
@@ -507,20 +510,48 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     const io = { say: lines => patch(k, m => ({ lines: [...m.lines, ...lines].slice(-40) })), setState: () => {}, shake: () => {}, setVideo: v => { if (v) patch(k, () => ({ video: true })); }, opening, guard: () => {} };
     if (terminal.run(q, io)) setInput(""); else setMsgs(v => v.filter(m => m.id !== k));
   };
-  // I passi sono veri: "chiedo all'AI" resta finché il server non risponde; poi chi ha risposto (o che non ha risposto).
-  const askAiNow = (q, squad) => {
-    const k = add({ who: "enzo", kind: "answer", a: { steps: AI_STEPS, text: "", sources: [] }, n: reduced() ? 2 : 1, state: "run", open: true, q, intent: "unknown", provider: "app" });
+  // Wikipedia (it): per "chi / che cos'è ..." prima dell'AI, per le altre domande come ultima possibilità. Il testo è quello di
+  // Wikipedia, intero; sotto, se il soggetto è nei dati dell'app, la riga dei dati veri. Sempre la fonte col link (CC BY-SA).
+  const wikiAnswer = (r, q, steps) => {
+    let facts = null;
+    try { facts = Brain.appFacts(Subject.subjectOf(q) || r.title, getData ? getData() : {}); } catch (e) { facts = null; }
+    return { steps: [...steps, "Trovato: " + r.title], text: r.text + (facts ? "\n\n" + facts.text : ""), sources: [{ label: WIKI_SRC, url: r.url }, ...(facts ? [{ label: "Dati: app Sector 4" }] : [])] };
+  };
+  // from = { k, steps } per continuare nello stesso fumetto; onMiss(k, steps) se Wikipedia non ha niente.
+  const wikiNow = (q, from, onMiss) => {
+    const k = from ? from.k : add({ who: "enzo", kind: "answer", a: { steps: [WIKI_STEP], text: "", sources: [] }, n: reduced() ? 1 : 0, state: "run", open: true, q, intent: "who_what", provider: "wikipedia" });
+    const steps = [...(from ? from.steps : []), WIKI_STEP];
+    patch(k, () => ({ a: { steps, text: "", sources: [] }, n: steps.length, state: "run" }));
     setBusy(k);
-    if (!reduced()) timer.current = setTimeout(() => patch(k, () => ({ n: 2 })), STEP_MS);
+    const seq = ++aiSeq.current;
+    Promise.resolve().then(() => askWiki(q)).catch(() => null).then(r => {
+      if (gone.current || seq !== aiSeq.current) return;
+      if (r && r.text && r.url) { patch(k, () => ({ a: wikiAnswer(r, q, steps), n: steps.length + 1, state: "done", open: false, provider: "wikipedia" })); setBusy(0); return; }
+      onMiss(k, steps);
+    });
+  };
+  const failAnswer = (k, steps, text, open = false) => { const a = { steps: [...steps, "Su Wikipedia non c'è niente"], text, sources: [] }; patch(k, () => ({ a, n: a.steps.length, state: "done", open, provider: "app" })); setBusy(0); };
+  // I passi sono veri: "chiedo all'AI" resta finché il server non risponde; poi chi ha risposto (o che non ha risposto).
+  const askAiNow = (q, squad, from) => {
+    const k = from ? from.k : add({ who: "enzo", kind: "answer", a: { steps: AI_STEPS, text: "", sources: [] }, n: reduced() ? 2 : 1, state: "run", open: true, q, intent: "unknown", provider: "app" });
+    const steps0 = from ? from.steps : AI_STEPS;
+    if (from) patch(k, () => ({ a: { steps: steps0, text: "", sources: [] }, n: steps0.length, state: "run" }));
+    setBusy(k);
+    if (!reduced() && !from) timer.current = setTimeout(() => patch(k, () => ({ n: 2 })), STEP_MS);
     const seq = ++aiSeq.current;
     Promise.resolve().then(() => askAi(q, { squad }, chosen)).catch(() => null).then(r => {
       if (gone.current || seq !== aiSeq.current) return;   // chiuso o fermato
       clearTimeout(timer.current);
       const go = r && r.ok && AI_GO[r.go] && Enzo.DEMO[r.go] ? r.go : null;
       const diag = r && Array.isArray(r.diag) ? r.diag.filter(x => typeof x === "string") : [];   // solo gli admin: le righe del server come passi in più
+      if (!(r && r.ok) && askWiki) {   // l'AI non risponde (o è al limite): ultima possibilità, Wikipedia
+        const why = r && r.reason === "limit" ? "Domande all'AI di oggi: finite" : "L'AI non risponde";
+        wikiNow(q, { k, steps: [...steps0, why, ...diag] }, (kk, st) => failAnswer(kk, st, r && r.reason === "limit" ? AI_LIMIT : Brain.UNKNOWN, diag.length > 0));
+        return;
+      }
       const a = r && r.ok
-        ? { steps: [...AI_STEPS, "Risposta di " + r.provider, ...diag], text: r.text, sources: [{ label: `Risposta AI (${r.provider})` }, { label: "Dati: app Sector 4" }], ...(go ? { offer: { label: AI_GO[go], go: Enzo.DEMO[go] } } : {}) }
-        : { steps: [...AI_STEPS, r && r.reason === "limit" ? "Domande all'AI di oggi: finite" : "L'AI non risponde", ...diag], text: r && r.reason === "limit" ? AI_LIMIT : Brain.UNKNOWN, sources: [] };
+        ? { steps: [...steps0, "Risposta di " + r.provider, ...diag], text: r.text, sources: [{ label: `Risposta AI (${r.provider})` }, { label: "Dati: app Sector 4" }], ...(go ? { offer: { label: AI_GO[go], go: Enzo.DEMO[go] } } : {}) }
+        : { steps: [...steps0, r && r.reason === "limit" ? "Domande all'AI di oggi: finite" : "L'AI non risponde", ...diag], text: r && r.reason === "limit" ? AI_LIMIT : Brain.UNKNOWN, sources: [] };
       patch(k, () => ({ a, n: a.steps.length, state: "done", open: !(r && r.ok) && diag.length > 0, provider: r && r.ok ? String(r.provider || "AI") : "app" })); setBusy(0);
     });
   };
@@ -538,7 +569,18 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     if (u.intent === "unknown" && (Enzo.reply(q) || {}).intent === "bye") { leave(); return; }
     // domanda che il cervello non sa (anche con la squadra allegata): la chiede all'AI (solo con l'account, App passa askAi)
     const sq = at && at.kind === "squad" && q && Brain.understand(q).intent === "unknown";
-    if (askAi && q && (u.intent === "unknown" || sq)) { askAiNow(q, !!sq); return; }
+    // "chi era Senna?", "cos'è il DRS": prima Wikipedia (gratis, anche per gli ospiti); se non c'è, l'AI come sempre
+    if (u.intent === "who_what" && askWiki && q) {
+      wikiNow(q, null, (k, st) => { if (askAi) askAiNow(q, false, { k, steps: [...st, "Su Wikipedia non c'è niente", "Non la so: chiedo all'AI"] }); else failAnswer(k, st, Brain.UNKNOWN); });
+      return;
+    }
+    if (askAi && q && (u.intent === "unknown" || u.intent === "who_what" || sq)) { askAiNow(q, !!sq); return; }
+    // ospite: niente AI, ma per una domanda libera Wikipedia è l'ultima possibilità
+    if (!askAi && askWiki && q && u.intent === "unknown") {
+      const k = add({ who: "enzo", kind: "answer", a: { steps: [], text: "", sources: [] }, n: 0, state: "run", open: true, q, intent: "unknown", provider: "app" });
+      wikiNow(q, { k, steps: ["Cerco tra le cose che so fare"] }, (kk, st) => failAnswer(kk, st, Brain.UNKNOWN));
+      return;
+    }
     const a = Brain.answer(u, getData ? getData() : {}, now());
     if (a.toAi && askAi && q) { askAiNow(q, false); return; }   // un pilota che la classifica non ha: lo sa l'AI
     awaiting.current = a.ask || null;
@@ -681,7 +723,9 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
                   {a.action && <ActionCard m={m} accent={accent} onConfirm={() => confirmAction(m)} onCancel={() => cancelAction(m)} onLogin={() => onLogin && onLogin()} onNav={t => onNav && onNav(t)} />}
                   {a.offer && onDemo && <button type="button" data-enzo-offer="" onClick={() => { onDemo(a.offer.go); setTimeout(() => { if (!gone.current) setSpot({ sel: a.offer.go.sel, k: ++spotN.current }); }, 450); }} style={{ alignSelf: "flex-start", minHeight: 44, padding: "0 18px", borderRadius: 22, background: accent, border: "none", color: "#fff", fontFamily: FONT, fontWeight: 800, fontSize: 14.5 }}>{a.offer.label}</button>}
                   {a.sources.length > 0 && <div data-enzo-sources="" className="bt-enzo-in" style={{ alignSelf: "stretch", display: "flex", flexDirection: "column", gap: 2 }}>
-                    {a.sources.map((s, i) => (s.articleId && onOpenArticle
+                    {a.sources.map((s, i) => (s.url
+                      ? <button key={i} type="button" data-enzo-source="wiki" data-enzo-url={s.url} onClick={() => { if (onOpenUrl) onOpenUrl(s.url); else window.open(s.url, "_blank", "noopener"); }} style={{ alignSelf: "flex-start", minHeight: 32, padding: 0, background: "none", border: "none", color: MUTED, fontFamily: FONT, fontSize: 12, textAlign: "left", textDecoration: "underline" }}>{s.label}</button>
+                      : s.articleId && onOpenArticle
                       ? <button key={i} type="button" data-enzo-source={s.articleId} onClick={() => onOpenArticle(s.articleId)} style={{ alignSelf: "flex-start", minHeight: 32, padding: 0, background: "none", border: "none", color: MUTED, fontFamily: FONT, fontSize: 12, textAlign: "left", textDecoration: "underline" }}>{s.label}</button>
                       : <div key={i} data-enzo-source="" style={{ fontSize: 12, color: MUTED }}>{s.label}</div>))}
                   </div>}

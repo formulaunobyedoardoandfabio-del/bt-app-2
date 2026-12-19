@@ -17,6 +17,7 @@
 const Enzo = require("./enzo");
 const BtLogic = require("./bt-logic");
 const Know = require("./enzo-know");
+const Subject = require("./enzo-subject");
 
 const FANTA_SRC_HELP = [{ label: "Fonte: i testi del Fanta nell'app" }];
 const UNKNOWN = "Questa non la so: chiedimi orari, classifiche, notizie o il Fanta. Per tutto il resto c'è Google. Aria!";
@@ -109,6 +110,9 @@ function understand(text) {
   if (!words.length) return { intent: "unknown" };
   const act = actionOf(text, t);
   if (act) return act;
+  // 19/12: "chi era Senna?", "cos'è il DRS", "storia della Ferrari": prima Wikipedia (poi, se serve, l'AI)
+  const subject = Subject.subjectOf(text);
+  if (subject) return { intent: "who_what", subject };
   const ni = newIntent(t);
   if (ni) return ni;
   // domande di storia o "perché ...": le sa l'AI, non le classifiche di oggi
@@ -248,6 +252,30 @@ function whoInfo(u, d) {
   // nome non trovato nella classifica: se è una domanda sulla classifica si risponde con quella, altrimenti la sa l'AI
   if (/classific|mondial|campion|punti del|points/.test(norm(u.q || "")) && r.list.length) return standings(false, d);
   return { steps: [...steps, "Non lo trovo nella classifica"], text: UNKNOWN, sources: [], toAi: true };
+}
+// Cosa sa l'app di un soggetto (pilota, scuderia o circuito dell'anno): una riga vera dai dati, o null. Va sotto il testo di Wikipedia.
+function appFacts(subject, data) {
+  const d = data || {}, q = String(subject || "");
+  if (!norm(q)) return null;
+  const r = resolveName(q, d, false);
+  if (r.driver) {
+    const x = r.driver, first = r.list.slice().sort((a, b) => a.position - b.position)[0];
+    const gap = first && first.position !== x.position ? `, a ${pts(Math.round((first.points - x.points) * 10) / 10)} dal primo` : "";
+    return { text: `Nel 2026 su Sector 4: ${x.position}° con ${pts(x.points)} pt${x.team ? ", " + x.team : ""}${gap}.` };
+  }
+  if (r.team) {
+    const x = r.team, mates = r.list.filter(y => y.team && y.team === x.name).sort((a, b) => a.position - b.position);
+    return { text: `Nel 2026 su Sector 4: ${x.position}° nei costruttori con ${pts(x.points)} pt.` + (mates.length ? " Piloti: " + mates.map(y => `${y.name} (${y.position}°)`).join(", ") + "." : "") };
+  }
+  const words = norm(q).split(" ").filter(w => w.length >= 4 && !STOP.has(w));
+  const races = (Array.isArray(d.races) ? d.races : []).filter(x => x && x.name);
+  const race = words.length ? races.find(x => [x.circuit, x.name, x.country].some(f => f && norm(f).split(" ").some(nw => nw.length >= 4 && words.some(w => w === nw)))) : null;
+  if (race) {
+    const ms = Date.parse(String(race.date || "").slice(0, 10) + "T12:00:00Z");
+    const next = race.status === "LIVE" || race.status === "IN ARRIVO";
+    return { text: `${next ? "Prossimo GP qui" : "GP di quest'anno qui"}: ${race.name}${isFinite(ms) ? ", " + dayLong(ms) : ""}${race.status === "CONCLUSA" ? " (già corso)" : ""}.` };
+  }
+  return null;
 }
 function lastRace(d) {
   const steps = ["Leggo l'ultima gara dell'app"], l = d.lastRace;
@@ -432,6 +460,7 @@ function answer(intent, data = {}, now = Date.now()) {
     case "news": return news(d);
     case "driver_info": case "team_info": return whoInfo(u, d);
     case "last_race": return lastRace(d);
+    case "who_what": return { steps: ["Cerco su Wikipedia", "Non trovo niente"], text: UNKNOWN, sources: [], toAi: true };   // senza Wikipedia: all'AI
     case "fanta_help": return { steps: ["Leggo le regole del Fanta nell'app"], text: Know.FANTA_HELP, sources: FANTA_SRC_HELP, offer: { label: "Apri il Fanta", go: Enzo.DEMO.fanta } };
     case "app_help": return appHelp(u, d);
     case "fanta_value": return fantaValue(d);
@@ -446,4 +475,4 @@ function answer(intent, data = {}, now = Date.now()) {
   }
 }
 
-module.exports = { understand, answer, followUp, firstSentence, norm, like, limitFor, dayKey, usedToday, bump, money, signed, LIMIT_FREE, LIMIT_PREMIUM, CANCEL, UNKNOWN, CAN, SESSION_NAMES };
+module.exports = { understand, answer, appFacts, followUp, firstSentence, norm, like, limitFor, dayKey, usedToday, bump, money, signed, LIMIT_FREE, LIMIT_PREMIUM, CANCEL, UNKNOWN, CAN, SESSION_NAMES };

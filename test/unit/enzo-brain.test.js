@@ -297,7 +297,7 @@ const TABLE = [
   // ultima gara
   ['chi ha vinto l\'ultima gara', 'last_race'], ['chi ha vinto l ultima gara?', 'last_race'], ['risultati', 'last_race'], ['risultato ultima gara', 'last_race'], ['podio', 'last_race'], ['com\'è andata l\'ultima gara', 'last_race'], ['chi ha vinto la scorsa gara', 'last_race'], ['who won the last race', 'last_race'], ['last race', 'last_race'],
   // pilota e scuderia
-  ['quanti punti ha Leclerc', 'driver_info'], ['quanti punti ha leclerc?', 'driver_info'], ['in che posizione è Russell', 'driver_info'], ['per chi corre Hamilton', 'driver_info'], ['dove corre Alonso', 'driver_info'], ['posizione di Antonelli', 'driver_info'], ['chi è Norris', 'driver_info'],
+  ['quanti punti ha Leclerc', 'driver_info'], ['quanti punti ha leclerc?', 'driver_info'], ['in che posizione è Russell', 'driver_info'], ['per chi corre Hamilton', 'driver_info'], ['dove corre Alonso', 'driver_info'], ['posizione di Antonelli', 'driver_info'], ['chi è Norris', 'who_what'],
   ['quanti punti ha la ferrari', 'team_info'], ['che team è Williams', 'team_info'], ['in che posizione è la mercedes', 'team_info'],
   // Fanta e app
   ['come funziona il fanta', 'fanta_help'], ['come funziona il fanta f1?', 'fanta_help'], ['regole del fanta', 'fanta_help'], ['come si gioca al fanta', 'fanta_help'], ['spiegami il fanta', 'fanta_help'], ['come funziona il fnata', 'fanta_help'],
@@ -306,7 +306,7 @@ const TABLE = [
   ['dove trovo il garage', 'app_help'], ['dove vedo le strategie', 'app_help'], ['dove trovo il vostro instagram', 'app_help'], ['quali sono le schede', 'app_help'],
   ['aiuto', 'capabilities'], ['cosa sai fare', 'capabilities'], ['cosa sai fare?', 'capabilities'], ['help', 'capabilities'], ['what can you do', 'capabilities'], ['ciao', 'greet'], ['buonasera', 'greet'],
   // devono restare sconosciute (vanno all'AI)
-  ['chi era Senna?', 'unknown'], ['chi ha vinto la gara di ieri', 'unknown'], ['chi è stato il pilota più giovane a vincere un mondiale', 'unknown'], ['quanti mondiali ha vinto Schumacher', 'unknown'], ['perché si usano le gomme dure', 'unknown'],
+  ['chi era Senna?', 'who_what'], ['chi ha vinto la gara di ieri', 'unknown'], ['chi è stato il pilota più giovane a vincere un mondiale', 'unknown'], ['quanti mondiali ha vinto Schumacher', 'unknown'], ['perché si usano le gomme dure', 'unknown'],
   ['cosa significa DRS', 'unknown'], ['che tempo fa domani', 'unknown'], ['mi dai la ricetta della carbonara?', 'unknown'], ['raccontami di Monza', 'unknown'],
 ];
 t('tabella: ' + TABLE.length + ' frasi → intenzione attesa', () => {
@@ -350,6 +350,39 @@ t('Fanta e app: regole dai testi dell\'app, offerta di aprire il Fanta, Garage e
   assert.ok(/@altro_nome/.test(ig.text), ig.text);
   assert.ok(/@bt_formula1/.test(B.answer(B.understand('dove trovo il vostro instagram'), D2, NOW).text));
   assert.ok(/Home.*Garage.*Fanta.*Race/.test(B.answer(B.understand('quali sono le schede'), D2, NOW).text));
+});
+
+// 19/12: domande "chi / che cos'è" → Wikipedia (who_what); classifica e Fanta restano quello che erano
+const WW = [
+  ['chi era Senna?', 'Senna'], ['chi è Leclerc', 'Leclerc'], ['chi e Leclerc?', 'Leclerc'], ['chi fu Enzo Ferrari', 'Enzo Ferrari'], ['chi era Ayrton Senna', 'Ayrton Senna'],
+  ["cos'è il DRS", 'DRS'], ["cos'è il DRS?", 'DRS'], ['cos è il drs', 'drs'], ['che cos\'è la Safety Car', 'Safety Car'], ['che cosa è un pit stop', 'pit stop'], ['cosa è il KERS', 'KERS'],
+  ['dimmi di Monza', 'Monza'], ['parlami di Monza', 'Monza'], ['parlami della Ferrari', 'Ferrari'], ['mi parli di Niki Lauda', 'Niki Lauda'], ['storia della Ferrari', 'Ferrari'],
+  ['la storia di Monza', 'Monza'], ['raccontami la storia della McLaren', 'McLaren'], ['dimmi chi era Gilles Villeneuve', 'Gilles Villeneuve'], ['chi sono i Williams', 'Williams'], ['che cos e il Nurburgring', 'Nurburgring'], ["cosa sono le gomme intermedie", 'gomme intermedie'],
+];
+t('who_what: ' + WW.length + ' frasi con il soggetto giusto', () => {
+  assert.ok(WW.length >= 20);
+  for (const [q, s] of WW) { const u = B.understand(q); assert.strictEqual(u.intent, 'who_what', q); assert.strictEqual(u.subject, s, q); }
+});
+t('who_what: classifica, ultima gara, Fanta e storia con anni restano come prima', () => {
+  assert.strictEqual(I('chi è primo in classifica'), 'standings_drivers');
+  assert.strictEqual(I('chi ha vinto l\'ultima gara'), 'last_race');
+  assert.strictEqual(I('chi è in testa al mondiale'), 'standings_drivers');
+  assert.strictEqual(I('cos\'è il fanta'), 'fanta_help');
+  assert.strictEqual(I('chi è stato il pilota più giovane a vincere un mondiale'), 'unknown');
+  assert.strictEqual(I('chi era il campione del 1999'), 'unknown');
+  assert.strictEqual(I('cosa significa DRS'), 'unknown');
+  assert.strictEqual(I('chi sono io'), 'unknown');
+  assert.notStrictEqual(I('chi è Enzo'), 'who_what');
+});
+t('appFacts: pilota, scuderia e circuito dell\'anno dai dati; sconosciuto → null', () => {
+  const d = { ...D2, races: RACES };
+  assert.strictEqual(B.appFacts('Leclerc', d).text, 'Nel 2026 su Sector 4: 5° con 179,5 pt, Ferrari, a 122,5 dal primo.');
+  assert.ok(/^Nel 2026 su Sector 4: 2° nei costruttori con 378 pt\. Piloti: Charles Leclerc \(5°\)\.$/.test(B.appFacts('Ferrari', d).text));
+  assert.ok(/^Prossimo GP qui: GP di Singapore, domenica 11 ottobre\.$/.test(B.appFacts('Marina Bay', d).text), B.appFacts('Marina Bay', d).text);
+  assert.ok(/^GP di quest'anno qui: GP dell'Azerbaigian, .* \(già corso\)\.$/.test(B.appFacts('Baku', d).text));
+  assert.strictEqual(B.appFacts('Senna', d), null);
+  assert.strictEqual(B.appFacts('', d), null);
+  assert.strictEqual(B.answer(B.understand('chi era Senna'), d, NOW).toAi, true);
 });
 
 console.log(`\n${pass} passati, ${fail} falliti`);
