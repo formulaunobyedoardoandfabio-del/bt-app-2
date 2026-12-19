@@ -2432,3 +2432,12 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Edoardo deve: (1) incollare `docs/firestore.rules` nella console di Firebase (Firestore, Regole, Pubblica); (2) niente variabili nuove su Vercel (usa `FIREBASE_SERVICE_ACCOUNT` che c'è già).
 - Prove: `test/unit/gp-vote-api.test.js` (18, Firestore REST finto), regole nell'emulatore (+7 casi voti), `run160-voti-veri` (nuova: gara vera di Baku da OpenF1 finto, server dei voti finto). run16, run19, run72 (prova diretta) invariate e verdi. run80-sessioni falliva già prima (PL3).
 - Verified: `node test/unit/gp-vote-api.test.js && node test/unit/logic.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run160-voti-veri run16 run19 run72-trofei-chat`
+
+## Tolti i dati demo che vedono i tifosi (19/12)
+- Garage, Tire Strategy Predictor: "LE STRATEGIE DELLA COMMUNITY" finte (`communityPicks`, tolta da `bt-weekend.js`) sostituite da "COSA HA SCELTO LA LEGA <nome>" con le scelte vere della prima lega Fanta (`PreGara.leaguePicks`); percentuali solo con almeno 3 scelte, altrimenti "Le percentuali arrivano con almeno 3 scelte nella lega"; senza lega il blocco non c'è. App passa `league` al Garage.
+- Home: "Ultima gara" (`LastRaceCard`) solo se `race.real` (o nella prova diretta dell'admin). Highlights (Home e Premium): si vedono solo i video con un link; il blocco nascosto "Riproduzione video (demo)" è stato cancellato; la scheda Premium dei video sparisce se non c'è nessun video con link.
+- Second Screen: il radar era già solo nella prova DEMO dell'admin (`isDemoLive`), niente da cambiare.
+- Disegni di benvenuto (`src/benvenuto/disegni.jsx`) e telemetria della scheda Premium: numeri veri dal repo (GP dell'Azerbaigian 2026 di `real-weekend.js`, qualifiche di Baku 2026 di `real-data.js` per le curve di velocità, prezzo e punti FantaF1 di Norris da `f1-2026.js`). Dove il repo non ha il dato (distacchi, variazioni di posizione, numero di gara) il numero è tolto.
+- Prove cambiate: `weekend.test.js` (tolto il test di `communityPicks`), run20 (in Home solo i video con link), run23 (senza lega niente percentuali). Già rosse prima: `weekend.test.js` degrado Messico FP2, run9, run11, run146-diretta-pc, run33-playstore.
+- Edoardo non deve configurare niente.
+- Verified: `node test/unit/pregara.test.js && node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run20 run23 run102-premium run69-richieste`

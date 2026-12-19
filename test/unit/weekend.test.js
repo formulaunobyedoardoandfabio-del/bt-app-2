@@ -97,11 +97,6 @@ t('strategia: almeno due mescole da asciutto e stint di almeno 3 giri', () => {
   assert.ok(B.validatePred([{ c: 'M', to: 2 }, { c: 'H', to: 50 }], 50).warnings.some(w => /3 giri/.test(w)));
   assert.strictEqual(B.validatePred([{ c: 'M', to: 25 }, { c: 'H', to: 50 }], 50).warnings.length, 0);
 });
-t('strategia: percentuali della community (demo) che fanno 100', () => {
-  const c = B.communityPicks(16, 56), sum = c.reduce((a, x) => a + x.pct, 0);
-  assert.ok(c.length >= 4 && sum === 100, JSON.stringify(c));
-  assert.deepStrictEqual(c, B.communityPicks(16, 56), 'sempre uguali per la stessa gara');
-});
 
 // ── Compagni a confronto ───────────────────────────────────────────────
 t('compagni: in qualifica si confronta l\'ultima fase in cui erano entrambi (Sepang)', () => {

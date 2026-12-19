@@ -6,6 +6,7 @@ import { local } from "../services/firebase";
 import { fx } from "../services/fx";
 import BtLogic from "../logic/bt-logic";
 import BtWk from "../logic/bt-weekend";
+import * as PreGara from "../logic/pregara";
 import LiveSim from "../logic/live-sim";
 import CIRCUIT_INFO from "../data/circuit-info.json";
 import GarageLente, { LENS_CSS, Swatch, useHold } from "./GarageLente";
@@ -266,7 +267,7 @@ function StrategyResult({ R, pred, races }) {
     </div>
   );
 }
-function StrategyPredictorNow({ races, preds = {}, onSave, onBack }) {
+function StrategyPredictorNow({ races, preds = {}, onSave, onBack, league = null }) {
   const now = nowMs();
   const target = races.find(r => raceStartMs(r) + 3 * 3600e3 > now);
   const [tab, setTab] = useState("next");
@@ -280,7 +281,7 @@ function StrategyPredictorNow({ races, preds = {}, onSave, onBack }) {
   const [draft, setDraft] = useState(null);
   const cur = draft || (mine ? mine.stints : defaultStints(laps));
   const realNext = target ? BtWeekend.races.find(r => r.round === target.round) : null;
-  const comm = target ? BtWk.communityPicks(target.round, laps) : [];
+  const lp = target && league ? PreGara.leaguePicks(league.members, target.id) : null;
   const myKey = (mine ? mine.stints : cur).map(s => s.c).join("");
   const PR = past.find(r => r.circuitId === pc), ptrial = trial[pc] || defaultStints(PR.laps);
   return (
@@ -303,16 +304,17 @@ function StrategyPredictorNow({ races, preds = {}, onSave, onBack }) {
             {locked && !mine && <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Non hai pubblicato una strategia per questa gara.</p>}
             {locked && mine && (realNext ? <StrategyResult R={realNext} pred={mine.stints} races={races} /> : <p style={{ margin: "8px 0 0", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>Il punteggio arriva con i dati veri della gara (di solito poche ore dopo la bandiera a scacchi).</p>)}
           </div>
-          <div data-strat-community="" style={WK_CARD}>
-            <WkLabel>LE STRATEGIE DELLA COMMUNITY B&T</WkLabel>
-            {comm.map(x => (
-              <div key={x.key} style={{ padding: "6px 0", borderTop: `1px solid ${C.divider}` }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: F_BODY, fontSize: 12, color: C.text }}>{x.stints.map((s, i) => <CompDot key={i} c={s.c} size={9} />)}<span style={{ flex: 1 }}>{x.label}{x.key === myKey && mine ? <span style={{ color: C.gold, fontWeight: 700 }}> · la tua</span> : null}</span><b data-pct={x.pct} style={{ fontFamily: F_HEAD, fontSize: 13 }}>{x.pct}%</b></div>
-                <div style={{ height: 6, marginTop: 4, borderRadius: 3, background: "rgba(255,255,255,.06)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: x.pct + "%", background: C.gold, borderRadius: 3 }} /></div>
-              </div>
-            ))}
-            <p style={{ margin: "6px 0 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>Percentuali degli altri tifosi: demo. Nell'app vera si aggiornano in diretta con le strategie pubblicate.</p>
-          </div>
+          {lp && (
+            <div data-strat-community="" style={WK_CARD}>
+              <WkLabel>{("COSA HA SCELTO LA LEGA " + (league.name || "")).trim().toUpperCase()}</WkLabel>
+              {lp.total >= 3 ? lp.rows.slice(0, 4).map(x => (
+                <div key={x.key} style={{ padding: "6px 0", borderTop: `1px solid ${C.divider}` }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: F_BODY, fontSize: 12, color: C.text }}>{x.key.split("").map((c, i) => <CompDot key={i} c={c} size={9} />)}<span style={{ flex: 1 }}>{x.key.length - 1 === 1 ? "Una sosta" : "Due soste"}{x.key === myKey && mine ? <span style={{ color: C.gold, fontWeight: 700 }}> · la tua</span> : null}</span><b data-pct={x.pct} style={{ fontFamily: F_HEAD, fontSize: 13 }}>{x.pct}%</b></div>
+                  <div style={{ height: 6, marginTop: 4, borderRadius: 3, background: "rgba(255,255,255,.06)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: x.pct + "%", background: C.gold, borderRadius: 3 }} /></div>
+                </div>
+              )) : <p style={{ margin: "6px 0 0", fontFamily: F_BODY, fontSize: 12, color: C.muted }}>Le percentuali arrivano con almeno 3 scelte nella lega</p>}
+            </div>
+          )}
         </>
       ) : <p style={{ margin: "0 18px", fontFamily: F_BODY, fontSize: 12.5, color: C.muted }}>La stagione è finita: allenati sulle gare vere.</p>)}
       {tab === "past" && (
@@ -593,7 +595,7 @@ const LENS_SHORT = { ghost: "Ghost Lap", pitstop: "Pit Stop Challenge", strategy
 // Ordine nella lente, dal centro verso fuori: prima i giochi pronti, poi quelli in arrivo.
 const LENS_ORDER = ["ghost", "pitstop", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
 
-function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, bluffTags = [], onBluffRefresh }) {
+function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
   const [game, setGame] = useState(null);
   // 8/11 (Edoardo): la lista di prima a scelta (interruttore in alto a destra, scelta salvata su questo telefono).
   const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
@@ -613,7 +615,7 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
   if (game === "guide") return <GuideTool races={races} onBack={back} />;
   if (game === "clash") return <ClashTool races={races} onBack={back} />;
   if (game === "setup") return <SetupScanner races={races} onBack={back} />;
-  if (game === "strategy") return <StrategyPredictor races={races} preds={stratPreds} onSave={onStrat} onBack={back} />;
+  if (game === "strategy") return <StrategyPredictor races={races} preds={stratPreds} onSave={onStrat} onBack={back} league={league} />;
   if (game === "deg") return <TyreDegTool races={races} live={live} onBack={back} />;
   if (game === "mates") return <TeammatesTool races={races} onBack={back} />;
   if (game === "trackside") return <TracksideScreen onBack={back} />;   // 21/11: Trackside di I Built Things

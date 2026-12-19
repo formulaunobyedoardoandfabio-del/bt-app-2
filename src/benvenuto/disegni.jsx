@@ -132,7 +132,7 @@ export const SLIDE_ART = [
           {"In diretta"}
         </div>
         <div style={{ fontSize: "12px", fontWeight: "500", color: "#A1A1AA" }}>
-          {"Dati di esempio"}
+          {"Dati veri: GP dell'Azerbaigian 2026"}
         </div>
       </div>
       <div style={{ display: "flex", gap: "10px" }}>
@@ -152,60 +152,46 @@ export const SLIDE_ART = [
         </div>
         <div style={{ flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "8px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "12px", height: "56px", boxSizing: "border-box", padding: "0 14px", borderRadius: "14px", background: "#151517", border: "1px solid #232327" }}>
-            <div style={{ width: "4px", height: "28px", borderRadius: "2px", background: "#E8002D" }} />
+            <div style={{ width: "4px", height: "28px", borderRadius: "2px", background: "#27F4D2" }} />
             <div style={{ fontSize: "17px", fontWeight: "800", color: "#F4F4F5" }}>
-              {"LEC"}
+              {"RUS"}
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "10px" }}>
               <span style={{ fontSize: "15px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
-                {"In testa"}
+                {"2 soste"}
               </span>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "12px", height: "56px", boxSizing: "border-box", padding: "0 14px", borderRadius: "14px", background: "#151517", border: "1px solid #232327", animation: "wt2-btrow2 7s ease-in-out infinite" }}>
-            <div style={{ width: "4px", height: "28px", borderRadius: "2px", background: "#FF8000" }} />
+            <div style={{ width: "4px", height: "28px", borderRadius: "2px", background: "#3671C6" }} />
             <div style={{ fontSize: "17px", fontWeight: "800", color: "#F4F4F5" }}>
-              {"NOR"}
+              {"VER"}
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "10px" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: "3px", height: "22px", padding: "0 8px", borderRadius: "11px", background: "#2A1210", color: "#FF8A7A", fontSize: "12px", fontWeight: "800", opacity: "0", animation: "wt2-btbadge 7s infinite" }}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FF8A7A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 5v14" />
-                  <path d="M18 13l-6 6l-6 -6" />
-                </svg>
-                {"-1"}
-              </span>
-              <span style={{ fontSize: "15px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
-                {"+0,8"}
+                <span style={{ fontSize: "15px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
+                {"2 soste"}
               </span>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "12px", height: "56px", boxSizing: "border-box", padding: "0 14px", borderRadius: "14px", background: "#151517", border: "1px solid #232327", animation: "wt2-btrow3 7s ease-in-out infinite" }}>
             <div style={{ width: "4px", height: "28px", borderRadius: "2px", background: "#3671C6" }} />
             <div style={{ fontSize: "17px", fontWeight: "800", color: "#F4F4F5" }}>
-              {"VER"}
+              {"HAD"}
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "10px" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: "3px", height: "22px", padding: "0 8px", borderRadius: "11px", background: "#0F2A20", color: "#34D399", fontSize: "12px", fontWeight: "800", opacity: "0", animation: "wt2-btbadge 7s infinite" }}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#34D399" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 19v-14" />
-                  <path d="M6 11l6 -6l6 6" />
-                </svg>
-                {"+1"}
-              </span>
-              <span style={{ fontSize: "15px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
-                {"+2,4"}
+                <span style={{ fontSize: "15px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
+                {"2 soste"}
               </span>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "12px", height: "56px", boxSizing: "border-box", padding: "0 14px", borderRadius: "14px", background: "#151517", border: "1px solid #232327" }}>
-            <div style={{ width: "4px", height: "28px", borderRadius: "2px", background: "#FF8000" }} />
+            <div style={{ width: "4px", height: "28px", borderRadius: "2px", background: "#E8002D" }} />
             <div style={{ fontSize: "17px", fontWeight: "800", color: "#F4F4F5" }}>
-              {"PIA"}
+              {"LEC"}
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "10px" }}>
               <span style={{ fontSize: "15px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
-                {"+3,1"}
+                {"2 soste"}
               </span>
             </div>
           </div>
@@ -253,7 +239,7 @@ export const SLIDE_ART = [
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ width: "44px", height: "6px", borderRadius: "3px", background: "#FF8000" }} />
             <span style={{ fontSize: "14px", fontWeight: "800", color: "#A1A1AA" }}>
-              {"#4"}
+              {"McLaren"}
             </span>
           </div>
           <div style={{ marginTop: "18px", fontSize: "14px", fontWeight: "700", color: "#A1A1AA" }}>
@@ -267,7 +253,7 @@ export const SLIDE_ART = [
               {"Prezzo"}
             </span>
             <span style={{ fontSize: "22px", fontWeight: "800", color: "#F4F4F5", fontVariantNumeric: "tabular-nums" }}>
-              {"24,5 M"}
+              {"26,7 M"}
             </span>
           </div>
         </div>
@@ -277,7 +263,7 @@ export const SLIDE_ART = [
               {"Punti"}
             </span>
             <span style={{ fontSize: "22px", fontWeight: "800", color: "#F4F4F5", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-              {"118"}
+              {"328"}
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", height: "56px", borderBottom: "1px solid #2A2A2E" }}>
@@ -285,7 +271,7 @@ export const SLIDE_ART = [
               {"Quotazione"}
             </span>
             <span style={{ fontSize: "22px", fontWeight: "800", color: "#F4F4F5", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-              {"24,5 M"}
+              {"26,7 M"}
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", height: "56px", borderBottom: "1px solid #2A2A2E" }}>
@@ -293,7 +279,7 @@ export const SLIDE_ART = [
               {"Gare a podio"}
             </span>
             <span style={{ fontSize: "22px", fontWeight: "800", color: "#F4F4F5", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-              {"6"}
+              {"48"}
             </span>
           </div>
         </div>
@@ -304,7 +290,7 @@ export const SLIDE_ART = [
             {"Budget"}
           </span>
           <span style={{ fontSize: "12px", fontWeight: "500" }}>
-            {"Dati di esempio"}
+            {"Dati veri: Norris, FantaF1"}
           </span>
         </div>
         <div style={{ marginTop: "8px", height: "8px", borderRadius: "4px", background: "#26262B", overflow: "hidden" }}>
@@ -550,7 +536,7 @@ export const SLIDE_ART = [
           </span>
         </div>
         <div style={{ fontSize: "12px", fontWeight: "500", color: "#A1A1AA" }}>
-          {"Velocit\u00e0, dati di esempio"}
+          {"Dati veri: Baku 2026, qualifiche"}
         </div>
       </div>
       <div style={{ position: "relative", width: "342px", height: "170px", overflow: "hidden", animation: "wt5-bttfade 7s linear infinite" }}>
@@ -559,8 +545,8 @@ export const SLIDE_ART = [
           <path d="M0 60 H342" stroke="#232327" strokeWidth="1" />
           <path d="M0 100 H342" stroke="#232327" strokeWidth="1" />
           <path d="M0 140 H342" stroke="#232327" strokeWidth="1" />
-          <path d="M0 36 C28 34 52 38 72 62 C92 118 112 146 142 146 C172 146 182 88 204 58 C226 30 262 32 300 36 L342 38" fill="none" stroke="#F4F4F5" strokeWidth="3" strokeLinecap="round" />
-          <path d="M0 42 C28 40 56 44 80 70 C100 124 120 144 148 142 C178 140 188 94 210 66 C232 38 264 38 300 44 L342 46" fill="none" stroke="#A1A1AA" strokeWidth="3" strokeLinecap="round" strokeDasharray="7 5" />
+          <path d="M0.0 38.1 L4.3 35.9 L8.6 36.3 L12.8 86.0 L17.1 124.8 L21.4 92.7 L25.6 76.9 L29.9 69.3 L34.2 116.7 L38.5 114.4 L42.8 81.9 L47.0 65.7 L51.3 52.1 L55.6 43.1 L59.9 38.1 L64.1 35.0 L68.4 32.7 L72.7 31.8 L77.0 31.4 L81.2 65.7 L85.5 128.4 L89.8 105.4 L94.0 88.7 L98.3 136.5 L102.6 103.6 L106.9 80.6 L111.2 72.0 L115.4 106.3 L119.7 128.8 L124.0 115.3 L128.3 82.8 L132.5 71.1 L136.8 63.9 L141.1 108.1 L145.3 132.9 L149.6 98.6 L153.9 114.0 L158.2 110.3 L162.4 126.1 L166.7 111.7 L171.0 84.2 L175.3 69.7 L179.6 61.1 L183.8 56.2 L188.1 55.7 L192.4 55.3 L196.7 55.7 L200.9 56.2 L205.2 67.9 L209.5 97.3 L213.8 134.3 L218.0 96.8 L222.3 80.1 L226.6 75.6 L230.8 109.0 L235.1 116.7 L239.4 84.2 L243.7 67.5 L247.9 57.1 L252.2 51.2 L256.5 47.6 L260.8 46.2 L265.1 45.3 L269.3 44.0 L273.6 40.8 L277.9 36.3 L282.1 33.2 L286.4 30.9 L290.7 30.9 L295.0 30.0 L299.3 30.9 L303.5 31.8 L307.8 32.7 L312.1 33.6 L316.4 34.5 L320.6 34.5 L324.9 35.9 L329.2 36.3 L333.4 36.8 L337.7 37.7 L342.0 37.7" fill="none" stroke="#F4F4F5" strokeWidth="3" strokeLinecap="round" />
+          <path d="M0.0 37.7 L4.3 35.9 L8.6 36.3 L12.8 80.1 L17.1 124.8 L21.4 96.8 L25.6 73.8 L29.9 67.0 L34.2 116.2 L38.5 118.0 L42.8 75.1 L47.0 68.8 L51.3 54.8 L55.6 44.9 L59.9 39.0 L64.1 35.4 L68.4 33.6 L72.7 32.3 L77.0 33.2 L81.2 70.2 L85.5 128.4 L89.8 104.9 L94.0 85.5 L98.3 131.6 L102.6 95.0 L106.9 83.7 L111.2 73.8 L115.4 95.9 L119.7 132.0 L124.0 125.2 L128.3 89.6 L132.5 72.0 L136.8 66.1 L141.1 90.5 L145.3 143.3 L149.6 104.0 L153.9 106.7 L158.2 111.7 L162.4 132.0 L166.7 118.0 L171.0 87.8 L175.3 70.2 L179.6 60.2 L183.8 55.3 L188.1 54.4 L192.4 53.5 L196.7 54.4 L200.9 55.3 L205.2 62.0 L209.5 85.5 L213.8 135.6 L218.0 96.8 L222.3 81.0 L226.6 74.7 L230.8 105.8 L235.1 123.4 L239.4 90.0 L243.7 70.2 L247.9 60.7 L252.2 51.2 L256.5 47.2 L260.8 44.0 L265.1 42.2 L269.3 41.7 L273.6 40.4 L277.9 35.9 L282.1 33.6 L286.4 32.7 L290.7 32.7 L295.0 33.2 L299.3 35.0 L303.5 36.3 L307.8 37.2 L312.1 37.7 L316.4 37.7 L320.6 38.6 L324.9 39.0 L329.2 39.9 L333.4 40.8 L337.7 40.8 L342.0 40.4" fill="none" stroke="#A1A1AA" strokeWidth="3" strokeLinecap="round" strokeDasharray="7 5" />
         </svg>
         <div aria-hidden="true" style={{ position: "absolute", left: "0", top: "0", right: "0", bottom: "0", background: "#0B0B0C", animation: "wt5-bttrace 7s linear infinite" }} />
         <div aria-hidden="true" style={{ position: "absolute", left: "0", top: "0", width: "2px", height: "170px", background: "#F4F4F5", opacity: "0", animation: "wt5-btcursor 7s linear infinite" }} />
@@ -587,7 +573,7 @@ export const SLIDE_ART = [
             {"Marcia"}
           </div>
           <div style={{ fontSize: "30px", lineHeight: "30px", fontWeight: "800", color: "#F4F4F5", fontVariantNumeric: "tabular-nums" }}>
-            {"7"}
+            {"8"}
           </div>
         </div>
       </div>
@@ -641,61 +627,61 @@ export const SLIDE_ART = [
             {"Il tuo schermo"}
           </span>
           <span style={{ fontSize: "12px", fontWeight: "500", color: "#A1A1AA" }}>
-            {"Dati di esempio"}
+            {"Dati veri: GP dell'Azerbaigian 2026"}
           </span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
           <div style={{ position: "relative", display: "flex", alignItems: "center", gap: "10px", height: "44px", padding: "0 12px" }}>
             <span aria-hidden="true" style={{ position: "absolute", left: "0", top: "0", right: "0", bottom: "0", borderRadius: "12px", background: "#26262B", opacity: "0", animation: "wt6-btfocus 6s infinite", animationDelay: "0s" }} />
             <span style={{ position: "relative", fontSize: "16px", fontWeight: "800" }}>
-              {"LEC"}
+              {"RUS"}
             </span>
             <span style={{ position: "relative", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: "600", color: "#A1A1AA" }}>
               <span aria-hidden="true" style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#FF1801" }} />
-              {"Soft, 12 giri"}
+              {"Soft, 15 giri"}
             </span>
             <span style={{ position: "relative", marginLeft: "auto", display: "flex", gap: "12px", fontSize: "13px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
               <span>
-                {"1:21,4"}
+                {"1:44,9"}
               </span>
               <span style={{ minWidth: "44px", textAlign: "right", color: "#F4F4F5" }}>
-                {"In testa"}
+                {"1\u00b0"}
               </span>
             </span>
           </div>
           <div style={{ position: "relative", display: "flex", alignItems: "center", gap: "10px", height: "44px", padding: "0 12px" }}>
             <span aria-hidden="true" style={{ position: "absolute", left: "0", top: "0", right: "0", bottom: "0", borderRadius: "12px", background: "#26262B", opacity: "0", animation: "wt6-btfocus 6s infinite", animationDelay: "2s" }} />
             <span style={{ position: "relative", fontSize: "16px", fontWeight: "800" }}>
-              {"NOR"}
+              {"VER"}
             </span>
             <span style={{ position: "relative", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: "600", color: "#A1A1AA" }}>
-              <span aria-hidden="true" style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#FACC15" }} />
-              {"Media, 8 giri"}
+              <span aria-hidden="true" style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#FF1801" }} />
+              {"Soft, 15 giri"}
             </span>
             <span style={{ position: "relative", marginLeft: "auto", display: "flex", gap: "12px", fontSize: "13px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
               <span>
-                {"1:21,9"}
+                {"1:45,0"}
               </span>
               <span style={{ minWidth: "44px", textAlign: "right", color: "#F4F4F5" }}>
-                {"+0,8"}
+                {"2\u00b0"}
               </span>
             </span>
           </div>
           <div style={{ position: "relative", display: "flex", alignItems: "center", gap: "10px", height: "44px", padding: "0 12px" }}>
             <span aria-hidden="true" style={{ position: "absolute", left: "0", top: "0", right: "0", bottom: "0", borderRadius: "12px", background: "#26262B", opacity: "0", animation: "wt6-btfocus 6s infinite", animationDelay: "4s" }} />
             <span style={{ position: "relative", fontSize: "16px", fontWeight: "800" }}>
-              {"VER"}
+              {"HAD"}
             </span>
             <span style={{ position: "relative", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: "600", color: "#A1A1AA" }}>
-              <span aria-hidden="true" style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#F4F4F5" }} />
-              {"Dura, 15 giri"}
+              <span aria-hidden="true" style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#FACC15" }} />
+              {"Media, 15 giri"}
             </span>
             <span style={{ position: "relative", marginLeft: "auto", display: "flex", gap: "12px", fontSize: "13px", fontWeight: "700", color: "#A1A1AA", fontVariantNumeric: "tabular-nums" }}>
               <span>
-                {"1:22,3"}
+                {"1:45,6"}
               </span>
               <span style={{ minWidth: "44px", textAlign: "right", color: "#F4F4F5" }}>
-                {"+2,4"}
+                {"3\u00b0"}
               </span>
             </span>
           </div>

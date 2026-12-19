@@ -139,22 +139,6 @@
     if (pod.some(([, D]) => seq(strategy(D)) === seq(pred))) parts.podium = 5;
     return { total: parts.stops + parts.compounds + parts.laps + parts.podium, parts, winner: wc, podium: pod.map(([c]) => c) };
   }
-  // Strategie scelte dalla community (demo): sempre uguali per la stessa gara, in percentuale (somma 100).
-  function communityPicks(seed, laps) {
-    let s = seed * 9301 + 49297; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
-    const a = Math.round(laps * 0.42), b = Math.round(laps * 0.3), c2 = Math.round(laps * 0.66);
-    const opts = [
-      { key: "MH", label: "1 sosta · Medie → Dure", stints: [{ c: "M", to: a }, { c: "H", to: laps }] },
-      { key: "HM", label: "1 sosta · Dure → Medie", stints: [{ c: "H", to: Math.round(laps * 0.58) }, { c: "M", to: laps }] },
-      { key: "SH", label: "1 sosta · Morbide → Dure", stints: [{ c: "S", to: b }, { c: "H", to: laps }] },
-      { key: "MHM", label: "2 soste · Medie → Dure → Medie", stints: [{ c: "M", to: b }, { c: "H", to: c2 }, { c: "M", to: laps }] },
-      { key: "SMS", label: "2 soste · Morbide → Medie → Morbide", stints: [{ c: "S", to: Math.round(laps * 0.25) }, { c: "M", to: Math.round(laps * 0.7) }, { c: "S", to: laps }] },
-    ];
-    const w = opts.map((o, i) => (i === 0 ? 3.2 : i === 1 ? 1.8 : 1) * (0.6 + rnd()));
-    const tot = w.reduce((x, y) => x + y, 0), pct = w.map(x => Math.floor(x / tot * 100));
-    let left = 100 - pct.reduce((x, y) => x + y, 0); for (let i = 0; left > 0; i = (i + 1) % pct.length, left--) pct[i]++;
-    return opts.map((o, i) => ({ ...o, pct: pct[i] })).sort((x, y) => y.pct - x.pct);
-  }
 
   // ── Compagni a confronto ────────────────────────────────────────────
   // Qualifica: l'ultima fase (Q3, Q2 o Q1) in cui hanno fatto un tempo tutti e due. pct = tempo del compagno / tempo
@@ -287,6 +271,6 @@
     return { laps: totalLaps, drivers };
   }
 
-  const api = { FUEL, COMP_NAME, median, degradation, raceDeg, practiceRace, strategy, validatePred, strategyPoints, communityPicks, qualiDuel, racePace, teammates, runs, profile, bluffVerdict, lapsOf, demoClaims, fromSim };
+  const api = { FUEL, COMP_NAME, median, degradation, raceDeg, practiceRace, strategy, validatePred, strategyPoints, qualiDuel, racePace, teammates, runs, profile, bluffVerdict, lapsOf, demoClaims, fromSim };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BtWeekendLogic = api;
 })(typeof window !== "undefined" ? window : globalThis);

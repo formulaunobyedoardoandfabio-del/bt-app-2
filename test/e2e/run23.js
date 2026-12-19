@@ -104,7 +104,8 @@ const tests = {
     assert(c0[0] && c1[0] && c0[0] !== c1[0], `mescola cambiata col tocco: ${c0} → ${c1}`);
     assert(+lap1[0] === +lap0[0] + 1, `sosta spostata di un giro: ${lap0} → ${lap1}`);
     assert(saved && /2 soste/.test(saved), 'strategia pubblicata: ' + saved);
-    assert(comm.length >= 4 && comm.reduce((a, x) => a + parseInt(x, 10), 0) === 100, 'percentuali della community: ' + comm);
+    // 19/12: niente percentuali inventate; senza una lega con scelte vere il blocco non c'è.
+    assert(comm.length === 0, 'senza lega niente percentuali della community: ' + comm);
     assert(!errs.length, errs.join(' | '));
   },
   async 'strategy predictor: a gara iniziata è chiusa'(b) {

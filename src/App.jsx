@@ -3229,17 +3229,10 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
           <PremiumLockCard icon="history" title="Archivio storico dei GP" desc="Rivivi risultati e highlights di tutte le gare passate." onPremium={onPremium} />
         )}
 
-        {isPremium ? (
+        {isPremium ? (highlights.some(h => h && h.link) &&
           <div style={{ padding: 16, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
             <span style={{ display: "block", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.dim, letterSpacing: 1, marginBottom: 10 }}>VIDEO HIGHLIGHTS ESCLUSIVI</span>
             <HighlightsStrip items={highlights} onToast={onToast} />
-            <div style={{ display: "none" }}>
-              {[].map((g, i) => (
-                <button key={i} className="press" onClick={() => onToast("Riproduzione video (demo)")} style={{ flex: 1, height: 64, borderRadius: 10, background: `linear-gradient(155deg, ${g} 0%, #0f0f12 70%)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <Icon name="play" size={16} color="#fff" />
-                </button>
-              ))}
-            </div>
           </div>
         ) : (
           <PremiumLockCard icon="play" title="Video highlights esclusivi" desc="I momenti migliori di ogni gara, montati solo per te." onPremium={onPremium} />
@@ -6395,11 +6388,13 @@ function ytThumb(link) {
   const m = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/.exec(link || "");
   return m ? "https://i.ytimg.com/vi/" + m[1] + "/hqdefault.jpg" : null;
 }
-function HighlightsStrip({ items, onToast }) {
+function HighlightsStrip({ items: all }) {
+  const items = (all || []).filter(h => h && h.link);   // solo i video con un link vero
+  if (!items.length) return null;
   return (
     <div data-highlights="" className="scrollrow" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
       {items.map((h, i) => (
-        <button key={h.id} className="press" data-highlight={h.id} onClick={() => h.link ? window.open(h.link, "_blank") : onToast("Video in arrivo (demo)")} style={{ flex: "0 0 132px", borderRadius: 12, overflow: "hidden", background: C.bg, border: `1px solid ${C.border}`, textAlign: "left" }}>
+        <button key={h.id} className="press" data-highlight={h.id} onClick={() => window.open(h.link, "_blank")} style={{ flex: "0 0 132px", borderRadius: 12, overflow: "hidden", background: C.bg, border: `1px solid ${C.border}`, textAlign: "left" }}>
           <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", height: 74, background: (h.thumb || ytThumb(h.link)) ? `center / cover no-repeat url(${h.thumb || ytThumb(h.link)})` : `linear-gradient(155deg, ${HL_BG[i % HL_BG.length]} 0%, #0f0f12 70%)` }}>
             <span style={{ width: 30, height: 30, borderRadius: "50%", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={14} color="#fff" /></span>
             {h.dur && <span style={{ position: "absolute", right: 5, bottom: 5, padding: "1px 5px", borderRadius: 5, background: "rgba(0,0,0,.7)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: "#fff" }}>{h.dur}</span>}
@@ -7785,7 +7780,7 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
       {curTab === "messaggi" && st && <RaceControlList messages={st.messages} />}
       {curTab === "meteo" && <WeatherPanel race={shown} st={st} live={live} guesses={wxGuess} results={wxResult} onGuess={onGuessWeather} />}
 
-      {curTab === "classifica" && !st && lastRace && <LastRaceCard race={lastRace} onSelectDriver={onSelectDriver} />}
+      {curTab === "classifica" && !st && lastRace && (lastRace.real || isDemoLive(live)) && <LastRaceCard race={lastRace} onSelectDriver={onSelectDriver} />}
       {curTab === "classifica" && !st && lastRace && (() => { const key = lastRace.raceId + ":" + (lastRace.type || "RACE"); return (
         <RatingsCard key={key} sessionKey={key} title={lastRace.name} seed={(+String(lastRace.raceId).replace(/\D/g, "") || 1) * 10} mine={ratings[key] || {}} onRate={onRate} demo={isDemoLive(live)}
           field={lastRace.rows.map(x => ({ id: x.id, pos: x.pos || null, dnf: x.dnf || null }))} />
@@ -14872,7 +14867,7 @@ function App() {
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
     else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
-      if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
+      if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} league={(leagues || [])[0] || null} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
     else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} /></Suspense>;
     return body;
   }

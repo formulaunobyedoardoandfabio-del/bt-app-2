@@ -251,8 +251,9 @@ const tests = {
     const titles = await p.evaluate(() => [...document.querySelectorAll('[data-highlights] [data-highlight]')].map(e => e.innerText.replace(/\s+/g, ' ')));
     await ctx.close();
     assert(/Baku/.test(loaded), 'Modifica non carica il video: ' + loaded);
-    assert(titles.length === 3, 'video in Home: ' + titles.length + ' ' + titles.join(' | '));
-    assert(titles.some(t => /Sepang: il nostro pit stop/.test(t) && /2:30/.test(t)) && titles.some(t => /commento \(nuovo\)/.test(t)) && !titles.some(t => /Reazioni live/.test(t)), 'archivio: ' + titles.join(' | '));
+    // 19/12: in Home si vedono solo i video con un link vero; quelli senza link (anche modificati) non compaiono.
+    assert(titles.length === 1, 'video in Home: ' + titles.length + ' ' + titles.join(' | '));
+    assert(titles.some(t => /Sepang: il nostro pit stop/.test(t) && /2:30/.test(t)) && !titles.some(t => /commento \(nuovo\)/.test(t)) && !titles.some(t => /Reazioni live/.test(t)), 'archivio: ' + titles.join(' | '));
     assert(!errs.length, errs.join(' | '));
   },
 };

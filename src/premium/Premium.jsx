@@ -4,7 +4,7 @@
 // da sola (nessun addebito, la gestisce l'app). Tolte di proposito le schermate della carta (6b, 6c): nell'APK paga
 // Google Play con la sua finestra (Google vieta di chiedere la carta nell'app), sul sito Stripe.
 // Solo dati veri: prezzi di Google Play (o quelli di serie), trofei, giorni della prova, gare che restano, numero
-// d'ordine. L'unica grafica d'esempio (telemetria in cima) lo dice. Animazioni solo transform e opacity.
+// d'ordine. La telemetria in cima è un giro vero (Leclerc, qualifiche di Baku 2026) e lo dice. Animazioni solo transform e opacity.
 import React, { useEffect, useRef, useState } from "react";
 import "./Premium.css";
 import RP from "./receipt-pdf";
@@ -74,17 +74,17 @@ function NextRace({ race, onGo, sub }) {
 
 // ── Schermata 1: Premium ─────────────────────────────────────────────
 function TelemetryExample() {
-  const path = "M6 96 C30 96 38 30 62 26 C86 22 92 78 112 80 C132 82 138 20 168 18 C198 16 206 70 232 74 C256 78 262 40 290 36 C310 34 318 52 338 50";
+  const path = "M6 24 L13 22 L20 69 L27 61 L34 45 L41 86 L48 53 L54 35 L61 26 L68 21 L75 20 L82 22 L89 85 L96 58 L103 88 L110 52 L117 52 L124 90 L131 54 L137 42 L144 86 L151 64 L158 76 L165 83 L172 55 L179 41 L186 36 L193 35 L200 35 L207 44 L214 89 L220 55 L227 50 L234 77 L241 46 L248 35 L255 30 L262 28 L269 27 L276 22 L283 19 L290 18 L297 19 L303 20 L310 21 L317 21 L324 22 L331 23 L338 23";
   return (
     <div style={{ marginTop: 14, padding: 14, borderRadius: 20, backgroundColor: P.card, backgroundImage: "repeating-linear-gradient(45deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 7px)", border: `1px solid ${P.line2}` }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 12, fontWeight: 800, color: P.muted }}>TELEMETRIA · GIRO 23</span>
-        <Chip>ESEMPIO</Chip>
+        <span style={{ fontSize: 12, fontWeight: 800, color: P.muted }}>TELEMETRIA · LEC · BAKU 2026</span>
+        <Chip>1:43,363</Chip>
       </div>
       <div style={{ display: "flex", alignItems: "flex-end", gap: 14, marginTop: 6 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
           <div style={{ height: 44, overflow: "hidden" }}>
-            <div className="pm-reel">{["128", "214", "287", "312"].map(n => <div key={n} style={{ height: 44, lineHeight: "44px", fontSize: 38, fontWeight: 800, letterSpacing: -1, fontVariantNumeric: "tabular-nums" }}>{n}</div>)}</div>
+            <div className="pm-reel">{["72", "154", "254", "327"].map(n => <div key={n} style={{ height: 44, lineHeight: "44px", fontSize: 38, fontWeight: 800, letterSpacing: -1, fontVariantNumeric: "tabular-nums" }}>{n}</div>)}</div>
           </div>
           <span style={{ fontSize: 13, fontWeight: 700, color: P.muted }}>km/h</span>
         </div>
@@ -97,12 +97,12 @@ function TelemetryExample() {
         ))}
       </div>
       <div style={{ position: "relative", marginTop: 8, height: 110 }}>
-        <svg width="100%" height="110" viewBox="0 0 344 110" preserveAspectRatio="none" role="img" aria-label="Traccia della velocità lungo il giro (esempio)" style={{ position: "absolute", inset: 0 }}>
+        <svg width="100%" height="110" viewBox="0 0 344 110" preserveAspectRatio="none" role="img" aria-label="Traccia della velocità di Leclerc lungo il giro più veloce delle qualifiche di Baku 2026" style={{ position: "absolute", inset: 0 }}>
           <path d="M0 36 H344 M0 72 H344" stroke={P.track} strokeWidth="1" />
           <path className="pm-trace" d={path} fill="none" stroke={P.red} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" pathLength="1" strokeDasharray="1 1" />
         </svg>
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, fontWeight: 700, color: P.muted }}><span>Via</span><span>Curva 4</span><span>Rettilineo</span></div>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, fontWeight: 700, color: P.muted }}><span>Via</span><span>Traguardo</span></div>
     </div>
   );
 }
