@@ -52,6 +52,10 @@
   .scrollcol::-webkit-scrollbar-thumb{ background:rgba(255,255,255,.12); border-radius:6px; }
   .press{ transition:opacity .12s ease, transform .12s ease; }
   .press:active{ opacity:.7; transform:scale(.98); }
+  /* 20/12: Pit Stop, risultato e foglio delle regole compaiono in dissolvenza; la macchina si scurisce sotto il risultato. */
+  .pit-fade{ transition:opacity .2s ease-out, transform .2s ease-out; }
+  .pit-car{ transition:opacity .2s ease-out; }
+  @media (prefers-reduced-motion:reduce){ .pit-fade, .pit-car{ transition:none; animation:none; } }
   /* 30/11 (grafica "B&T: Varianti Login" di Edoardo): bottoni Google e GitHub di vetro con l'ombra colorata. Entrano dal
      basso uno dopo l'altro; un riflesso li attraversa (4 colori Google, bianco GitHub); al tocco si stacca un anello dal
      punto toccato, il bottone scende di 2 px e l'icona gira finché l'accesso non parte. Solo transform e opacity (la

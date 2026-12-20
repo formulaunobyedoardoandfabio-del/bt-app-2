@@ -6521,12 +6521,32 @@ const GameHeader = ({ title, sub, onBack }) => (
 );
 
 // PIT STOP CHALLENGE: monoposto vista dall'alto, per ogni ruota 4 tocchi in ordine (svita, togli, monta, avvita).
-const PIT_POS = { fl: { left: "4%", top: "17%" }, fr: { right: "4%", top: "17%" }, rl: { left: "2%", top: "63%" }, rr: { right: "2%", top: "63%" } };
-const PIT_NAME = { fl: "anteriore sinistra", fr: "anteriore destra", rl: "posteriore sinistra", rr: "posteriore destra" };
-const PIT_RATING = { record: ["DA RECORD!", "Sotto i 2,0 secondi, come i pit stop migliori della F1."], ottimo: ["OTTIMO PIT STOP", "Il pilota esce davanti: manca poco ai 2 secondi."], buono: ["BUONO", "Si può fare di meglio: usa due dita, una per lato."], lento: ["LENTO", "Il pilota perde posizioni: riprova!"] };
-function PitCar() {
-  return (
-    <svg viewBox="0 0 200 330" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+// 20/12 (Edoardo: "non devi scorrere fino in fondo e poi tornare su per iniziare e vedere il risultato"): il gioco sta
+// tutto in una schermata. Intestazione compatta, una riga con semafori, cronometro e il tasto (che dice lo stato), poi la
+// pista che prende lo spazio che resta. La macchina si misura solo dalla pista (mai dalla fase), quindi non si sposta
+// mai; se la pista è più larga che alta la macchina si disegna in orizzontale (muso a destra) e resta grande anche sui
+// telefoni bassi. Il risultato è un riquadro sopra la macchina, le regole sono in un foglio "Come si gioca".
+// Posizioni delle ruote in percentuale della macchina: v = verticale (muso in alto), h = orizzontale (muso a destra,
+// stesso disegno girato di 90 gradi: la sinistra del pilota va in alto).
+const PIT_POS = {
+  v: { fl: { left: "4%", top: "17%" }, fr: { right: "4%", top: "17%" }, rl: { left: "2%", top: "63%" }, rr: { right: "2%", top: "63%" } },
+  h: { fl: { left: "59%", top: "4%" }, fr: { left: "59%", bottom: "4%" }, rl: { left: "13%", top: "2%" }, rr: { left: "13%", bottom: "2%" } },
+};
+const PIT_RATIO = 330 / 200;
+const pitName = id => ({ fl: tl("pit.wheel.fl", "Ruota anteriore sinistra"), fr: tl("pit.wheel.fr", "Ruota anteriore destra"), rl: tl("pit.wheel.rl", "Ruota posteriore sinistra"), rr: tl("pit.wheel.rr", "Ruota posteriore destra") })[id];
+// Passi: [parola del cartellino, nome per il lettore dello schermo]. Stesso ordine di BtLogic.PIT_STEPS.
+const pitSteps = () => [[tl("pit.step1", "svita"), tl("pit.step1Long", "Svita")], [tl("pit.step2", "togli"), tl("pit.step2Long", "Togli la gomma")], [tl("pit.step3", "monta"), tl("pit.step3Long", "Monta la nuova")], [tl("pit.step4", "avvita"), tl("pit.step4Long", "Avvita")]];
+const pitRatingText = k => ({
+  record: [tl("pit.rate.record", "DA RECORD!"), tl("pit.rate.recordTxt", "Sotto i 2,0 secondi, come i pit stop migliori della F1.")],
+  ottimo: [tl("pit.rate.ottimo", "OTTIMO PIT STOP"), tl("pit.rate.ottimoTxt", "Il pilota esce davanti: manca poco ai 2 secondi.")],
+  buono: [tl("pit.rate.buono", "BUONO"), tl("pit.rate.buonoTxt", "Si può fare di meglio: usa due dita, una per lato.")],
+  lento: [tl("pit.rate.lento", "LENTO"), tl("pit.rate.lentoTxt", "Il pilota perde posizioni: riprova!")],
+})[k];
+// Secondi con la virgola in italiano ("1,79"), col punto in inglese ("1.79").
+const pitNum = (v, d = 2) => { const t = v.toFixed(d); return Lang.get() === "en" ? t : t.replace(".", ","); };
+function PitCar({ orient }) {
+  const body = (
+    <>
       <rect x="30" y="8" width="140" height="22" rx="6" fill={C.accent} />
       <rect x="40" y="30" width="120" height="6" rx="3" fill={shade(C.accent, .78)} />
       <path d="M92 30 L108 30 L116 110 L132 140 L136 250 L124 300 L76 300 L64 250 L68 140 L84 110 Z" fill={C.accent} />
@@ -6534,31 +6554,101 @@ function PitCar() {
       <ellipse cx="100" cy="168" rx="15" ry="26" fill="#0A0A0C" />
       <path d="M86 150 Q100 136 114 150" stroke="#E7B34C" strokeWidth="5" fill="none" strokeLinecap="round" />
       <rect x="36" y="300" width="128" height="20" rx="5" fill={C.accent} />
-      <text x="100" y="230" textAnchor="middle" fill="#fff" fontFamily={F_HEAD} fontWeight="900" fontStyle="italic" fontSize="18">B&amp;T</text>
+    </>
+  );
+  const label = (x, y) => <text x={x} y={y} textAnchor="middle" fill="#fff" fontFamily={F_HEAD} fontWeight="900" fontStyle="italic" fontSize="18">B&amp;T</text>;
+  return orient === "h" ? (
+    <svg viewBox="0 0 330 200" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+      <g transform="translate(330 0) rotate(90)">{body}</g>
+      {label(100, 106)}
+    </svg>
+  ) : (
+    <svg viewBox="0 0 200 330" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+      {body}
+      {label(100, 230)}
     </svg>
   );
 }
-function PitWheel({ id, n, active, onTap }) {
-  const steps = BtLogic.PIT_STEPS, done = n >= steps.length;
+function PitWheel({ id, n, active, orient, onTap }) {
+  const steps = pitSteps(), done = n >= steps.length;
   const tyre = n === 2 ? "none" : n >= 3 ? "new" : "old";
+  const size = orient === "h" ? { width: "24%", height: "27%" } : { width: "27%", height: "24%" };
   return (
-    <button className="press" data-pit-wheel={id} data-step={n} aria-label={`Ruota ${PIT_NAME[id]}: ${done ? "fatta" : steps[n][1]}`} onClick={() => onTap(id)}
-      style={{ position: "absolute", ...PIT_POS[id], width: "27%", height: "24%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 14, background: "rgba(0,0,0,.25)", touchAction: "manipulation" }}>
-      <span style={{ width: "62%", height: "70%", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: tyre === "none" ? "transparent" : "#1A1A1E", border: tyre === "none" ? "2px dashed rgba(255,255,255,.35)" : `4px solid ${tyre === "new" ? LED_RED : "#4A4A52"}`, boxShadow: done ? "0 0 0 3px #3ED66B" : active ? "0 0 0 2px rgba(231,179,76,.6)" : "none" }}>
-        <span style={{ width: 16, height: 16, borderRadius: "50%", background: n === 1 || n === 2 ? "transparent" : "#9C9CA1", border: "2px solid #9C9CA1" }} />
+    <button className="press" data-pit-wheel={id} data-step={n} aria-label={`${pitName(id)}: ${done ? tl("pit.wheelDone", "fatta") : steps[n][1]}`} onClick={() => onTap(id)}
+      style={{ position: "absolute", ...PIT_POS[orient][id], ...size, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, padding: 3, borderRadius: 14, background: "rgba(0,0,0,.25)", touchAction: "manipulation" }}>
+      <span style={{ flex: "1 1 0", minHeight: 0, width: "62%", maxHeight: 76, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: tyre === "none" ? "transparent" : "#1A1A1E", border: tyre === "none" ? "2px dashed rgba(255,255,255,.35)" : `4px solid ${tyre === "new" ? LED_RED : "#4A4A52"}`, boxShadow: done ? "0 0 0 3px #3ED66B" : active ? "0 0 0 2px rgba(231,179,76,.6)" : "none" }}>
+        <span style={{ width: 14, height: 14, flexShrink: 0, borderRadius: "50%", background: n === 1 || n === 2 ? "transparent" : "#9C9CA1", border: "2px solid #9C9CA1" }} />
       </span>
-      <span style={{ padding: "2px 7px", borderRadius: 6, background: done ? "#3ED66B" : C.gold, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10.5, color: "#15120A", whiteSpace: "nowrap" }}>{done ? "OK" : `${n + 1} · ${steps[n][0].toUpperCase()}`}</span>
+      <span data-pit-chip="" style={{ flexShrink: 0, padding: "2px 6px", borderRadius: 6, background: done ? "#3ED66B" : C.gold, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10.5, lineHeight: "13px", color: "#15120A", whiteSpace: "nowrap" }}>{done ? "OK" : `${n + 1} · ${steps[n][0].toUpperCase()}`}</span>
     </button>
   );
 }
+// Riquadro del risultato: compare sopra la macchina (dissolvenza di 200 ms, ferma con "Rimuovi animazioni": .pit-fade).
+function PitResult({ s, best }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => { const id = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(id); }, []);
+  const rating = pitRatingText(BtLogic.pitRating(s.time)), rec = s.time < 2;
+  const line = { fontFamily: F_BODY, fontSize: 12, lineHeight: 1.3, marginTop: 3 };
+  return (
+    <div data-pit-result="" className="pit-fade" style={{ position: "absolute", left: "50%", top: "50%", width: "min(calc(100% - 16px), 320px)", transform: `translate(-50%, -50%) translateY(${shown ? 0 : 8}px)`, opacity: shown ? 1 : 0, padding: "10px 12px", borderRadius: 16, background: C.card, border: `1px solid ${rec ? C.gold : C.border}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", textAlign: "center", zIndex: 2 }}>
+      <div data-pit-time={s.time} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, lineHeight: 1.1, color: C.text, fontVariantNumeric: "tabular-nums" }}>{tl("pit.secondsBig", "{t} secondi", { t: pitNum(s.time) })}</div>
+      <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, lineHeight: 1.25, color: rec ? C.gold : C.text, marginTop: 2 }}>{rating[0]}</div>
+      <div style={{ ...line, color: C.muted }}>{rating[1]}</div>
+      {s.errors > 0 && <div style={{ ...line, color: TIMING.yellow }}>{s.falseStart ? tl("pit.falseStart", "Partenza anticipata: +{p} s.", { p: pitNum(.5, 1) }) + " " : ""}{tl("pit.errors", "Errori: {n} (penalità +{p} s)", { n: s.errors, p: pitNum(s.penaltyMs / 1000, 1) })}</div>}
+      {best != null && <div data-pit-best={best} style={{ ...line, fontWeight: 700, color: C.gold }}>{tl("pit.best", "Il tuo record: {t} s", { t: pitNum(best) })}</div>}
+    </div>
+  );
+}
+// Foglio "Come si gioca": finestra modale dentro il gioco; il velo dietro la chiude al tocco e blocca il resto.
+function PitRules({ onClose }) {
+  const closeRef = useRef(null);
+  useEffect(() => {
+    if (closeRef.current) closeRef.current.focus({ preventScroll: true });
+    const key = e => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+  // Un solo elemento attivo nel foglio: Tab resta sul tasto Chiudi.
+  const trap = e => { if (e.key === "Tab") { e.preventDefault(); if (closeRef.current) closeRef.current.focus({ preventScroll: true }); } };
+  const p = { margin: "8px 0 0", fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.text };
+  return (
+    <div style={{ position: "absolute", inset: 0, zIndex: 5, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+      <div aria-hidden="true" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.6)" }} />
+      <div data-pit-rules="" role="dialog" aria-modal="true" aria-labelledby="pit-rules-title" onKeyDown={trap} className="pit-fade"
+        style={{ position: "relative", maxHeight: "100%", overflowY: "auto", margin: "0 8px 8px", padding: "6px 14px 14px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span id="pit-rules-title" style={{ flex: 1, minWidth: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text }}>{tl("pit.rulesTitle", "COME SI GIOCA")}</span>
+          <button ref={closeRef} className="press" data-pit-rules-close="" aria-label={tl("pit.close", "Chiudi")} onClick={onClose} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 12, background: C.raised, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="close" size={18} /></button>
+        </div>
+        <p style={{ ...p, marginTop: 2 }}>{tl("pit.rules1", "Premi INIZIA e aspetta il via: si accendono 3 luci rosse, quando si spengono parte il tempo.")}</p>
+        <p style={p}>{tl("pit.rules2A", "Per ogni ruota tocca 4 volte, in ordine: ")}<b>{tl("pit.rules2B", "1 svita · 2 togli la gomma vecchia · 3 monta la nuova · 4 avvita")}</b>.</p>
+        <p style={p}>{tl("pit.rules3", "Le ruote sono indipendenti: usa due dita!")}</p>
+        <p style={{ ...p, color: C.muted }}>{tl("pit.rules4", "Se tocchi di nuovo la stessa ruota troppo in fretta sbagli (+{e} s). Se tocchi prima del via è partenza anticipata (+{f} s).", { e: pitNum(BtLogic.PIT_RULES.errorMs / 1000, 1), f: pitNum(BtLogic.PIT_RULES.falseStartMs / 1000, 1) })}</p>
+      </div>
+    </div>
+  );
+}
 function PitStopGame({ best, onResult, onBack }) {
+  useLang();
   const [s, setS] = useState(() => BtLogic.pitNew());
   const [lights, setLights] = useState(0);
   const [, setTick] = useState(0);
-  const timers = useRef([]), reported = useRef(false);
+  const [rules, setRules] = useState(false);
+  const [box, setBox] = useState(null);   // misura della pista: { w, h }
+  const timers = useRef([]), reported = useRef(false), stageRef = useRef(null), helpRef = useRef(null);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => { if (s.phase !== "go") return; const id = setInterval(() => setTick(t => t + 1), 60); return () => clearInterval(id); }, [s.phase]);
   useEffect(() => { if (s.phase === "done" && !reported.current) { reported.current = true; fx.play("flag"); fx.buzz("flag"); onResult(s.time); } }, [s.phase]);
+  // La pista misura lo spazio vero (dentro le schede o nella schermata senza rete): da lì dimensioni e verso della macchina.
+  useEffect(() => {
+    const el = stageRef.current; if (!el) return undefined;
+    const read = () => { const w = el.clientWidth, h = el.clientHeight; setBox(b => (b && b.w === w && b.h === h ? b : { w, h })); };
+    read();
+    if (typeof ResizeObserver === "undefined") { window.addEventListener("resize", read); return () => window.removeEventListener("resize", read); }
+    const ro = new ResizeObserver(read); ro.observe(el); return () => ro.disconnect();
+  }, []);
+  const closeRules = () => { setRules(false); setTimeout(() => helpRef.current && helpRef.current.focus({ preventScroll: true }), 0); };
+  useBack(rules, closeRules);   // tasto indietro del telefono: chiude il foglio delle regole, non il gioco
   const start = () => {
     timers.current.forEach(clearTimeout); timers.current = []; reported.current = false;
     setS(BtLogic.pitLights(BtLogic.pitNew())); setLights(0);
@@ -6573,37 +6663,51 @@ function PitStopGame({ best, onResult, onBack }) {
     setS(cur => BtLogic.pitTap(cur, id, performance.now()));
   };
   const live = s.phase === "go" ? (performance.now() - s.start + s.penaltyMs) / 1000 : s.phase === "done" ? s.time : 0;
-  const rating = s.phase === "done" ? PIT_RATING[BtLogic.pitRating(s.time)] : null;
+  const running = s.phase === "lights" || s.phase === "go";
+  const orient = box && box.w > box.h ? "h" : "v";
+  // Macchina dentro la pista con le proporzioni 200:330 (girate in orizzontale).
+  const car = !box ? null : orient === "h" ? (w => ({ width: w, height: w / PIT_RATIO }))(Math.min(box.w, box.h * PIT_RATIO)) : (h => ({ width: h / PIT_RATIO, height: h }))(Math.min(box.h, box.w * PIT_RATIO, 520));
+  const label = s.phase === "ready" ? tl("pit.start", "INIZIA") : s.phase === "lights" ? tl("pit.wait", "ASPETTA IL VIA") : s.phase === "go" ? tl("pit.go", "VIA!") : tl("pit.retry", "RIPROVA");
+  const liveMsg = s.phase === "lights" ? tl("pit.liveWait", "Aspetta il via") : s.phase === "go" ? tl("pit.liveGo", "Via!") : s.phase === "done" ? tl("pit.liveDone", "Finito: {t} secondi, {r}", { t: pitNum(s.time), r: pitRatingText(BtLogic.pitRating(s.time))[0] }) : "";
+  const iconBtn = { width: 44, height: 44, flexShrink: 0, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center" };
   return (
-    // 19/12 (Edoardo): semafori, cronometro e "Inizia" stanno insieme in alto; la macchina prende lo spazio che resta
-    // (contenitore "size": altezza = la più piccola tra spazio libero, 495 px e larghezza × 1,65), così su un telefono si
-    // vede tutto senza scorrere. Spiegazione sotto la macchina, risultato sopra.
-    <div className="scrollcol" data-pit-phase={s.phase} style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <GameHeader title="PIT STOP CHALLENGE" sub="Cambia le 4 gomme nel minor tempo possibile. Obiettivo: sotto i 2,0 secondi." onBack={onBack} />
-      <div data-pit-controls="" style={{ flex: "0 0 auto", margin: "0 16px 10px", padding: "10px 12px 12px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ display: "flex", gap: 6 }}>{[1, 2, 3].map(k => <span key={k} style={{ width: 18, height: 18, borderRadius: "50%", background: lights >= k ? LED_RED : "#2A2A30", boxShadow: lights >= k ? "0 0 10px rgba(255,24,1,.8)" : "none" }} />)}</div>
-          <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: s.phase === "go" ? "#3ED66B" : C.muted }}>{s.phase === "ready" ? "Pronto?" : s.phase === "lights" ? "Aspetta il via…" : s.phase === "go" ? "VIA!" : "FINITO"}</span>
-          <span data-pit-clock="" style={{ marginLeft: "auto", fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtSec(live)} s</span>
+    <div data-pit-phase={s.phase} style={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div data-pit-head="" style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 8, padding: "2px 12px 0" }}>
+        <button className="press" aria-label={tl("pit.back", "Indietro")} onClick={onBack} style={iconBtn}><Icon name="back" size={18} /></button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div data-pit-title="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, lineHeight: "20px", color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>PIT STOP CHALLENGE</div>
+          <div style={{ fontFamily: F_BODY, fontSize: 12, lineHeight: "16px", color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tl("pit.goal", "Obiettivo: sotto i {t} s", { t: pitNum(BtLogic.PIT_RULES.target, 1) })}</div>
         </div>
-        <button className="press" data-pit-start="" disabled={s.phase === "lights" || s.phase === "go"} onClick={start} style={{ display: "block", width: "100%", minHeight: 46, marginTop: 10, padding: "12px 0", borderRadius: 12, background: s.phase === "lights" || s.phase === "go" ? alpha(C.accent, .3) : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: "#fff" }}>{s.phase === "done" ? "RIPROVA" : "INIZIA IL PIT STOP"}</button>
+        <button ref={helpRef} className="press" data-pit-help="" aria-label={tl("pit.help", "Come si gioca")} disabled={running} onClick={() => setRules(true)} style={{ ...iconBtn, opacity: running ? .45 : 1 }}><Icon name="help" size={20} /></button>
       </div>
-      {s.phase === "done" ? (
-        <div data-pit-result="" style={{ flex: "0 0 auto", margin: "0 16px 10px", padding: "10px 12px", borderRadius: 16, background: C.card, border: `1px solid ${s.time < 2 ? C.gold : C.border}`, textAlign: "center" }}>
-          <div data-pit-time={s.time} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 28, color: C.text }}>{fmtSec(s.time)} secondi</div>
-          <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: s.time < 2 ? C.gold : C.text, marginTop: 1 }}>{rating[0]}</div>
-          <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, marginTop: 2 }}>{rating[1]}</div>
-          {(s.errors > 0) && <div style={{ fontFamily: F_BODY, fontSize: 12, color: TIMING.yellow, marginTop: 4 }}>{s.falseStart ? "Partenza anticipata: +0,5 s. " : ""}Errori: {s.errors} (penalità +{(s.penaltyMs / 1000).toFixed(1).replace(".", ",")} s)</div>}
-          {best != null && <div data-pit-best={best} style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.gold, marginTop: 4 }}>Il tuo record: {fmtSec(best)} s</div>}
+      <div data-pit-controls="" style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 8, margin: "6px 12px 8px", padding: "7px 8px 7px 10px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
+        <div aria-hidden="true" style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+          {[1, 2, 3].map(k => { const on = lights >= k; return (
+            <span key={k} data-pit-light="" data-on={on ? "1" : "0"} style={{ width: 16, height: 16, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: on ? LED_RED : "#2A2A30", border: `2px solid ${on ? LED_RED : "#4A4A52"}`, boxSizing: "border-box" }}>
+              {on && <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fff" }} />}
+            </span>
+          ); })}
         </div>
-      ) : null}
-      <div style={{ flex: "1 1 auto", minHeight: 230, margin: "0 16px 10px", containerType: "size", display: "flex", justifyContent: "center" }}>
-        <div data-pit-car="" style={{ position: "relative", height: "min(100cqh, 495px, calc(100cqw * 1.65))", aspectRatio: "200 / 330", borderRadius: 20, background: "repeating-linear-gradient(0deg, #1C1C21 0 18px, #19191E 18px 36px)", border: `1px solid ${C.border}` }}>
-          <PitCar />
-          {BtLogic.PIT_WHEELS.map(id => <PitWheel key={id} id={id} n={s.steps[id]} active={s.phase === "go"} onTap={tap} />)}
-        </div>
+        <span data-pit-clock="" style={{ flex: "0 0 80px", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontSize: 24, lineHeight: "30px", color: s.phase === "go" ? "#3ED66B" : C.text, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{pitNum(live)} s</span>
+        <button className="press" data-pit-start="" data-primary="" disabled={running} onClick={start}
+          style={{ flex: "1 0 112px", minWidth: 112, height: 46, padding: "0 6px", borderRadius: 12, background: running ? "#2A2A30" : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: running ? 14 : 19, color: running ? (s.phase === "go" ? "#3ED66B" : C.text) : C.onAccent, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</button>
       </div>
-      <p style={{ flex: "0 0 auto", margin: "0 16px 14px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, textAlign: "center" }}>Per ogni ruota tocca 4 volte, in ordine: <b style={{ color: C.text }}>1 svita · 2 togli la gomma vecchia · 3 monta la nuova · 4 avvita</b>. Le ruote sono indipendenti: usa due dita! Se tocchi di nuovo la stessa ruota troppo in fretta sbagli (+0,2 s).</p>
+      <div ref={stageRef} data-pit-stage="" data-pit-orient={orient} style={{ flex: "1 1 0", minHeight: 0, position: "relative", margin: "0 12px 8px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {car && (
+          <div data-pit-car="" className="pit-car" style={{ position: "relative", flex: "0 0 auto", width: car.width, height: car.height, borderRadius: 20, background: `repeating-linear-gradient(${orient === "h" ? 90 : 0}deg, #1C1C21 0 18px, #19191E 18px 36px)`, border: `1px solid ${C.border}`, boxSizing: "border-box", opacity: s.phase === "done" ? .35 : 1 }}>
+            <PitCar orient={orient} />
+            {BtLogic.PIT_WHEELS.map(id => <PitWheel key={id} id={id} n={s.steps[id]} active={s.phase === "go"} orient={orient} onTap={tap} />)}
+            {s.phase === "ready" && (
+              <div data-pit-hint="" style={{ position: "absolute", left: "50%", ...(orient === "h" ? { top: "50%", transform: "translate(-50%, -50%)" } : { bottom: "3%", transform: "translateX(-50%)" }), width: "max-content", maxWidth: Math.min(car.width - 16, 300), padding: "6px 10px", borderRadius: 10, background: "rgba(0,0,0,.88)", border: `1px solid ${C.border}`, pointerEvents: "none", fontFamily: F_BODY, fontSize: 12, lineHeight: 1.3, color: C.text, textAlign: "center", zIndex: 1 }}>
+                {tl("pit.hint", "Tocca ogni ruota 4 volte: svita · togli · monta · avvita")}
+              </div>
+            )}
+          </div>
+        )}
+        {s.phase === "done" && <PitResult s={s} best={best} />}
+      </div>
+      <span data-pit-live="" aria-live="polite" style={{ position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 }}>{liveMsg}</span>
+      {rules && <PitRules onClose={closeRules} />}
     </div>
   );
 }
