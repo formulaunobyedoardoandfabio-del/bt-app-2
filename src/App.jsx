@@ -1,6 +1,6 @@
 // Sector 4 (la B&T App 2.0). Generato una volta da tools/port-2.0.js (anteprima 2.0, app-preview/index.html, versione 25);
 // da qui in avanti è il sorgente vero e si modifica a mano.
-import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, lazy, Suspense } from "react";
 import "./App.css";
 import CIRCUITS from "./data/circuits.json";
 import CIRCUIT_INFO from "./data/circuit-info.json";
@@ -84,6 +84,9 @@ import SecretCodes from "./logic/secret-codes";
 import TerminalRun from "./logic/terminal-run";
 const { createTerminal } = TerminalRun;
 import AutoNews from "./logic/auto-news";
+import Lang from "./logic/lang";   // 20/12: lingua it/en (Login, pagina articolo, Notizie)
+import NewsI18n from "./logic/news-i18n";
+import { createNewsTranslate } from "./services/news-translate";   // 20/12: notizie in inglese (api/news-translate.js)
 import FantaPrices from "./logic/fanta-prices";
 import { createHighlights } from "./services/highlights";
 import HalfW from "./logic/halfway";
@@ -586,6 +589,10 @@ const CIRCUIT_TAG_COLOR = "#27D8C8";
 // testati in rtest/weekend.test.js. Dati veri di prove libere, qualifiche e gare 2026: app-preview/real-weekend.js.
 // Ora di adesso (i test possono fissarla con window.__btNow per provare chiusure e conti alla rovescia).
 const nowMs = () => (typeof window !== "undefined" && window.__btNow) || Date.now();
+// 20/12 (Edoardo: "traduci inizialmente in auto per le Notizie e per la schermata Login SignUp"): tl("chiave", "testo italiano", { segnaposto })
+// dà il testo nella lingua di adesso (src/logic/lang.js; l'inglese è in src/logic/i18n-en.js); useLang() fa ridisegnare chi lo usa quando la lingua cambia.
+const tl = Lang.t;
+const useLang = () => useSyncExternalStore(Lang.subscribe, Lang.get, Lang.get);
 const trackCache = {};
 const trackOf = id => id && CIRCUITS[id] ? (trackCache[id] || (trackCache[id] = LiveSim.buildTrack(CIRCUITS[id]))) : null;
 const fmtKm = v => v.toFixed(3).replace(".", ",") + " km";
@@ -2050,7 +2057,8 @@ const BIRTH_YEARS = Array.from({ length: 2016 - 1935 + 1 }, (_, i) => 2016 - i);
 const fanLabel = id => (FAN_TYPES.find(f => f[0] === id) || [null, "–"])[1];
 // Anni da tifoso (G16): il contachilometri a rulli. Le cifre girano (transform) quando il valore cambia; si cambia con −
 // e +, trascinando i rulli in su o in giù (16 px = un anno) o con le frecce della tastiera (role="spinbutton").
-function OdometerYears({ id, value, onChange }) {
+function OdometerYears({ id, value, onChange, i18n = false }) {
+  const X = i18n ? tl : Lang.ti, yl = n => `${n} ${n === 1 ? X("odo.year", "anno") : X("odo.years", "anni")}`;   // 20/12: in inglese solo nel Login (il Profilo resta in italiano)
   const v = Math.max(0, Math.min(YEARS_MAX, value == null ? 0 : value));
   const set = n => { const x = Math.max(0, Math.min(YEARS_MAX, n)); if (x !== v) { onChange(x); fx.play("tick"); fx.buzz("select"); } };
   const drag = useRef(null);
@@ -2065,12 +2073,12 @@ function OdometerYears({ id, value, onChange }) {
   return (
     <div>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 8 }}>
-        <span id={id + "Label"} style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted }}>Da quanti anni segui la F1</span>
-        <span data-follow-label="" style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text }}>{yearsLabel(v)}</span>
+        <span id={id + "Label"} style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted }}>{X("odo.label", "Da quanti anni segui la F1")}</span>
+        <span data-follow-label="" style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text, whiteSpace: "nowrap", flexShrink: 0 }}>{yl(v)}</span>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <button type="button" className="press" aria-label="Un anno in meno" onClick={() => set(v - 1)} style={btn}>−</button>
-        <div id={id} data-odometer={v} data-swipe-own="" role="spinbutton" tabIndex={0} aria-labelledby={id + "Label"} aria-valuemin={0} aria-valuemax={YEARS_MAX} aria-valuenow={v} aria-valuetext={yearsLabel(v)}
+        <button type="button" className="press" aria-label={X("odo.less", "Un anno in meno")} onClick={() => set(v - 1)} style={btn}>−</button>
+        <div id={id} data-odometer={v} data-swipe-own="" role="spinbutton" tabIndex={0} aria-labelledby={id + "Label"} aria-valuemin={0} aria-valuemax={YEARS_MAX} aria-valuenow={v} aria-valuetext={yl(v)}
           onKeyDown={key} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
           style={{ display: "flex", gap: 3, padding: 5, borderRadius: 10, background: "#0B0B0E", border: `1px solid ${C.border}`, boxShadow: "inset 0 2px 6px rgba(0,0,0,.8)", touchAction: "none", cursor: "ns-resize", userSelect: "none" }}>
           {[Math.floor(v / 10), v % 10].map((dg, i) => (
@@ -2082,19 +2090,20 @@ function OdometerYears({ id, value, onChange }) {
             </span>
           ))}
         </div>
-        <button type="button" className="press" aria-label="Un anno in più" onClick={() => set(v + 1)} style={btn}>+</button>
-        <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.dim }}>ANNI</span>
+        <button type="button" className="press" aria-label={X("odo.more", "Un anno in più")} onClick={() => set(v + 1)} style={btn}>+</button>
+        <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.dim }}>{X("odo.unit", "ANNI")}</span>
       </div>
     </div>
   );
 }
 
-function FanTypePicker({ value, onChange }) {
+function FanTypePicker({ value, onChange, i18n = false }) {
+  const X = i18n ? tl : Lang.ti;
   return (
-    <div role="radiogroup" aria-label="Che tifoso sei" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+    <div role="radiogroup" aria-label={X("fan.group", "Che tifoso sei")} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
       {FAN_TYPES.map(([id, label]) => {
         const on = value === id;
-        return <button key={id} type="button" className="press" role="radio" aria-checked={on ? "true" : "false"} aria-pressed={on ? "true" : "false"} data-fan-option={id} onClick={() => onChange(id)} style={{ padding: "11px 8px", borderRadius: 12, background: on ? alpha(C.accentInk, .16) : C.card, border: `1px solid ${on ? C.accentInk : C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: on ? C.text : C.muted, textAlign: "center", lineHeight: 1.3 }}>{label}</button>;
+        return <button key={id} type="button" className="press" role="radio" aria-checked={on ? "true" : "false"} aria-pressed={on ? "true" : "false"} data-fan-option={id} onClick={() => onChange(id)} style={{ padding: "11px 8px", borderRadius: 12, background: on ? alpha(C.accentInk, .16) : C.card, border: `1px solid ${on ? C.accentInk : C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: on ? C.text : C.muted, textAlign: "center", lineHeight: 1.3 }}>{X("fan." + id, label)}</button>;
       })}
     </div>
   );
@@ -2123,7 +2132,9 @@ function BirthDateField({ id, value, onChange, minYear, maxYear }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => value ? { y: +value.slice(0, 4), m: +value.slice(5, 7) - 1 } : { y: Math.min(maxYear, 2000), m: 0 });
   const wheel = useRef(null), fromWheel = useRef(false);
+  const MN = Lang.months(MONTHS_IT);   // 20/12: in inglese i mesi inglesi
   const { err } = parseBirth(txt, minYear, maxYear);
+  const errText = !err ? null : err === "Data non valida" ? tl("birth.invalid", err) : tl("birth.range", err, { a: minYear, b: maxYear });
   const type = raw => {
     const t = maskBirth(raw), r = parseBirth(t, minYear, maxYear);
     setTxt(t); onChange(r.iso);
@@ -2150,24 +2161,24 @@ function BirthDateField({ id, value, onChange, minYear, maxYear }) {
   return (
     <div data-birth-field="">
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 6px 6px 14px", borderRadius: 14, background: C.card, border: `1px solid ${err ? "#FF5A5F" : open ? C.accent : C.border}` }}>
-        <input id={id} value={txt} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="bday" placeholder="GG/MM/AAAA" maxLength={10}
-          aria-label="Data di nascita, giorno mese anno" aria-invalid={err ? "true" : undefined}
+        <input id={id} value={txt} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="bday" placeholder={tl("birth.ph", "GG/MM/AAAA")} maxLength={10}
+          aria-label={tl("birth.aria", "Data di nascita, giorno mese anno")} aria-invalid={err ? "true" : undefined}
           style={{ flex: 1, minWidth: 0, border: "none", background: "none", outline: "none", fontFamily: F_BODY, fontSize: 14, color: C.text, letterSpacing: .5, fontVariantNumeric: "tabular-nums" }} />
-        <button type="button" className="press" data-birth-cal="" aria-expanded={open} aria-label={open ? "Chiudi il calendario" : "Apri il calendario"} onClick={() => setOpen(o => !o)}
+        <button type="button" className="press" data-birth-cal="" aria-expanded={open} aria-label={open ? tl("birth.closeCal", "Chiudi il calendario") : tl("birth.openCal", "Apri il calendario")} onClick={() => setOpen(o => !o)}
           style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 10, background: open ? alpha(C.accent, .18) : "rgba(255,255,255,.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={open ? C.accent : C.text} strokeWidth="2" strokeLinecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>
         </button>
       </div>
-      {err && <div role="alert" data-birth-err="" style={{ marginTop: 6, fontFamily: F_BODY, fontSize: 11.5, color: "#FF5A5F" }}>{err}</div>}
+      {err && <div role="alert" data-birth-err="" style={{ marginTop: 6, fontFamily: F_BODY, fontSize: 11.5, color: "#FF5A5F" }}>{errText}</div>}
       {open && (
         <div data-birth-panel="" className="cal-drop" style={{ marginTop: 8, padding: 12, borderRadius: 14, background: "#151519", border: `1px solid ${C.border}`, boxShadow: "0 14px 30px -12px rgba(0,0,0,.8)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
-            <button type="button" className="press" aria-label="Mese prima" onClick={() => moveMonth(-1)} style={nav}>‹</button>
-            <div data-birth-month={view.m} style={{ flex: 1, textAlign: "center", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{MONTHS_IT[view.m]}</div>
-            <button type="button" className="press" aria-label="Mese dopo" onClick={() => moveMonth(1)} style={nav}>›</button>
+            <button type="button" className="press" aria-label={tl("birth.prev", "Mese prima")} onClick={() => moveMonth(-1)} style={nav}>‹</button>
+            <div data-birth-month={view.m} style={{ flex: 1, textAlign: "center", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{MN[view.m]}</div>
+            <button type="button" className="press" aria-label={tl("birth.next", "Mese dopo")} onClick={() => moveMonth(1)} style={nav}>›</button>
             <div style={{ position: "relative", width: 78, height: YEAR_ROW * 3, flexShrink: 0, marginLeft: 4 }}>
               <span aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, top: YEAR_ROW, height: YEAR_ROW, borderRadius: 8, background: alpha(C.accent, .16), border: `1px solid ${alpha(C.accent, .5)}`, boxSizing: "border-box", pointerEvents: "none" }} />
-              <div ref={wheel} data-year-wheel={view.y} className="year-wheel" role="spinbutton" tabIndex={0} aria-label="Anno (scorri in su o in giù)" aria-valuemin={minYear} aria-valuemax={maxYear} aria-valuenow={view.y}
+              <div ref={wheel} data-year-wheel={view.y} className="year-wheel" role="spinbutton" tabIndex={0} aria-label={tl("birth.wheel", "Anno (scorri in su o in giù)")} aria-valuemin={minYear} aria-valuemax={maxYear} aria-valuenow={view.y}
                 onScroll={onWheelScroll}
                 onKeyDown={e => { if (e.key === "ArrowUp") { e.preventDefault(); setYear(view.y - 1); } else if (e.key === "ArrowDown") { e.preventDefault(); setYear(view.y + 1); } }}
                 style={{ position: "absolute", inset: 0, overflowY: "auto", overscrollBehavior: "contain", scrollSnapType: "y mandatory", padding: YEAR_ROW + "px 0", boxSizing: "border-box", WebkitMaskImage: "linear-gradient(transparent, #000 32%, #000 68%, transparent)", maskImage: "linear-gradient(transparent, #000 32%, #000 68%, transparent)" }}>
@@ -2176,10 +2187,10 @@ function BirthDateField({ id, value, onChange, minYear, maxYear }) {
             </div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
-            {["L", "M", "M", "G", "V", "S", "D"].map((w, i) => <span key={"w" + i} aria-hidden="true" style={{ textAlign: "center", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: C.muted, padding: "2px 0 4px" }}>{w}</span>)}
+            {Lang.week(["L", "M", "M", "G", "V", "S", "D"]).map((w, i) => <span key={"w" + i} aria-hidden="true" style={{ textAlign: "center", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: C.muted, padding: "2px 0 4px" }}>{w}</span>)}
             {Array.from({ length: first }, (_, i) => <span key={"e" + i} />)}
             {Array.from({ length: days }, (_, i) => i + 1).map(d => (
-              <button key={d} type="button" className="press" data-birth-day={d} aria-label={d + " " + MONTHS_IT[view.m] + " " + view.y} aria-pressed={sel === d} onClick={() => pick(d)}
+              <button key={d} type="button" className="press" data-birth-day={d} aria-label={d + " " + MN[view.m] + " " + view.y} aria-pressed={sel === d} onClick={() => pick(d)}
                 style={{ height: 36, borderRadius: 9, background: sel === d ? C.accent : "rgba(255,255,255,.04)", fontFamily: F_BODY, fontWeight: sel === d ? 800 : 600, fontSize: 13, color: sel === d ? "#fff" : C.text }}>{d}</button>
             ))}
           </div>
@@ -2217,7 +2228,7 @@ function AbortLights() {
           </span>
         ))}
       </div>
-      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, letterSpacing: 1.5, color: "#FFD21F" }}>PARTENZA ABORTITA</span>
+      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, letterSpacing: 1.5, color: "#FFD21F" }}>{tl("login.abort", "PARTENZA ABORTITA")}</span>
     </div>
   );
 }
@@ -2225,11 +2236,11 @@ function AbortLights() {
 // Robustezza della password in registrazione (18/10): 3 tacche; serve almeno "buona" (8 caratteri, lettere e numeri).
 const PW_LEVELS = [null, ["Debole: almeno 8 caratteri, con lettere e numeri", "#FF5A5F"], ["Buona", "#E7B34C"], ["Forte", "#3DDC84"]];
 function PwMeter({ level }) {
-  const [label, color] = PW_LEVELS[level] || PW_LEVELS[1];
+  const lv = PW_LEVELS[level] ? level : 1, [label, color] = PW_LEVELS[lv];
   return (
     <div data-pw-strength={level} style={{ marginTop: 7 }}>
       <div style={{ display: "flex", gap: 4 }}>{[1, 2, 3].map(i => <span key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= level ? color : "rgba(255,255,255,.1)" }} />)}</div>
-      <span style={{ display: "block", marginTop: 5, fontFamily: F_BODY, fontSize: 11.5, color: level >= 2 ? C.muted : color }}>Password: {label}</span>
+      <span style={{ display: "block", marginTop: 5, fontFamily: F_BODY, fontSize: 11.5, color: level >= 2 ? C.muted : color }}>{tl("pw.prefix", "Password: ")}{tl(["", "pw.weak", "pw.good", "pw.strong"][lv], label)}</span>
     </div>
   );
 }
@@ -2239,7 +2250,7 @@ const PW_SHOWN = { fontFamily: F_HEAD, fontWeight: 800, letterSpacing: 2, color:
 function PwEye({ on, onToggle }) {
   const ink = on ? C.gold : C.muted;
   return (
-    <button type="button" className="press" data-pw-eye={on ? "open" : "closed"} aria-pressed={on ? "true" : "false"} aria-label={on ? "Nascondi la password" : "Mostra la password"}
+    <button type="button" className="press" data-pw-eye={on ? "open" : "closed"} aria-pressed={on ? "true" : "false"} aria-label={on ? tl("pw.hideAria", "Nascondi la password") : tl("pw.showAria", "Mostra la password")}
       onClick={() => { fx.play("tick"); fx.buzz("select"); onToggle(!on); }}
       style={{ display: "flex", alignItems: "center", gap: 5, height: 28, minWidth: 44, padding: "0 8px", flexShrink: 0, borderRadius: 8, background: on ? alpha(C.gold, .12) : "rgba(255,255,255,.04)", border: `1px solid ${on ? alpha(C.gold, .55) : C.border}`, transition: "background-color .18s, border-color .18s" }}>
       <svg viewBox="0 0 16 16" width={15} height={15} aria-hidden="true" style={{ display: "block" }}>
@@ -2247,7 +2258,7 @@ function PwEye({ on, onToggle }) {
         <circle cx="8" cy="8" r="2.2" fill={ink} />
         {!on && <path d="M2.5 13.5 L13.5 2.5" stroke={ink} strokeWidth="1.5" strokeLinecap="round" />}
       </svg>
-      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 10, letterSpacing: .6, color: ink }}>{on ? "NASCONDI" : "MOSTRA"}</span>
+      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 10, letterSpacing: .6, color: ink }}>{on ? tl("pw.hide", "NASCONDI") : tl("pw.show", "MOSTRA")}</span>
     </button>
   );
 }
@@ -2287,6 +2298,10 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
   const [fan, setFan] = useState(null);
   const [aborts, setAborts] = useState(0);      // password sbagliata (G07): ogni volta ripartono semafori e tremolio
   const [kerbTried, setKerbTried] = useState(false);   // CREA ACCOUNT toccato con le password diverse
+  const lang = useLang();   // 20/12: it/en (tasto IT/EN in alto a destra); tl() usa la lingua di adesso
+  // I messaggi degli account (src/services/account.js) nella lingua di adesso; "Errore di connessione" col codice vero, come messageOf.
+  const accMsg = code => tl("acc." + code, ACCOUNT_MSG[code]);
+  const errText = e => { const code = (e && e.code) || "", known = !!ACCOUNT_MSG[code], m = accMsg(known ? code : "offline"); return (!known || code === "offline") && e && e.raw ? `${m} (${String(e.raw).slice(0, 90)})` : m; };
   // 25/11 (Edoardo): "Mantieni il mio F1 Pass": resti dentro anche se disinstalli e reinstalli l'app (solo nell'APK).
   const passOn = !!(auth && auth.passAvailable && auth.passAvailable());
   const [keepF1, setKeepF1] = useState(true);
@@ -2312,7 +2327,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
   const submit = async () => {
     if (busy || sending.current) return;
     if (!isLogin && pw && pw2 && pw !== pw2) { setKerbTried(true); setErr(""); fx.buzz("error"); return; }
-    if (!isLogin && name.trim() && email.trim() && pw && pw2 && pw === pw2 && pw.length >= 6 && !fan) { setErr("Scegli che tifoso sei."); return; }
+    if (!isLogin && name.trim() && email.trim() && pw && pw2 && pw === pw2 && pw.length >= 6 && !fan) { setErr(tl("login.pickFan", "Scegli che tifoso sei.")); return; }
     sending.current = true;
     if (pw) { setVanish(v => v + 1); setVanishing(true); }
     setErr(""); setInfo(""); setBusy(true); setAborts(0);
@@ -2339,7 +2354,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
     } catch (e) {
       sending.current = false;
       if (onHold) onHold(false);
-      setBusy(false); setErr(messageOf(e));
+      setBusy(false); setErr(errText(e));
       if (isLogin && e && e.code === "wrong-password") { setAborts(n => n + 1); fx.buzz("error"); fx.play("abort"); }
     }
   };
@@ -2369,14 +2384,14 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
     } catch (e) {
       sending.current = false; setSocialBusy(null); setBusy(false);
       if (onHold) onHold(false);
-      if (!(e && e.code === "cancelled")) setErr(messageOf(e));
+      if (!(e && e.code === "cancelled")) setErr(errText(e));
     }
   };
   const finishSocial = async () => {
     if (busy || sending.current) return;
-    if (!name.trim()) { setErr(ACCOUNT_MSG.empty); return; }
-    if (!birth) { setErr(ACCOUNT_MSG["need-birth"]); return; }
-    if (!fan) { setErr("Scegli che tifoso sei."); return; }
+    if (!name.trim()) { setErr(accMsg("empty")); return; }
+    if (!birth) { setErr(accMsg("need-birth")); return; }
+    if (!fan) { setErr(tl("login.pickFan", "Scegli che tifoso sei.")); return; }
     sending.current = true;
     setErr(""); setBusy(true); if (onHold) onHold(true);
     try {
@@ -2385,17 +2400,17 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
     } catch (e) {
       sending.current = false; setBusy(false);
       if (onHold) onHold(false);
-      setErr(messageOf(e));
+      setErr(errText(e));
     }
   };
   const cancelSocial = () => { auth.cancelSocial().catch(() => {}); setSocial(null); setErr(""); };
   const forgot = async () => {
     if (busy) return;
     setErr(""); setInfo("");
-    if (!email.trim()) { setErr(ACCOUNT_MSG["empty-email"]); return; }
+    if (!email.trim()) { setErr(accMsg("empty-email")); return; }
     setBusy(true);
-    try { await auth.resetPassword(email); setInfo(ACCOUNT_MSG["reset-sent"]); }
-    catch (e) { setErr(messageOf(e)); }
+    try { await auth.resetPassword(email); setInfo(accMsg("reset-sent")); }
+    catch (e) { setErr(errText(e)); }
     setBusy(false);
   };
 
@@ -2429,34 +2444,40 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
   const ringAt = (e, p) => { const r = e.currentTarget.getBoundingClientRect(); setSocRing({ p, x: e.clientX - r.left, y: e.clientY - r.top, k: Date.now() }); };
   const socBtn = (p, i, mini) => (
     <button key={p + (mini ? "-mini" : "")} type="button" className={"soc-btn " + (p === "google.com" ? "soc-g" : "soc-h") + (socialBusy === p ? " soc-load" : "")} {...(mini ? { "data-social-mini": p } : { "data-social": p })}
-      onPointerDown={e => ringAt(e, p + (mini ? "-mini" : ""))} onClick={() => goSocial(p)} disabled={busy || !!socialBusy} aria-busy={socialBusy === p ? "true" : undefined} aria-label={mini ? `Continua con ${SOCIAL_NAME[p]}` : undefined}
+      onPointerDown={e => ringAt(e, p + (mini ? "-mini" : ""))} onClick={() => goSocial(p)} disabled={busy || !!socialBusy} aria-busy={socialBusy === p ? "true" : undefined} aria-label={mini ? tl("login.continueWith", "Continua con {p}", { p: SOCIAL_NAME[p] }) : undefined}
       style={{ "--soc-i": `${(i + 2) * 70 + (phase === "run" ? 1000 : 0)}ms`, height: mini ? 44 : 52, borderRadius: 16, fontSize: mini ? 13 : 15, fontWeight: 700, opacity: socialBusy && socialBusy !== p ? .5 : 1, ...(mini ? { flex: 1 } : null) }}>
       {socRing && socRing.p === p + (mini ? "-mini" : "") && <i key={socRing.k} className="soc-ring" aria-hidden="true" style={{ left: socRing.x, top: socRing.y }} />}
       <SocialMark provider={p} size={mini ? 18 : 20} />
-      <span style={{ whiteSpace: "nowrap" }}>{mini ? SOCIAL_NAME[p] : `Continua con ${SOCIAL_NAME[p]}`}</span>
+      <span style={{ whiteSpace: "nowrap" }}>{mini ? SOCIAL_NAME[p] : tl("login.continueWith", "Continua con {p}", { p: SOCIAL_NAME[p] })}</span>
     </button>
   );
   const f1Toggle = small => passOn && (
     <label data-f1pass={keepF1 ? "on" : "off"} className={"f1p" + (small ? " small" : "")}>
       <input type="checkbox" checked={keepF1} onChange={e => setKeepF1(e.target.checked)} style={{ accentColor: C.accent }} />
-      <span><b>Mantieni il mio F1 Pass</b>{!small && <span>Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con "Esci" lo togli.</span>}</span>
+      <span><b>{tl("login.f1pass", "Mantieni il mio F1 Pass")}</b>{!small && <span>{tl("login.f1passInfo", "Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con \"Esci\" lo togli.")}</span>}</span>
     </label>
   );
   const errBox = role => err ? <p role={role} className="err">{err}</p> : null;
   const aboutBox = id => (
     <div className="about">
-      <div className="ah">Su di te</div>
-      <div className="lbl">Data di nascita <span>· serve per controllare che tu abbia almeno 14 anni</span></div>
+      <div className="ah">{tl("about.title", "Su di te")}</div>
+      <div className="lbl">{tl("about.birth", "Data di nascita")} <span>{tl("about.birthNote", "· serve per controllare che tu abbia almeno 14 anni")}</span></div>
       <div style={{ marginBottom: 16 }}><BirthDateField id={id + "Birth"} value={birth} minYear={BIRTH_YEARS[BIRTH_YEARS.length - 1]} maxYear={BIRTH_YEARS[0]} onChange={setBirth} /></div>
-      <OdometerYears id={id + "Follow"} value={years} onChange={setYears} />
-      <div className="lbl" style={{ marginTop: 16 }}>Che tifoso sei?</div>
-      <FanTypePicker value={fan} onChange={setFan} />
+      <OdometerYears id={id + "Follow"} value={years} onChange={setYears} i18n />
+      <div className="lbl" style={{ marginTop: 16 }}>{tl("about.fan", "Che tifoso sei?")}</div>
+      <FanTypePicker value={fan} onChange={setFan} i18n />
     </div>
   );
-  const busyLabel = shiftDone ? "Accesso riuscito" : socialBusy || isLogin ? "Accesso in corso" : "Creazione dell'account in corso";
+  // 20/12: lingua dell'app (IT / EN): la scelta resta sul telefono; di serie vale la lingua del telefono
+  const langSw = cls => (
+    <div className={"langsw" + (cls ? " " + cls : "")} role="group" aria-label={tl("login.langAria", "Lingua")}>
+      {["it", "en"].map(l => <button key={l} type="button" lang={l} data-lang-set={l} aria-pressed={lang === l} onClick={() => { Lang.set(l); fx.play("tick"); }}>{l.toUpperCase()}</button>)}
+    </div>
+  );
+  const busyLabel = shiftDone ? tl("login.busyOk", "Accesso riuscito") : socialBusy || isLogin ? tl("login.busyIn", "Accesso in corso") : tl("login.busyCreate", "Creazione dell'account in corso");
 
   return (
-    <div ref={rootRef} className={"btl " + phase + (exitAt ? " exit" : "") + (onBack ? " has-top" : "")} data-login={isLogin ? "login" : "register"} data-login-view={social ? "social" : view} style={{ "--btl-accent": C.accent, "--btl-on-accent": C.onAccent }}>
+    <div ref={rootRef} className={"btl " + phase + (exitAt ? " exit" : "") + (onBack ? " has-top" : "")} data-lang={lang} data-login={isLogin ? "login" : "register"} data-login-view={social ? "social" : view} style={{ "--btl-accent": C.accent, "--btl-on-accent": C.onAccent }}>
       <style>{LOGIN_CSS}</style>
       <LoginTrack rootRef={rootRef} heroRef={heroRef} ledsRef={ledsRef} startAt={startAt} reduced={RM} exitAt={exitAt} />
       <div ref={heroRef} className="hero" aria-hidden="true"><div className="hero-in">
@@ -2466,71 +2487,74 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
       </div></div>
       {/* 13/12: lasciando "Completa l'iscrizione" o "Ultimo passo" da qui si esce da Authentication, come con Annulla */}
       {onBack && (
-        <button className="press topbtn" aria-label="Torna all'app" onClick={() => { if (social) cancelSocial(); onBack(); }} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
-          <Icon name="back" size={15} color="#A1A1AA" /> Torna all'app
+        <button className="press topbtn" aria-label={tl("login.back", "Torna all'app")} onClick={() => { if (social) cancelSocial(); onBack(); }} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
+          <Icon name="back" size={15} color="#A1A1AA" /> {tl("login.back", "Torna all'app")}
         </button>
       )}
 
-      <section ref={panelRef} className="panel" aria-label="Accesso">
+      {/* 20/12: IT / EN fisso in alto solo nella vista di partenza; nei moduli che scorrono sta nella prima riga e scorre via con loro */}
+      {!social && view === "start" && langSw("top")}
+      <section ref={panelRef} className="panel" aria-label={tl("login.panel", "Accesso")}>
         {social ? (
           <div data-social-finish={social.provider}>
+            <div className="toprow end">{langSw("")}</div>
             {social.provider === "password" ? <>
-              <h1>Completa l'iscrizione</h1>
-              <p className="lead">Manca qualche dato per finire l'iscrizione.</p>
+              <h1>{tl("login.finishTitle", "Completa l'iscrizione")}</h1>
+              <p className="lead">{tl("login.finishLead", "Manca qualche dato per finire l'iscrizione.")}</p>
             </> : <>
-              <h1>Ultimo passo</h1>
-              <p className="lead">Entri con {SOCIAL_NAME[social.provider]} come <span style={{ overflowWrap: "anywhere" }}>{social.email}</span>. Scegli il nome che vedranno gli altri e scrivi la data di nascita.</p>
+              <h1>{tl("login.lastTitle", "Ultimo passo")}</h1>
+              <p className="lead">{tl("login.lastA", "Entri con {p} come ", { p: SOCIAL_NAME[social.provider] })}<span style={{ overflowWrap: "anywhere" }}>{social.email}</span>{tl("login.lastB", ". Scegli il nome che vedranno gli altri e scrivi la data di nascita.")}</p>
             </>}
-            <div className="f"><label htmlFor="socName">Nome</label><input id="socName" placeholder="Come ti chiamano al box" value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
+            <div className="f"><label htmlFor="socName">{tl("login.name", "Nome")}</label><input id="socName" placeholder={tl("login.namePh", "Come ti chiamano al box")} value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
             {aboutBox("soc")}
             {f1Toggle(false)}
             {errBox("alert")}
             <button type="button" className="b pri" data-social-done="" onClick={finishSocial} disabled={busy}>
-              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : "Creazione dell'account in corso"} /> : "Entra in Sector 4"}
+              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? tl("login.busyOk", "Accesso riuscito") : tl("login.busyCreate", "Creazione dell'account in corso")} /> : tl("login.enter", "Entra in Sector 4")}
             </button>
-            {!busy && <button type="button" className="guest" data-social-cancel="" onClick={cancelSocial}>Annulla e torna indietro</button>}
+            {!busy && <button type="button" className="guest" data-social-cancel="" onClick={cancelSocial}>{tl("login.cancel", "Annulla e torna indietro")}</button>}
           </div>
         ) : <>
           {/* vista 1: scelte rapide */}
           <div className="view" data-login-pane="start" hidden={view !== "start"}>
             <div className="asm">
-              <h1 style={{ "--i": 0 }}>Sei a un tocco dalla pista</h1>
+              <h1 style={{ "--i": 0 }}>{tl("login.title", "Sei a un tocco dalla pista")}</h1>
               {/* 21/11 (Edoardo): "Sector 4" sempre insieme, mai il "4" da solo sulla riga sotto */}
-              <p className="lead" style={{ "--i": 1 }}>Bentornato su <span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span>. Accedi per salvare notizie, Fanta e pronostici.</p>
-              {reason && <div className="reason" role="status" style={{ "--i": 1 }}>{reason}</div>}
+              <p className="lead" style={{ "--i": 1 }}>{tl("login.welcomeA", "Bentornato su ")}<span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span>{tl("login.welcomeB", ". Accedi per salvare notizie, Fanta e pronostici.")}</p>
+              {reason && <div className="reason" role="status" style={{ "--i": 1 }}>{Lang.tx(reason)}</div>}
               {busy && view === "start" && <div className="status" role="status"><ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /></div>}
               <div className="stack">
                 {socialOn && <div data-social-buttons="" className="stack">{["google.com", "github.com"].map((p, i) => socBtn(p, i, false))}</div>}
-                {socialOn && <div className="or" style={{ "--i": 4 }}>oppure</div>}
+                {socialOn && <div className="or" style={{ "--i": 4 }}>{tl("login.or", "oppure")}</div>}
                 <button type="button" className="b mail" data-login-mail-open="" style={{ "--i": 5 }} onClick={() => { setView("mail"); setErr(""); setInfo(""); fx.play("tick"); }}>
                   <svg className="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M4 7l8 6 8-6" /></svg>
-                  <span>Continua con email</span>
+                  <span>{tl("login.continueEmail", "Continua con email")}</span>
                 </button>
               </div>
               {f1Toggle(true)}
               {view === "start" && errBox("alert")}
-              {onGuest && <button type="button" className="guest" data-login-guest="" style={{ "--i": 6 }} onClick={onGuest}>Prima voglio guardare: <b>ENTRA COME OSPITE</b></button>}
-              <p className="legal" style={{ "--i": 7 }}>Continuando accetti i Termini e la <button type="button" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy">Privacy Policy</button>.</p>
+              {onGuest && <button type="button" className="guest" data-login-guest="" style={{ "--i": 6 }} onClick={onGuest}>{tl("login.guestA", "Prima voglio guardare: ")}<b>{tl("login.guestB", "ENTRA COME OSPITE")}</b></button>}
+              <p className="legal" style={{ "--i": 7 }}>{tl("login.legalA", "Continuando accetti i Termini e la ")}<button type="button" onClick={() => openUrl(PRIVACY_URL)} aria-label={tl("login.privacyAria", "Apri la Privacy Policy")}>{tl("login.privacy", "Privacy Policy")}</button>{tl("login.legalB", ".")}</p>
             </div>
           </div>
           {/* vista 2: email */}
           <div className={"view" + (view === "mail" && phase !== "pre" ? " enter" : "")} data-login-pane="mail" hidden={view !== "mail"}>
-            <button type="button" className="back" data-login-mail-back="" onClick={() => { setView("start"); setMode("login"); setErr(""); setInfo(""); }}>
-              <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6.5 1.5L2 6l4.5 4.5" /></svg>Altri modi per entrare
-            </button>
-            <div className={"seg" + (isLogin ? "" : " up")} role="tablist" aria-label="Accedi o registrati">
+            <div className="toprow"><button type="button" className="back" data-login-mail-back="" onClick={() => { setView("start"); setMode("login"); setErr(""); setInfo(""); }}>
+              <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6.5 1.5L2 6l4.5 4.5" /></svg>{tl("login.otherWays", "Altri modi per entrare")}
+            </button>{langSw("")}</div>
+            <div className={"seg" + (isLogin ? "" : " up")} role="tablist" aria-label={tl("login.seg", "Accedi o registrati")}>
               <i aria-hidden="true" />
-              <button type="button" role="tab" aria-selected={isLogin} onClick={() => pickMode("login")}>ACCEDI</button>
-              <button type="button" role="tab" aria-selected={!isLogin} onClick={() => pickMode("register")}>REGISTRATI</button>
+              <button type="button" role="tab" aria-selected={isLogin} onClick={() => pickMode("login")}>{tl("login.tabLogin", "ACCEDI")}</button>
+              <button type="button" role="tab" aria-selected={!isLogin} onClick={() => pickMode("register")}>{tl("login.tabReg", "REGISTRATI")}</button>
             </div>
-            {!isLogin && <p className="mh">Crea il tuo account: salvi squadra, chat e casco, e ritrovi tutto su ogni telefono.</p>}
-            {reason && view === "mail" && <div className="reason" role="status">{reason}</div>}
-            {!isLogin && <div className="f"><label htmlFor="regName">Nome</label><input id="regName" autoComplete="given-name" placeholder="Come ti chiamano al box" value={name} onChange={e => setName(e.target.value)} /></div>}
-            <div className="f"><label htmlFor="authEmail">Email</label><input id="authEmail" type="email" inputMode="email" autoComplete="email" placeholder="nome@esempio.it" value={email} onChange={e => setEmail(e.target.value)} /></div>
+            {!isLogin && <p className="mh">{tl("login.regLead", "Crea il tuo account: salvi squadra, chat e casco, e ritrovi tutto su ogni telefono.")}</p>}
+            {reason && view === "mail" && <div className="reason" role="status">{Lang.tx(reason)}</div>}
+            {!isLogin && <div className="f"><label htmlFor="regName">{tl("login.name", "Nome")}</label><input id="regName" autoComplete="given-name" placeholder={tl("login.namePh", "Come ti chiamano al box")} value={name} onChange={e => setName(e.target.value)} /></div>}
+            <div className="f"><label htmlFor="authEmail">{tl("login.email", "Email")}</label><input id="authEmail" type="email" inputMode="email" autoComplete="email" placeholder={tl("login.emailPh", "nome@esempio.it")} value={email} onChange={e => setEmail(e.target.value)} /></div>
             <div className="f">
-              <label htmlFor="authPw">Password</label>
+              <label htmlFor="authPw">{tl("login.pw", "Password")}</label>
               <div className="box" data-vanish-count={vanish}>
-                <input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} autoComplete={isLogin ? "current-password" : "new-password"} placeholder={isLogin ? "La tua password" : "Almeno 6 caratteri"} value={pw} onChange={e => typePw(e.target.value)}
+                <input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} autoComplete={isLogin ? "current-password" : "new-password"} placeholder={isLogin ? tl("login.pwPhLogin", "La tua password") : tl("login.pwPhReg", "Almeno 6 caratteri")} value={pw} onChange={e => typePw(e.target.value)}
                   style={{ ...(showPw ? PW_SHOWN : null), ...(vanishing ? { WebkitTextFillColor: "transparent" } : null), paddingRight: 52 }} />
                 <span className="eye"><PwEye on={showPw} onToggle={setShowPw} /></span>
                 {vanishing && <VanishCanvas key={vanish} input={pwRef} text={showPw ? pw : "•".repeat(pw.length)} onDone={() => setVanishing(false)} />}
@@ -2539,22 +2563,22 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
             </div>
             {!isLogin && (
               <div className="f">
-                <label htmlFor="regPw2">Conferma password</label>
+                <label htmlFor="regPw2">{tl("login.pw2", "Conferma password")}</label>
                 {/* Fuori pista: il bordo diventa un cordolo bianco e rosso (stesso campo, così chi scrive non perde il punto). */}
                 <div className="box" data-kerb={offTrack ? "" : undefined} style={offTrack ? { borderRadius: 12, padding: 2, background: `repeating-linear-gradient(135deg, #FFFFFF 0 9px, ${C.red} 9px 18px)` } : undefined}>
-                  <input id="regPw2" type={showPw ? "text" : "password"} autoComplete="new-password" placeholder="Di nuovo la password" value={pw2} onChange={e => setPw2(e.target.value)} aria-invalid={offTrack ? "true" : undefined} aria-describedby={offTrack ? "regPw2Err" : undefined} style={{ ...(showPw ? PW_SHOWN : null), ...(offTrack ? { border: "none" } : null) }} />
+                  <input id="regPw2" type={showPw ? "text" : "password"} autoComplete="new-password" placeholder={tl("login.pw2Ph", "Di nuovo la password")} value={pw2} onChange={e => setPw2(e.target.value)} aria-invalid={offTrack ? "true" : undefined} aria-describedby={offTrack ? "regPw2Err" : undefined} style={{ ...(showPw ? PW_SHOWN : null), ...(offTrack ? { border: "none" } : null) }} />
                 </div>
-                {offTrack && <p id="regPw2Err" role="alert" className="kerb-err"><b>Track Limits Exceeded:</b> le password non coincidono</p>}
+                {offTrack && <p id="regPw2Err" role="alert" className="kerb-err"><b>Track Limits Exceeded:</b> {tl("login.kerb", "le password non coincidono")}</p>}
               </div>
             )}
             {!isLogin && aboutBox("reg")}
-            {isLogin && <div className="row2"><span /><button type="button" className="lnk" onClick={forgot}>Password dimenticata?</button></div>}
+            {isLogin && <div className="row2"><span /><button type="button" className="lnk" onClick={forgot}>{tl("login.forgot", "Password dimenticata?")}</button></div>}
             {f1Toggle(false)}
             {info && <p className="info">{info}</p>}
             {isLogin && aborts > 0 && <AbortLights key={aborts} />}
             {view === "mail" && errBox(undefined)}
             <button key={"go-" + aborts} type="button" className={"b pri" + (aborts && isLogin ? " abort-shake" : "")} data-login-submit="" data-login-badge="" data-shake={aborts && isLogin ? "1" : undefined} onClick={submit} disabled={busy}>
-              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /> : isLogin ? "ACCEDI" : "CREA ACCOUNT"}
+              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /> : isLogin ? tl("login.submitLogin", "ACCEDI") : tl("login.submitReg", "CREA ACCOUNT")}
             </button>
             {socialOn && <div className="mini">{["google.com", "github.com"].map((p, i) => socBtn(p, i, true))}</div>}
           </div>
@@ -2630,6 +2654,13 @@ const LOGIN_CSS = `
 .btl [data-login-pane="mail"] .err{margin:0 0 14px}
 .btl [data-social-finish] .err{margin:0 0 14px}
 .btl .mini{display:flex;gap:8px;margin-top:12px}
+/* 20/12: IT / EN: in alto a destra nella vista di partenza, nella prima riga dei moduli */
+.btl .langsw{display:flex;gap:2px;padding:2px;border-radius:999px;background:rgba(15,15,18,.8);border:1px solid #232329;flex:none}
+.btl .langsw.top{position:absolute;top:10px;right:14px;z-index:4}
+.btl .toprow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.btl .toprow.end{justify-content:flex-end;margin:-6px 0 6px}
+.btl .langsw button{height:40px;min-width:44px;padding:0 10px;border:0;border-radius:999px;background:transparent;font-weight:800;font-size:12px;letter-spacing:.6px;color:#A1A1AA}
+.btl .langsw button[aria-pressed=true]{background:#1C1D24;color:#fff}
 .btl .view.enter{animation:btl-view .35s cubic-bezier(.2,.8,.2,1)}
 @keyframes btl-view{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
 .btl.pre .hero .car,.btl.pre .hero .logo,.btl.pre .panel,.btl.pre .asm>*{opacity:0}
@@ -3151,7 +3182,7 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
           {/* La foto si vede intera, con le sue proporzioni: niente ritagli. */}
           <div style={{ minHeight: featuredImg ? 0 : 170, position: "relative", background: featuredImg ? "#111" : `linear-gradient(155deg,${shade(C.accent, .25)} 0%,#0f0f12 65%)` }}>
             {featuredImg && <img data-news-img="" src={featuredImg} alt="" fetchpriority="high" decoding="async" style={{ display: "block", width: "100%", height: "auto", maxHeight: 440, objectFit: "contain", background: "#111" }} />}
-            <span style={{ position: "absolute", top: 14, left: 14, padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff" }}>{featured.cat}</span>
+            <span style={{ position: "absolute", top: 14, left: 14, padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff" }}>{Lang.cat(featured.cat)}</span>
             {!featuredImg && (
               <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
                 <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 60, color: "rgba(255,255,255,.05)" }}>B&amp;T</span>
@@ -3177,7 +3208,7 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
         <button className={pg.from >= 0 && i >= pg.from ? "press news-in" : "press"} data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ ...(pg.from >= 0 && i >= pg.from ? { animationDelay: (i - pg.from) * 90 + "ms" } : null), scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
           <div style={{ width: 92, minHeight: 92, flexShrink: 0, position: "relative", background: a.image ? "#111" : "linear-gradient(155deg,#1a1a2e 0%,#0f0f12 70%)" }}>
             {a.image && <StoredImg data-news-img="" src={a.image} w={92} loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />}
-            <span style={{ position: "absolute", top: 8, left: 8, padding: "3px 8px", borderRadius: 6, background: a.premium ? "rgba(231,179,76,.2)" : "rgba(255,255,255,.12)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 8, letterSpacing: .8, color: a.premium ? C.gold : "#fff" }}>{a.cat}</span>
+            <span style={{ position: "absolute", top: 8, left: 8, padding: "3px 8px", borderRadius: 6, background: a.premium ? "rgba(231,179,76,.2)" : "rgba(255,255,255,.12)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 8, letterSpacing: .8, color: a.premium ? C.gold : "#fff" }}>{Lang.cat(a.cat)}</span>
           </div>
           <div style={{ flex: 1, padding: "12px 52px 12px 14px", display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0 }}>
             <h3 style={{ fontFamily: F_HEAD, fontWeight: 700, fontSize: 14, color: C.text, lineHeight: 1.3, margin: "0 0 6px" }}>{a.title}</h3>
@@ -3379,7 +3410,7 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
     return () => window.removeEventListener("keydown", k);
   }, [!!gl]);
   const glSimple = fan === "matricola" || fan === "nuovo";   // per chi comincia, accanto al termine le parole semplici
-  const glTerms = useMemo(() => (article.body ? findTerms(article.body) : []), [article.body]);
+  const glTerms = useMemo(() => (article.body && article.tr !== "en" ? findTerms(article.body) : []), [article.body, article.tr]);   // 20/12: il glossario è in italiano: niente sottolineature sul testo tradotto
   const photo = useImageSrc(article.image);       // foto salvata su Firebase (fsimg:) o link: finché non arriva, il riquadro B&T
   const locked = article.premium && !isPremium;
   const tags = articleTags(article);
@@ -3393,14 +3424,14 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
   useEffect(() => { measureErs(); const t = setTimeout(measureErs, 450); return () => { clearTimeout(t); cancelAnimationFrame(ersRaf.current); ersRaf.current = 0; }; }, [article.id, photo, locked]);
   return (
     <div ref={scRef} onScroll={onScroll} className="scrollcol article-in" style={{ height: "100%" }}>
-      <SubHeader title="ARTICOLO" onBack={onBack} right={
+      <SubHeader title={tl("art.title", "ARTICOLO")} onBack={onBack} right={
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="press" aria-label="Condividi articolo" onClick={onShare} style={round}><Icon name="share" size={16} /></button>
-          <button className="press" aria-label={saved ? "Togli dai preferiti" : "Salva tra i preferiti"} onClick={onToggleSave} style={round}>
+          <button className="press" aria-label={tl("art.share", "Condividi articolo")} onClick={onShare} style={round}><Icon name="share" size={16} /></button>
+          <button className="press" aria-label={saved ? tl("art.unsave", "Togli dai preferiti") : tl("art.save", "Salva tra i preferiti")} onClick={onToggleSave} style={round}>
             <span key={saved ? "s" : "u"} data-bm-pop={saved ? "" : undefined} className={saved ? "bm-pop" : undefined} style={{ display: "inline-flex" }}><Icon name={saved ? "bookmark-fill" : "bookmark"} size={16} color={saved ? C.gold : C.text} /></span>
           </button>
         </div>} />
-      <div data-ers={ers} role="progressbar" aria-label="ERS: quanto hai letto dell'articolo" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ers}
+      <div data-ers={ers} role="progressbar" aria-label={tl("art.ers", "ERS: quanto hai letto dell'articolo")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ers}
         style={{ position: "sticky", top: 0, zIndex: 5, display: "flex", alignItems: "center", gap: 10, padding: "8px 20px", marginBottom: 12, background: "rgba(0,0,0,.92)", borderBottom: `1px solid ${C.border}` }}>
         <span style={{ minWidth: 76, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11, letterSpacing: .6, color: ers >= 100 ? C.green : C.muted, whiteSpace: "nowrap" }}>ERS: {ers}%</span>
         <span style={{ position: "relative", flex: 1, height: 8, borderRadius: 4, background: "rgba(255,255,255,.08)", overflow: "hidden" }}>
@@ -3409,14 +3440,14 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
         </span>
       </div>
       <div style={{ padding: "0 20px 28px" }}>
-        <span style={{ display: "inline-block", padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff", marginBottom: 12 }}>{article.cat}</span>
+        <span style={{ display: "inline-block", padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff", marginBottom: 12 }}>{Lang.cat(article.cat)}</span>
         <h1 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 22, color: C.text, lineHeight: 1.25, margin: "0 0 8px" }}>{article.title}</h1>
         <span style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{article.author ? article.author + " · " : ""}{article.time}</span>
         {tags.length > 0 && <div style={{ marginTop: 12 }}><HashtagChips tags={tags} onTag={onTag} /></div>}
         {photo
-          ? <button className="press" data-article-zoom="" aria-label="Apri la foto a tutto schermo" onClick={() => setZoomed(true)} style={{ position: "relative", display: "block", width: "100%", margin: "16px 0", padding: 0, borderRadius: 16, cursor: "zoom-in" }}>
+          ? <button className="press" data-article-zoom="" aria-label={tl("art.zoomAria", "Apri la foto a tutto schermo")} onClick={() => setZoomed(true)} style={{ position: "relative", display: "block", width: "100%", margin: "16px 0", padding: 0, borderRadius: 16, cursor: "zoom-in" }}>
               <img data-article-img="" src={photo} alt="" style={{ display: "block", width: "100%", height: "auto", maxHeight: 560, objectFit: "contain", borderRadius: 16, background: "#111" }} />
-              <span aria-hidden="true" style={{ position: "absolute", right: 10, bottom: 10, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 9px", borderRadius: 999, background: "rgba(0,0,0,.6)", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: "#fff" }}><Icon name="search" size={12} color="#fff" /> Tocca per ingrandire</span>
+              <span aria-hidden="true" style={{ position: "absolute", right: 10, bottom: 10, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 9px", borderRadius: 999, background: "rgba(0,0,0,.6)", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: "#fff" }}><Icon name="search" size={12} color="#fff" /> {tl("art.zoom", "Tocca per ingrandire")}</span>
             </button>
           : (
             <div style={{ height: 160, borderRadius: 16, margin: "16px 0", background: `linear-gradient(155deg,${shade(C.accent, .25)} 0%,#0f0f12 70%)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -3426,11 +3457,11 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
         {locked ? (
           <div style={{ padding: 20, borderRadius: 16, background: "rgba(231,179,76,.08)", border: "1px solid rgba(231,179,76,.3)", textAlign: "center" }}>
             <Icon name="lock" size={22} color={C.gold} />
-            <p style={{ fontFamily: F_BODY, fontSize: 13, color: C.muted, lineHeight: 1.6, margin: "10px 0 16px" }}>Questo articolo è riservato agli abbonati B&amp;T Premium.{onAdUnlock ? " Oppure guarda un video e leggi questo." : ""}</p>
+            <p style={{ fontFamily: F_BODY, fontSize: 13, color: C.muted, lineHeight: 1.6, margin: "10px 0 16px" }}>{tl("art.locked", "Questo articolo è riservato agli abbonati B&T Premium.")}{onAdUnlock ? tl("art.lockedAd", " Oppure guarda un video e leggi questo.") : ""}</p>
             {onAdUnlock && <button className="press" data-article-ad="" disabled={adBusy} onClick={() => onAdUnlock()} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "12px 0", marginBottom: 8, borderRadius: 12, border: `1.5px solid ${C.gold}`, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13, color: C.gold }}>
-              {adBusy ? <ShiftLight label="Carico la pubblicità" /> : <><Icon name="play" size={14} color={C.gold} />GUARDA UN VIDEO PER LEGGERLO</>}
+              {adBusy ? <ShiftLight label={tl("art.loadingAd", "Carico la pubblicità")} /> : <><Icon name="play" size={14} color={C.gold} />{tl("art.watch", "GUARDA UN VIDEO PER LEGGERLO")}</>}
             </button>}
-            <button className="press cta-shine" onClick={onPremium} style={{ position: "relative", overflow: "hidden", padding: "12px 22px", borderRadius: 12, background: C.gold, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 13, color: "#141414" }}>SBLOCCA CON PREMIUM</button>
+            <button className="press cta-shine" onClick={onPremium} style={{ position: "relative", overflow: "hidden", padding: "12px 22px", borderRadius: 12, background: C.gold, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 13, color: "#141414" }}>{tl("art.unlock", "SBLOCCA CON PREMIUM")}</button>
           </div>
         ) : (
           (() => {
@@ -3455,11 +3486,11 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
         {article.social && !locked && <div data-article-social="" style={{ margin: "4px 0 14px" }}><SocialEmbed url={article.social} /></div>}
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "14px 16px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>Ti è piaciuto?</div>
-            <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Condividilo o scaricalo come immagine.</div>
+            <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{tl("art.liked", "Ti è piaciuto?")}</div>
+            <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>{tl("art.likedSub", "Condividilo o scaricalo come immagine.")}</div>
           </div>
           <button className="press" onClick={onShare} style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 14px", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff", flexShrink: 0 }}>
-            <Icon name="share" size={14} color="#fff" />CONDIVIDI
+            <Icon name="share" size={14} color="#fff" />{tl("art.shareBtn", "CONDIVIDI")}
           </button>
         </div>
       </div>
@@ -11254,6 +11285,7 @@ const OAuth = createOAuth({ plugin: () => (isNativeApp() ? capPlugin("FirebaseAu
 const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass, social: OAuth, server: createDeleteServer() });   // 12/12 eliminazione dal server (api/delete-account.js)
 const EnzoAi = createEnzoAi({ idToken: () => Account.idToken() });   // 13/12: il gettone dell'accesso, mai nome o email
 const GpVotes = createGpVotes({ idToken: () => Account.idToken() });   // 19/12: pilota/scuderia del giorno e pagelle, voti veri
+const NewsTr = createNewsTranslate({ idToken: () => Account.idToken() });   // 20/12: il server traduce le notizie in inglese
 const EnzoWiki = createWiki({ store: local });   // 19/12: Wikipedia in italiano, cache sul telefono 7 giorni
 // Chat dei tifosi su Firebase (src/services/chat.js); eliminando l'account si tolgono i suoi messaggi e segnalazioni.
 const Chat = createChat({ now: nowMs });
@@ -13919,7 +13951,27 @@ function App() {
     return () => { alive = false; clearInterval(iv); };
   }, [ytHL]);
   // 8/11 c'erano anche le notizie scritte dall'app coi risultati; 22/11 (Edoardo: "non come news") sono notifiche (resNotifs).
-  const newsAll = articles;
+  // 20/12 (Edoardo: "traduci inizialmente in auto per le Notizie"): con l'app in inglese le notizie si leggono tradotte (le traduce
+  // il server, api/news-translate.js, e le mette in shared/bt-news-en). L'admin continua a vedere e modificare l'italiano (articles).
+  const lang = useLang();
+  const [newsEn, setNewsEn] = useState({});
+  const newsAll = useMemo(() => (lang === "en" ? NewsI18n.apply(articles, newsEn, { now: nowMs(), relTime: (iso, now) => Compat.relTime(iso, now, "en") }) : articles), [lang, articles, newsEn]);
+  useEffect(() => { try { document.documentElement.lang = lang; } catch (e) { /* senza pagina */ } }, [lang]);
+  const loadNewsEn = () => AppData.loadShared(nowMs(), { kinds: ["newsEn"] }).then(r => { if (r && r.fresh && r.fresh.includes("newsEn")) setNewsEn(r.values.newsEn); return r; }, () => null);
+  useEffect(() => { if (lang === "en") loadNewsEn(); }, [lang]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Chi ha l'accesso e vede notizie senza traduzione la chiede al server (al massimo 3 notizie a volta, 4 giri a sessione);
+  // senza esito (ospite, tetto del giorno, nessun fornitore) basta così fino al prossimo avvio.
+  const trTries = useRef(0);
+  const trMissing = useMemo(() => (lang === "en" && account && !guest ? NewsI18n.missing(articles, newsEn).length : 0), [lang, account, guest, articles, newsEn]);
+  useEffect(() => {
+    if (!trMissing || trTries.current >= 4) return undefined;
+    let dead = false;
+    const timer = setTimeout(() => {
+      trTries.current += 1;
+      NewsTr.request().then(r => { if (dead) return null; if (r && r.ok && r.done > 0) return loadNewsEn(); trTries.current = 99; return null; });
+    }, 1500);
+    return () => { dead = true; clearTimeout(timer); };
+  }, [trMissing]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 8/11: prezzi FantaF1 che cambiano da soli dopo ogni GP coi punti veri del weekend (src/logic/fanta-prices.js).
   const latestRaceRound = fantaRounds.reduce((m, r) => (r && r.race && Array.isArray(r.race.order) && r.race.order.length ? Math.max(m, r.round) : m), 0) || null;
   const shownFantaStats = Number.isInteger(fantaStats.asOf) ? FantaPrices.autoPrices(fantaStats, fantaRounds, { asOf: fantaStats.asOf, teamOf: FantaSeason.TEAM_OF }) : fantaStats;
@@ -14649,7 +14701,7 @@ function App() {
     return shell(
       <>
         <LoginScreen key={loginMode} initialMode={loginMode} auth={Account} onHold={setLoginHold} reason={loginReason} onBack={closeLogin}
-          onDone={r => { setGuest(false); setLoginOpen(false); setLoginReason(null); setLoginMode("login"); showToast(r && r.created ? "Account creato" : "Accesso effettuato"); tourAfterSignup(r); }} />
+          onDone={r => { setGuest(false); setLoginOpen(false); setLoginReason(null); setLoginMode("login"); showToast(r && r.created ? tl("login.toastCreated", "Account creato") : tl("login.toastDone", "Accesso effettuato")); tourAfterSignup(r); }} />
         {toast && <div className="toast">{toastBody(toast)}</div>}
       </>
     );

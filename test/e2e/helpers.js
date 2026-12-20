@@ -96,6 +96,11 @@ function patchLoginFill(p) {
     const nc = b.newContext, bnp = b.newPage;
     b.newContext = async function (...o) {
       const c = await nc.apply(this, o), np = c.newPage;
+      // 20/12: l'app sceglie la lingua dal telefono e il browser delle prove è "en-US": le prove sono scritte in italiano, quindi
+      // di serie il telefono ha scelto l'italiano (bt-lang-pref = "it"). Una prova in inglese lo cambia col suo `init`.
+      // Non dopo un ricarico che ha perso il localStorage (window.name = BTKEEP:...): lo rimette lo script di open(), che
+      // guarda se il localStorage è vuoto; scrivere qui prima lo farebbe credere pieno e la sessione andrebbe persa.
+      await c.addInitScript(() => { try { if (!String(window.name || '').startsWith('BTKEEP:') && !localStorage.getItem('bt-lang-pref')) localStorage.setItem('bt-lang-pref', 'it'); } catch (e) {} });
       c.newPage = async function (...x) { const pg = await np.apply(this, x); patchLoginFill(pg); return pg; };
       return c;
     };

@@ -17,6 +17,7 @@ const T = require("../logic/trophies");
 const SC = require("../logic/secret-codes");   // 15/11: codici del terminale aggiunti dall'admin
 const PR = require("../logic/promo");   // 21/11: codici promo da 6 cifre
 const FT = require("../logic/fanta-tips");   // 19/12: consigli Fanta scritti dall'admin
+const NI = require("../logic/news-i18n");   // 20/12: notizie tradotte in inglese dal server (api/news-translate.js)
 const SL = require("../logic/sale");    // 25/11: sconto del Premium da Firebase
 
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
@@ -64,6 +65,7 @@ const SHARED_DOCS = {
   "bt-ig-config": { handle: "bt_formula1", followers: null, posts: null, videos: [] },
   "bt-highlights": [],
   "bt-fantatips": { races: {} },
+  "bt-news-en": { items: {} },            // 20/12: notizie tradotte in inglese, le scrive solo il server (api/news-translate.js)
   "bt-silly-official": {},
   "bt-predictions": predictionsToStore(F1.HISTORY_QUESTIONS),   // solo le domande di storia h1-h4
   "bt-home-poll": null,                   // riquadro del sondaggio nascosto
@@ -108,6 +110,8 @@ const KINDS = {
   ig: { docs: ["bt-ig-config"], from: d => C.igFromStore(d["bt-ig-config"]), to: v => ({ "bt-ig-config": C.igToStore(v) }) },
   highlights: { docs: ["bt-highlights"], from: d => list(d["bt-highlights"]), to: v => ({ "bt-highlights": list(v) }) },
   fantatips: { docs: ["bt-fantatips"], from: d => FT.cleanTips(d["bt-fantatips"]), to: v => ({ "bt-fantatips": FT.cleanTips(v) }) },
+  // 20/12: { <id notizia>: { h, title, excerpt, body } }; lazy: si legge solo con l'app in inglese. Nessun to: non lo scrive l'app.
+  newsEn: { docs: ["bt-news-en"], lazy: true, from: d => NI.cleanItems(d["bt-news-en"]) },
   silly: { docs: ["bt-silly-official"], from: d => obj(d["bt-silly-official"]), to: v => ({ "bt-silly-official": obj(v) }) },
   predictions: { docs: ["bt-predictions"], from: d => predictionsFromStore(d["bt-predictions"]), to: v => ({ "bt-predictions": predictionsToStore(v) }) },
   homePoll: { docs: ["bt-home-poll"], from: d => (isObj(d["bt-home-poll"]) && Array.isArray(d["bt-home-poll"].options) ? d["bt-home-poll"] : null), to: v => ({ "bt-home-poll": isObj(v) ? v : null }) },

@@ -41,8 +41,10 @@ function romeLocal(ms) {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00`;
 }
 const MESI = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // "26 set 2026" (anche con l'ora; mai NaN). Senza fuso conta la data scritta, col fuso la data in Italia.
-function fmtDate(iso) {
+// 20/12: lang "en" → "26 Sep 2026" (le Notizie in inglese).
+function fmtDate(iso, lang = "it") {
   const s = typeof iso === "string" ? iso.trim() : "";
   let y, mo, d;
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -54,13 +56,22 @@ function fmtDate(iso) {
     y = +p.year; mo = +p.month; d = +p.day;
   }
   if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return "–";
-  return `${d} ${MESI[mo - 1]} ${y}`;
+  return `${d} ${(lang === "en" ? MONTHS_EN : MESI)[mo - 1]} ${y}`;
 }
 // "Adesso", "N min fa", "N h fa", "Ieri", "N giorni fa" (meno di 7), poi la data.
-function relTime(iso, now = Date.now()) {
+// 20/12: lang "en" → "Now", "N min ago", "N h ago", "Yesterday", "N days ago", poi la data in inglese.
+function relTime(iso, now = Date.now(), lang = "it") {
   const t = parseDate(iso);
   if (isNaN(t)) return "";
   const s = Math.max(0, (now - t) / 1000);
+  if (lang === "en") {
+    if (s < 60) return "Now";
+    if (s < 3600) return Math.floor(s / 60) + " min ago";
+    if (s < 86400) return Math.floor(s / 3600) + " h ago";
+    if (s < 2 * 86400) return "Yesterday";
+    if (s < 7 * 86400) return Math.floor(s / 86400) + " days ago";
+    return fmtDate(iso, "en");
+  }
   if (s < 60) return "Adesso";
   if (s < 3600) return Math.floor(s / 60) + " min fa";
   if (s < 86400) return Math.floor(s / 3600) + " h fa";

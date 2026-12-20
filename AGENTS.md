@@ -11,6 +11,11 @@ App di tifosi di Formula 1 in italiano: React in un solo file (`src/App.jsx`), s
 
 ## Regole del progetto
 - Testi dell'app in italiano; niente "—" nei testi, niente emoji nei titoli. Commit in italiano.
+- Inglese (dal 20/12, per ora solo Login/Registrazione, pagina dell'articolo e Notizie): la lingua si sceglie dal telefono
+  o col tasto IT/EN del Login (`src/logic/lang.js`). Il testo italiano resta nel codice: `tl("chiave", "testo italiano")`;
+  la versione inglese sta in `src/logic/i18n-en.js` (`test/unit/lang.test.js` blocca una chiave senza inglese). Le Notizie le
+  traduce il server (`api/news-translate.js` → `shared/bt-news-en`). Le prove nel browser girano con la lingua italiana
+  (helpers.js); una prova in inglese usa `init` per mettere `bt-lang-pref = "en"`.
 - Nessun segreto nei file o nei commit (chiavi Stripe, OpenAI, account di servizio Firebase, password del keystore).
 - Solo dati veri nelle schermate: niente numeri inventati.
 - Animazioni solo con `transform` e `opacity`; con "Rimuovi animazioni" (prefers-reduced-motion) ferme o brevi.
