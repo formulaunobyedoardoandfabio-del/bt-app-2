@@ -1,0 +1,501 @@
+/* Stile della 2.0 (dall'anteprima, tools/port-2.0.js). */
+/* Caratteri dentro l'app, solo lettere latine (licenza OFL: src/fonts/OFL-*.txt). Prima arrivavano da Google Fonts,
+   che riceveva l'indirizzo IP di chi apriva l'app. */
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/TitilliumWeb-SemiBold.woff") format("woff"); }
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/TitilliumWeb-Bold.woff") format("woff"); }
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 900; font-display: swap; src: url("./fonts/TitilliumWeb-Black.woff") format("woff"); }
+@font-face { font-family: "Titillium Web"; font-style: italic; font-weight: 700 900; font-display: swap; src: url("./fonts/TitilliumWeb-BoldItalic.woff") format("woff"); }
+@font-face { font-family: "Work Sans"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("./fonts/WorkSans-var.woff") format("woff"); }
+/* 7/11: Manrope (OFL, src/fonts/OFL-Manrope.txt) per benvenuto, entrata, giro guidato e accesso (design "Accesso e Registrazione"). */
+@font-face { font-family: "Manrope"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("./fonts/Manrope-var-latin.woff2") format("woff2"); }
+  :root{ color-scheme: dark; }
+  html,body{ height:100%; margin:0; background:#000; }
+  body{
+    font-family:'Work Sans',system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    padding-block:0;
+  }
+  *{box-sizing:border-box;}
+  a{color:inherit;text-decoration:none;}
+  button{font-family:inherit;border:none;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+  button:focus-visible, a:focus-visible, input:focus-visible{outline:2px solid var(--accent-ink, #FF1801);outline-offset:2px;}
+  input::placeholder{color:#86858C;}
+  html, body{ overflow-x:hidden; }
+  /* Colonna dell'app alta quanto lo schermo: sul telefono larga quanto lo schermo (11/10: con 430 px al massimo i
+     telefoni larghi avevano due bande nere ai lati), sul computer una colonna di 600 px al centro. */
+  /* #root largo quanto lo schermo: altrimenti, come elemento del flex di body, si stringeva al contenuto (18/10: nella
+     chat con messaggi corti l'app era larga 289 px, con bande nere ai lati). */
+  #root{ width:100%; display:flex; justify-content:center; }
+  #phone-shell{
+    width:100%;
+    min-width:0;
+    max-width:min(600px, 100vw);
+    height:100vh;
+    height:100svh;
+    background:#000;   /* nero puro (G01) */
+    position:relative;
+    overflow:hidden;
+    box-shadow:0 0 0 1px rgba(255,255,255,.06);
+    /* Bordi del telefono: lo spazio della barra di stato, della barra di navigazione e della fotocamera. Nell'APK
+       Capacitor 8 (SystemBars) mette i valori veri in --safe-area-inset-*; env() vale per il browser. */
+    padding-top:var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    padding-bottom:var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+    padding-left:var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+    padding-right:var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  }
+  .shell-in{ position:relative; height:100%; }
+  .scrollcol{ overflow-y:auto; -webkit-overflow-scrolling:touch; scrollbar-width:thin; }
+  .scrollcol::-webkit-scrollbar{ width:6px; }
+  .scrollcol::-webkit-scrollbar-thumb{ background:rgba(255,255,255,.12); border-radius:6px; }
+  .press{ transition:opacity .12s ease, transform .12s ease; }
+  .press:active{ opacity:.7; transform:scale(.98); }
+  /* 30/11 (grafica "B&T: Varianti Login" di Edoardo): bottoni Google e GitHub di vetro con l'ombra colorata. Entrano dal
+     basso uno dopo l'altro; un riflesso li attraversa (4 colori Google, bianco GitHub); al tocco si stacca un anello dal
+     punto toccato, il bottone scende di 2 px e l'icona gira finché l'accesso non parte. Solo transform e opacity (la
+     sfocatura dell'entrata della grafica è tolta, regola del progetto). Con "Rimuovi animazioni" tutto fermo. */
+  .soc-btn{ position:relative; overflow:hidden; isolation:isolate; display:flex; align-items:center; justify-content:center; gap:10px; width:100%; height:48px; border-radius:12px; background:rgba(255,255,255,.07); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.14); color:#fff; font-size:14px; font-weight:600; cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; touch-action:manipulation; transition:transform .15s ease; animation:socin .55s cubic-bezier(.2,.8,.2,1) backwards; animation-delay:var(--soc-i, 0ms); }
+  .soc-g{ box-shadow:-10px 10px 22px -8px #4285F488, 10px 10px 22px -8px #EA433588, 0 14px 24px -10px #FBBC0577; }
+  .soc-h{ box-shadow:0 12px 26px -8px #7C5CFF99; }
+  .soc-btn::after{ content:""; position:absolute; inset:0; z-index:-1; transform:translateX(-100%); animation:socsweep 3s ease-in-out infinite; pointer-events:none; }
+  .soc-g::after{ background:linear-gradient(100deg, transparent 30%, #4285F455, #EA433555, #FBBC0555, #34A85355, transparent 70%); }
+  .soc-h::after{ background:linear-gradient(100deg, transparent 35%, rgba(255,255,255,.35), transparent 65%); animation-delay:.8s; }
+  .soc-btn:active{ transform:translateY(2px); }
+  .soc-btn:focus-visible{ outline:2px solid #fff; outline-offset:2px; }
+  .soc-btn:disabled{ cursor:default; }
+  .soc-btn svg, .soc-btn span{ position:relative; transition:opacity .15s ease; }
+  .soc-load svg{ animation:socspin .7s linear infinite; opacity:.5; }
+  .soc-load span{ opacity:.6; }
+  .soc-ring{ position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%; pointer-events:none; animation:socring .6s ease-out forwards; }
+  .soc-g .soc-ring{ background:conic-gradient(#4285F4, #EA4335, #FBBC05, #34A853, #4285F4); -webkit-mask:radial-gradient(circle, transparent 55%, #000 57%); mask:radial-gradient(circle, transparent 55%, #000 57%); }
+  .soc-h .soc-ring{ border:2px solid #fff; }
+  @keyframes socin{ from{ opacity:0; transform:rotate(3deg) translateY(12px); } to{ opacity:1; transform:none; } }
+  @keyframes socsweep{ 0%{ transform:translateX(-100%); } 60%, 100%{ transform:translateX(100%); } }
+  @keyframes socring{ to{ transform:scale(28); opacity:0; } }
+  @keyframes socspin{ to{ transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce){ .soc-btn, .soc-btn::after, .soc-load svg, .soc-ring{ animation:none; } .soc-btn::after, .soc-ring{ display:none; } .soc-btn{ transition:none; } }
+  /* 21/11 (Edoardo: "cambi di riga a caso che rendono tutto brutto"): niente parola sola sull'ultima riga nei testi,
+     righe bilanciate nei titoli e nei bottoni (i telefoni che non lo sanno fare vanno a capo come prima). */
+  body p, body span, body div, body li, body label{ text-wrap:pretty; }
+  body h1, body h2, body h3, body button{ text-wrap:balance; }
+  .toast{
+    position:absolute; left:50%; bottom:104px; transform:translateX(-50%);
+    background:#26262c; border:1px solid rgba(255,255,255,.12); color:#F4F2EF;
+    font-family:'Work Sans',sans-serif; font-size:12.5px; font-weight:600;
+    padding:10px 16px; border-radius:12px; box-shadow:0 10px 24px -8px rgba(0,0,0,.6);
+    z-index:800; transform-origin:50% 0; animation:toastin .42s cubic-bezier(.2,.8,.3,1);
+    width:max-content; max-width:calc(100% - 32px); white-space:normal; text-align:center; line-height:1.4;   /* gli avvisi lunghi vanno a capo */
+  }
+  .toast-act{ margin-left:12px; padding:4px 2px; min-height:32px; border:0; background:none; color:#F5B83D; font:inherit; font-weight:700; cursor:pointer; }
+  /* 5/12 "Salva con la pistola dei box": corsia d'oro dietro la notizia, ruota che si riempie, pistola, cartellino. */
+  .pit-lane{ position:absolute; inset:0 16px 12px; border-radius:16px; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:5px; padding-left:16px;
+    background:linear-gradient(90deg, color-mix(in srgb, #F5B83D 34%, #2A1F08), #2A1F08 60%); color:#F5B83D; }
+  .pit-lane.done{ background:linear-gradient(90deg, #1C1D24, #18181C); color:#A1A1AA; }
+  .pit-ring{ width:46px; height:46px; flex:none; }
+  .pit-ring svg{ display:block; }
+  .pit-lbl{ font:italic 900 12px/1 'Titillium Web',sans-serif; width:90px; text-transform:uppercase; transition:transform .15s; transform-origin:left; }
+  .pit-lane.ready .pit-lbl{ transform:scale(1.08); }
+  .pit-gun{ position:absolute; left:0; top:0; width:150px; height:92px; z-index:20; pointer-events:none; transform-origin:92% 40%; opacity:0; filter:drop-shadow(0 10px 14px rgba(0,0,0,.6)); }
+  .pit-puff{ position:absolute; width:14px; height:14px; margin:-7px; border-radius:50%; background:radial-gradient(circle, rgba(255,255,255,.75), rgba(255,255,255,0) 70%); pointer-events:none; z-index:21; }
+  .pit-spark{ position:absolute; width:8px; height:8px; margin:-4px; background:#FFD27A; clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); pointer-events:none; z-index:21; }
+  .pit-badge{ position:absolute; left:120px; bottom:12px; transform:translateY(50%); display:flex; align-items:center; gap:6px; background:#F5B83D; color:#1C1405; font:italic 900 12px/1 'Titillium Web',sans-serif; text-transform:uppercase;
+    padding:6px 10px; border-radius:99px; box-shadow:0 6px 16px -6px rgba(245,184,61,.8); pointer-events:none; z-index:4; white-space:nowrap; animation:pitbadge 2.2s ease-out forwards; }
+  .pit-badge span{ font-family:ui-monospace,monospace; font-style:normal; font-weight:700; }
+  @keyframes pitbadge{ 0%{ opacity:0; transform:translateY(50%) scale(.4); } 10%{ opacity:1; transform:translateY(50%) scale(1.1); } 16%{ transform:translateY(50%) scale(1); } 86%{ opacity:1; transform:translateY(50%) scale(1); } 100%{ opacity:0; transform:translateY(50%) scale(.9); } }
+  @media (prefers-reduced-motion:reduce){ .pit-badge{ animation:none; } .pit-lbl{ transition:none; } }
+  @keyframes toastin{ from{opacity:0; transform:translateX(-50%) perspective(500px) rotateX(-85deg);} 60%{opacity:1; transform:translateX(-50%) perspective(500px) rotateX(10deg);} to{opacity:1; transform:translateX(-50%) perspective(500px) rotateX(0);} }
+  /* Second Screen: a tutto schermo in orizzontale; col telefono in verticale si gira di 90° (container query). */
+  .ss-root{ position:fixed; inset:0; z-index:700; container-type:size; overflow:hidden; }
+  .ss-stage{ position:absolute; left:0; top:0; width:100cqw; height:100cqh; display:flex; flex-direction:column; box-sizing:border-box; }
+  .ss-stage.ss-flip{ transform:rotate(180deg); }
+  @container (orientation: portrait){
+    .ss-stage{ left:50%; top:50%; width:100cqh; height:100cqw; transform:translate(-50%,-50%) rotate(90deg); }
+    .ss-stage.ss-flip{ transform:translate(-50%,-50%) rotate(-90deg); }
+  }
+  /* 8/11: modalità TV, spostamento lento di pochi pixel (protezione OLED, src/logic/oled.js) */
+  .ss-shift{ transition:translate 2s ease-in-out; }   /* 8/11: protezione OLED del Second Screen, 1-3 px al minuto */
+  @media (prefers-reduced-motion:reduce){ .ss-shift{ transition:none; } }
+  @keyframes trackmove{ from{ offset-distance:0%; } to{ offset-distance:100%; } }
+  /* 7/11 (video di Edoardo, "Flip Down"): l'avviso scende ruotando dal bordo alto come un cartello appeso, in 3D. */
+  .live-notice{ transform-origin:50% 0; animation:noticein .7s cubic-bezier(.25,.8,.3,1) both; }
+  @keyframes noticein{ 0%{ opacity:0; transform:perspective(700px) rotateX(-92deg); } 40%{ opacity:1; transform:perspective(700px) rotateX(16deg); } 62%{ transform:perspective(700px) rotateX(-7deg); } 80%{ transform:perspective(700px) rotateX(3deg); } 100%{ opacity:1; transform:perspective(700px) rotateX(0deg); } }
+  /* Invito "Esplora il circuito": un riflesso di luce che passa ogni tanto. */
+  /* 14/11: il riflesso si spostava animando "left": il telefono rifaceva l'impaginazione a ogni fotogramma (misurato:
+     circa 34 volte al secondo su Home, Fanta e Race, anche col tasto fuori schermo). Ora si sposta con transform: stesso
+     percorso (da -45% a 135% del tasto = 562,5% della sua larghezza, che è il 32% del tasto), nessuna impaginazione. */
+  .cta-shine::after{ content:""; position:absolute; top:0; bottom:0; left:-45%; width:32%; background:linear-gradient(100deg, rgba(255,255,255,0), rgba(255,255,255,.26), rgba(255,255,255,0)); transform:translateX(0) skewX(-18deg); animation:ctashine 3.4s ease-in-out infinite; pointer-events:none; }
+  @keyframes ctashine{ 0%{ transform:translateX(0) skewX(-18deg); } 55%,100%{ transform:translateX(562.5%) skewX(-18deg); } }
+  /* Tappa 3 (G06, G25): la luce posteriore a LED; "seq" = si accendono una riga alla volta. */
+  .led-seq > span{ animation:ledseq .84s linear infinite both; }
+  @keyframes ledseq{ 0%{ opacity:.16; } 10%,45%{ opacity:1; } 62%,100%{ opacity:.16; } }
+  /* Tappa 3 (G25, G26): "pulse" = badge IN PISTA; "flash3" = l'easter egg del logo, tre lampeggi. */
+  .led-pulse > span{ animation:ledpulse 1.4s ease-in-out infinite alternate both; }
+  @keyframes ledpulse{ from{ opacity:.35; } to{ opacity:1; } }
+  .led-flash3 > span{ animation:ledflash3 .32s steps(1, end) 3; }
+  /* 25/10: nel tasto in alto c'è solo il logo B&T; i tre tocchi lo fanno lampeggiare tre volte. */
+  .logo-flash3{ animation:logoflash3 .32s steps(1, end) 3; }
+  /* 31/10: temi delle feste (caricamento): zucche come luci del semaforo, fiocco, scopa, tachimetro */
+  @keyframes hollamp{ 0%,15%{ opacity:.15 } 20%,85%{ opacity:1 } 90%,100%{ opacity:.15 } }
+  @keyframes holpop{ 0%,40%{ transform:scale(.4); opacity:0 } 70%{ transform:scale(1.1); opacity:1 } 100%{ transform:scale(1); opacity:1 } }
+  @keyframes holsweep{ from{ transform:translateX(-80px) } to{ transform:translateX(240px) } }
+  @keyframes holneedle{ 0%{ transform:rotate(-120deg) } 70%{ transform:rotate(95deg) } 100%{ transform:rotate(88deg) } }
+  .hol-lamp{ animation:hollamp 2.8s infinite; }
+  .hol-pop{ animation:holpop 1.4s both; }
+  .hol-sweep{ animation:holsweep 2.2s linear infinite; }
+  .hol-needle{ animation:holneedle 2s cubic-bezier(.3,.8,.3,1) both; transform-box:fill-box; transform-origin:50% 100%; }
+  @keyframes holwob{ 0%,100%{ transform:rotate(-8deg) } 50%{ transform:rotate(8deg) } }
+  @keyframes holtrick{ 0%{ transform:translateY(-100%) } 12%,85%{ transform:translateY(0) } 100%{ transform:translateY(-100%) } }
+  .hol-wob{ animation:holwob 1.3s ease-in-out infinite; }
+  .hol-trick{ animation:holtrick 2.2s ease-in-out both; }
+  @media (prefers-reduced-motion:reduce){ .hol-lamp, .hol-pop, .hol-sweep, .hol-needle, .hol-wob, .hol-trick{ animation:none; } }
+  @keyframes logoflash3{ 0%{ opacity:1; } 50%{ opacity:.15; } 100%{ opacity:1; } }
+  @keyframes ledflash3{ 0%{ opacity:1; } 50%{ opacity:.12; } 100%{ opacity:1; } }
+  /* Tappa 3 (G24): Shift Light. "run": verdi e rossi in sequenza; "done": i blu lampeggiano. */
+  .shift-run > span{ opacity:.14; }
+  .shift-run > span[data-shift-led="g"], .shift-run > span[data-shift-led="r"]{ animation:shiftrun .82s linear infinite both; }
+  @keyframes shiftrun{ 0%{ opacity:.14; } 8%,55%{ opacity:1; } 70%,100%{ opacity:.14; } }
+  .shift-done > span[data-shift-led="b"]{ animation:shiftblue .18s steps(1, end) 3; }
+  @keyframes shiftblue{ 0%{ opacity:1; } 50%{ opacity:.15; } 100%{ opacity:1; } }
+  @media (prefers-reduced-motion:reduce){
+    .led-pulse > span, .led-flash3 > span, .shift-run > span, .shift-done > span{ animation:none !important; }
+    .shift-run > span[data-shift-led="g"], .shift-run > span[data-shift-led="r"]{ opacity:1; }
+  }
+  /* Tappa 3 (G07): partenza abortita. I semafori rossi diventano gialli lampeggianti; il tasto ACCEDI trema. */
+  .abort-yellow{ opacity:0; animation:abortblink 1.6s linear .35s forwards; }
+  @keyframes abortblink{ 0%,12%{ opacity:1; } 13%,25%{ opacity:0; } 26%,38%{ opacity:1; } 39%,51%{ opacity:0; } 52%,64%{ opacity:1; } 65%,77%{ opacity:0; } 78%,100%{ opacity:1; } }
+  .abort-shake{ animation:abortshake .42s cubic-bezier(.36,.07,.19,.97); }
+  /* 14/11 (Edoardo): terminale del box "da hacker". Righe che entrano una dopo l'altra, linee del vecchio monitor (ferme),
+     una banda di luce che scende (transform), cursore e barra di apertura (transform). Codice sbagliato: scossa e lampo
+     rosso. Con "Rimuovi animazioni": niente movimento, il testo c'è subito. */
+  .hack-in{ animation:hackin .2s ease-out both; }
+  @keyframes hackin{ from{ opacity:0; transform:translateX(-6px); } to{ opacity:1; transform:none; } }
+  .hack-scanlines{ position:absolute; inset:0; pointer-events:none; z-index:2; background:repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px); }
+  .hack-scan{ position:absolute; left:0; right:0; top:0; height:140px; pointer-events:none; z-index:2; background:linear-gradient(180deg, rgba(61,255,122,0), rgba(61,255,122,.06), rgba(61,255,122,0)); animation:hackscan 5.5s linear infinite; }
+  @keyframes hackscan{ from{ transform:translateY(-140px); } to{ transform:translateY(110vh); } }
+  .hack-glitch{ animation:hackglitch .42s steps(2) 1; }
+  @keyframes hackglitch{ 0%{ transform:translate(0,0); } 20%{ transform:translate(-4px,1px) skewX(-2deg); } 40%{ transform:translate(3px,-1px); } 60%{ transform:translate(-2px,0) skewX(1deg); } 80%{ transform:translate(2px,1px); } 100%{ transform:none; } }
+  .hack-red{ position:absolute; inset:0; pointer-events:none; z-index:3; background:#FF4D3D; opacity:0; animation:hackred .5s ease-out 1; }
+  @keyframes hackred{ 0%{ opacity:0; } 15%{ opacity:.22; } 100%{ opacity:0; } }
+  .hack-bar{ height:4px; margin:8px 0 2px; background:rgba(61,255,122,.15); overflow:hidden; border-radius:2px; }
+  .hack-bar span{ display:block; height:100%; background:#3DFF7A; transform-origin:left; animation:hackbar 1s ease-in-out both; }
+  @keyframes hackbar{ from{ transform:scaleX(0); } to{ transform:scaleX(1); } }
+  [data-hack-term] input::placeholder{ color:rgba(61,255,122,.4); letter-spacing:1px; text-transform:none; }
+  [data-hack-term] button:focus-visible, [data-hack-term] input:focus-visible{ outline:2px solid #3DFF7A; outline-offset:2px; }
+  [data-retro]{ filter:grayscale(1) contrast(1.06); }
+  @media (prefers-reduced-motion:reduce){ .hack-in, .hack-glitch, .hack-red, .hack-bar span{ animation:none; } .hack-scan{ display:none; } .hack-red{ display:none; } }
+  /* 13/11 (Edoardo): risposta a una domanda di storia del Fanta. Giusta: cinque luci verdi che si accendono in fila,
+     bandiera a scacchi che attraversa la scheda, coriandoli e "+1" che sale. Sbagliata: cinque luci rosse che
+     lampeggiano (partenza annullata), scossa e velo rosso, poi pulsa la risposta giusta. Solo transform e opacità;
+     con "Rimuovi animazioni" resta l'esito (colori, luci accese, testo) senza movimento. */
+  .quiz-fx{ position:absolute; inset:0; pointer-events:none; overflow:hidden; border-radius:16px; }
+  .quiz-flag{ position:absolute; top:-20%; bottom:-20%; left:0; width:46%; opacity:0;
+    background-image:linear-gradient(45deg,rgba(255,255,255,.5) 25%,transparent 25%,transparent 75%,rgba(255,255,255,.5) 75%),linear-gradient(45deg,rgba(255,255,255,.5) 25%,transparent 25%,transparent 75%,rgba(255,255,255,.5) 75%);
+    background-size:18px 18px; background-position:0 0,9px 9px; animation:quizflag .95s cubic-bezier(.3,.6,.3,1) both; }
+  @keyframes quizflag{ 0%{ opacity:0; transform:translateX(-120%) skewX(-18deg); } 20%{ opacity:.55; } 80%{ opacity:.4; } 100%{ opacity:0; transform:translateX(340%) skewX(-18deg); } }
+  .quiz-bit{ position:absolute; left:50%; top:50%; width:7px; height:7px; border-radius:2px; opacity:0; animation:quizbit 1.05s cubic-bezier(.15,.7,.3,1) both; }
+  @keyframes quizbit{ 0%{ opacity:0; transform:translate(0,0) rotate(0deg) scale(.3); } 12%,70%{ opacity:1; } 100%{ opacity:0; transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(1); } }
+  .quiz-plus{ position:absolute; right:16px; top:34%; opacity:0; animation:quizplus 1.35s ease-out .15s both; }
+  @keyframes quizplus{ 0%{ opacity:0; transform:translateY(12px) scale(.5); } 22%{ opacity:1; transform:translateY(0) scale(1.3); } 42%{ opacity:1; transform:translateY(-4px) scale(1); } 100%{ opacity:0; transform:translateY(-40px) scale(1); } }
+  .quiz-red{ position:absolute; inset:0; background:#FF1801; opacity:0; animation:quizred .7s ease-out both; }
+  @keyframes quizred{ 0%{ opacity:0; } 18%{ opacity:.26; } 100%{ opacity:0; } }
+  .quiz-shake{ animation:abortshake .46s cubic-bezier(.36,.07,.19,.97); }
+  .quiz-pop{ animation:quizpop .5s cubic-bezier(.2,.9,.3,1.4) both; }
+  @keyframes quizpop{ 0%{ transform:scale(1); } 40%{ transform:scale(1.07); } 100%{ transform:scale(1); } }
+  .quiz-reveal{ animation:quizreveal .9s ease-in-out .35s both; }
+  @keyframes quizreveal{ 0%{ opacity:.35; transform:scale(.97); } 50%{ opacity:1; transform:scale(1.05); } 100%{ opacity:1; transform:scale(1); } }
+  .quiz-led{ width:9px; height:9px; border-radius:50%; }
+  .quiz-leds-right .quiz-led{ animation:quizled .26s ease-out both; }
+  @keyframes quizled{ from{ opacity:.16; transform:scale(.6); } to{ opacity:1; transform:scale(1); } }
+  .quiz-leds-wrong .quiz-led{ animation:abortblink .9s steps(1) both; }
+  @media (prefers-reduced-motion:reduce){ .quiz-flag, .quiz-bit, .quiz-plus, .quiz-red{ display:none; } .quiz-shake, .quiz-pop, .quiz-reveal, .quiz-leds-right .quiz-led, .quiz-leds-wrong .quiz-led{ animation:none; } }
+  @keyframes abortshake{ 10%,90%{ transform:translateX(-2px); } 20%,80%{ transform:translateX(4px); } 30%,50%,70%{ transform:translateX(-7px); } 40%,60%{ transform:translateX(7px); } }
+  /* Tappa 3 (G09-G10): la gomma scelta ruota e lascia l'impronta; la monoposto della Pit Lane scivola sulla voce. */
+  .tyre-spin{ transform-origin:50% 50%; animation:tyrespin .6s cubic-bezier(.2,.8,.3,1) both; }
+  @keyframes tyrespin{ from{ transform:rotate(-220deg); } to{ transform:rotate(0deg); } }
+  .tyre-print{ transform-origin:0 50%; animation:tyreprint .45s ease .3s both; }
+  @keyframes tyreprint{ from{ opacity:0; transform:scaleX(.2); } to{ opacity:1; transform:scaleX(1); } }
+  .lane-car{ transition:transform .34s cubic-bezier(.3,.9,.3,1); }
+  @media (prefers-reduced-motion:reduce){ .tyre-spin, .tyre-print{ animation:none; } .lane-car{ transition:none; } }
+  /* Tappa 3 (G11): swipe sulle notizie. Pistola pneumatica che avvita il dado; fumo del bloccaggio. */
+  .fx-gun{ animation:fxgun .95s ease both; }
+  @keyframes fxgun{ 0%{ opacity:0; transform:translateX(-24px); } 15%,80%{ opacity:1; transform:translateX(0); } 100%{ opacity:0; transform:translateX(0); } }
+  .nut-spin{ animation:nutspin .6s linear .12s both; }
+  @keyframes nutspin{ from{ transform:rotate(0deg); } to{ transform:rotate(1080deg); } }
+  .smoke-puff{ opacity:0; animation:smokepuff .7s ease-out both; }
+  @keyframes smokepuff{ 0%{ opacity:0; transform:scale(.3); } 30%{ opacity:1; } 100%{ opacity:0; transform:scale(1.9) translateX(-18px); } }
+  .row-out{ animation:rowout .7s ease-in both; }
+  @keyframes rowout{ 0%,25%{ opacity:1; transform:translateX(0); } 100%{ opacity:0; transform:translateX(-60%); } }
+  @media (prefers-reduced-motion:reduce){ .fx-gun, .nut-spin, .smoke-puff, .row-out{ animation:none; } .smoke-puff{ opacity:.6; } }
+  /* Tappa 3 (G13): l'onda della radio nel foglio di condivisione. */
+  .radio-wave > i{ transform-origin:50% 50%; animation:radiowave .9s ease-in-out infinite alternate both; }
+  @keyframes radiowave{ from{ transform:scaleY(.35); } to{ transform:scaleY(1); } }
+  @media (prefers-reduced-motion:reduce){ .radio-wave > i{ animation:none; } }
+  /* Tappa 3 (G14): mentre si aggiorna il contagiri pulsa. */
+  .gauge-busy{ animation:gaugebusy .6s ease-in-out infinite alternate; }
+  @keyframes gaugebusy{ from{ opacity:.55; } to{ opacity:1; } }
+  @media (prefers-reduced-motion:reduce){ .gauge-busy{ animation:none; } }
+  /* Tappa 3 (G15): la visiera del casco si alza e si abbassa. */
+  .helmet-visor{ transition:transform .38s cubic-bezier(.3,1.35,.5,1); }
+  @media (prefers-reduced-motion:reduce){ .helmet-visor{ transition:none; } }
+  /* Tappa 3 (G16-G17): i rulli del contachilometri girano; il manettino scatta. */
+  .odo-strip{ transition:transform .32s cubic-bezier(.3,1.3,.5,1); }
+  .knob-dial{ transition:transform .12s cubic-bezier(.3,1.6,.5,1); }
+  @media (prefers-reduced-motion:reduce){ .odo-strip, .knob-dial{ transition:none; } }
+  /* Tappa 3 (G18): interruttori "Fluid Minimal Pill" (il colore si accende con l'opacità, il pallino scatta come una
+     molla) e il LED del Pit Wall che respira. */
+  .pill-on{ transition:opacity .22s ease; }
+  .pill-knob{ transition:transform .42s cubic-bezier(.34,1.56,.64,1); }
+  .pitwall-led{ animation:pitwallled 1.6s ease-in-out infinite alternate; }
+  @keyframes pitwallled{ from{ opacity:.45; } to{ opacity:1; } }
+  @media (prefers-reduced-motion:reduce){ .pill-on{ transition:none; } .pill-knob{ transition:transform .1s ease-out; } .pitwall-led{ animation:none; } }
+  /* Tappa 3 (G19): il podio sale come un sollevatore idraulico, un gradino alla volta (il ritardo lo dà l'app). */
+  .podium-lift{ animation:podiumlift .62s cubic-bezier(.22,.8,.25,1) both; }
+  @keyframes podiumlift{ from{ transform:translateY(105%); } to{ transform:translateY(0); } }
+  /* Tappa 3 (G20): frecce di posizioni e prezzi: la verde scatta in su, la rossa scende, il trattino compare. */
+  .trend-up{ animation:trendup .5s cubic-bezier(.3,1.7,.5,1) both; }
+  @keyframes trendup{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:translateY(0); } }
+  .trend-down{ animation:trenddown .6s cubic-bezier(.5,0,.6,1) both; }
+  @keyframes trenddown{ from{ opacity:0; transform:translateY(-6px); } to{ opacity:1; transform:translateY(0); } }
+  .trend-same{ animation:trendsame .4s ease-out both; }
+  @keyframes trendsame{ from{ opacity:0; } to{ opacity:1; } }
+  @media (prefers-reduced-motion:reduce){ .podium-lift, .trend-up, .trend-down, .trend-same{ animation:none; } }
+  /* Tappa 3 (G21): il telo del Parc fermé scende e si assesta; alzato e riabbassato scorre (solo transform). */
+  .parc-ferme{ animation:parcferme .75s cubic-bezier(.3,1.25,.55,1) backwards; transition:transform .45s cubic-bezier(.3,1.15,.5,1); }
+  @keyframes parcferme{ from{ transform:translateY(-100%); } to{ transform:translateY(0); } }
+  /* Tappa 3 (G23): la carta del FantaF1 si gira in 3D. */
+  .flip-inner{ transition:transform .6s cubic-bezier(.3,.9,.4,1); }
+  @media (prefers-reduced-motion:reduce){ .parc-ferme, .flip-inner{ animation:none; transition:none; } }
+  /* Tappa 3 (G27): la Pit Board scende quando la tabella dei tempi arriva in cima. */
+  .pit-board{ transition:transform .28s cubic-bezier(.3,1.2,.5,1), opacity .2s ease; }
+  @media (prefers-reduced-motion:reduce){ .pit-board{ transition:none; } [data-wear-layer]{ transition:none !important; } }
+  /* Tappa 3 (G29) e 25/10: passaggio tra le schede della barra in basso, col tocco o con lo swipe. Le due schede scorrono
+     insieme come un nastro: la vecchia esce tutta dalla parte del movimento (.tab-leave, dal punto dove la lascia il dito:
+     --tab-from), la nuova entra attaccata dall'altra parte; stessa durata e stessa curva, così non si sovrappongono e non
+     resta mai lo schermo nero (la prima versione con le dissolvenze lo lasciava per qualche fotogramma). Finita la
+     scivolata niente transform (backwards, non both): con transform le finestre aperte dentro la scheda non coprirebbero
+     lo schermo. Col dito la pagina segue lo swipe (stile in linea dal codice, src/logic/gesture.js: dragFollow); se lo
+     swipe è corto torna a posto con .tab-back. */
+  .tab-enter-left{ animation:tabinleft .28s cubic-bezier(.22,.8,.3,1) backwards; will-change:transform; }   /* 7/11: entrata e uscita con lo stesso passo, come un nastro (WhatsApp) */
+  .tab-enter-right{ animation:tabinright .28s cubic-bezier(.22,.8,.3,1) backwards; will-change:transform; }
+  @keyframes tabinleft{ from{ transform:translateX(var(--tab-in,100%)); } to{ transform:translateX(0); } }
+  @keyframes tabinright{ from{ transform:translateX(var(--tab-in,-100%)); } to{ transform:translateX(0); } }
+  .tab-leave{ position:absolute; inset:0; pointer-events:none; animation:tabout .28s cubic-bezier(.22,.8,.3,1) forwards; will-change:transform; }
+  @keyframes tabout{ from{ transform:translateX(var(--tab-from,0px)); opacity:var(--tab-from-op,1); } to{ transform:translateX(var(--tab-to,-100%)); opacity:1; } }
+  .tab-back{ transition:transform .3s cubic-bezier(.3,1.25,.5,1), opacity .2s ease; }
+  /* Ai lati, durante lo swipe, la scheda accanto: prende il colore dei tasti (--peek-on = C.accent, di serie il rosso
+     LED, con la scuderia del cuore il suo colore) quando lasciando il dito si cambia. */
+  .tab-peek{ transition:opacity .18s ease, transform .22s ease; }
+  .tab-peek.dragging{ transition:none; }
+  .tab-peek [data-label]::after{ content:attr(data-label); }
+  .tab-peek[data-ready="1"] .tab-peek-ico{ background:var(--peek-on,#FF1801) !important; border-color:var(--peek-on,#FF1801) !important; }
+  /* Barra in basso "Floating Notch" (8/11, video di Edoardo): palla e incavo scivolano sulla scheda toccata
+     (.nav-move), la palla fa un balzo (.nav-hop) con l'icona spenta in volo (.nav-ball-ico), sull'icona toccata
+     parte un'onda (.nav-ripple) e compare il nome (.nav-label). Durante lo swipe (.dragging) niente transizione. */
+  .nav-move{ transition:transform .48s cubic-bezier(.45,0,.2,1); }
+  .nav-root.dragging .nav-move{ transition:none; }
+  .nav-ico{ transition:opacity .2s ease .12s; }
+  .nav-hop{ animation:navhop .48s cubic-bezier(.45,0,.2,1) both; }
+  .nav-ball-ico{ animation:navballico .48s ease both; }
+  .nav-ripple{ animation:navripple .6s ease-out both; }
+  .nav-label{ animation:navlabel .3s ease .3s both; }
+  @keyframes navhop{ 0%{ transform:translateY(0) scale(1); } 45%{ transform:translateY(-16px) scale(.9); } 80%{ transform:translateY(2px) scale(1.04); } 100%{ transform:translateY(0) scale(1); } }
+  @keyframes navballico{ 0%, 55%{ opacity:0; transform:scale(.6); } 100%{ opacity:1; transform:scale(1); } }
+  @keyframes navripple{ from{ opacity:.9; transform:scale(.5); } to{ opacity:0; transform:scale(1.6); } }
+  @keyframes navlabel{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:translateY(0); } }
+  [data-nav-tab]:focus-visible{ outline:2px solid #F4F4F5; outline-offset:-4px; border-radius:16px; }
+  /* Sottoschede (pagina RACE): il contenuto nuovo entra dalla parte della sottoscheda toccata. */
+  .sub-enter-left{ animation:subinleft .24s cubic-bezier(.16,.84,.24,1) backwards; }
+  .sub-enter-right{ animation:subinright .24s cubic-bezier(.16,.84,.24,1) backwards; }
+  @keyframes subinleft{ from{ transform:translateX(28px); opacity:.3; } to{ transform:translateX(0); opacity:1; } }
+  @keyframes subinright{ from{ transform:translateX(-28px); opacity:.3; } to{ transform:translateX(0); opacity:1; } }
+  @media (prefers-reduced-motion:reduce){
+    .tab-enter-left, .tab-enter-right, .tab-leave, .sub-enter-left, .sub-enter-right{ animation:none; }
+    .tab-leave, .tab-peek{ display:none; }
+    .tab-back, .nav-move, .nav-ico{ transition:none; }
+    .nav-hop, .nav-ball-ico, .nav-label{ animation:none; }
+    .nav-ripple{ display:none; }
+  }
+  @media (prefers-reduced-motion:reduce){ .press, .toast, .live-notice{ transition:none; animation:none; } .track-dot{ animation:none !important; } .cta-shine::after{ animation:none; display:none; } .led-seq > span{ animation:none; } .abort-yellow{ animation:none; opacity:1; } .abort-shake{ animation:none; } }
+  /* 1/11: Pit Swipe. Easter egg: donuts (la carta gira, fumo), pioggia vera (gocce e tergicristallo). Solo transform e opacity. */
+  .ps-donut{ animation:psdonut 1.4s cubic-bezier(.3,.1,.3,1) both; }
+  @keyframes psdonut{ from{ transform:rotate(0); } to{ transform:rotate(720deg); } }
+  .ps-smoke{ position:absolute; left:50%; top:50%; width:180px; height:180px; margin:-90px 0 0 -90px; border-radius:50%; pointer-events:none;
+    background:radial-gradient(circle, rgba(220,220,230,.45), transparent 70%); animation:pssmoke 1.4s ease-out both; }
+  .ps-smoke2{ animation-delay:.35s; }
+  @keyframes pssmoke{ 0%{ transform:scale(.4); opacity:.8; } 100%{ transform:scale(2.4); opacity:0; } }
+  .ps-drop{ position:absolute; top:0; width:2px; height:18px; border-radius:2px; background:rgba(150,190,255,.6); animation:psrain .8s linear infinite; }
+  @keyframes psrain{ from{ transform:translateY(-30px); } to{ transform:translateY(520px); } }
+  .ps-wiper{ position:absolute; left:50%; bottom:-8px; width:3px; height:72%; border-radius:2px; background:rgba(230,230,235,.55); transform-origin:bottom center; animation:pswipe 1.6s ease-in-out infinite; }
+  @keyframes pswipe{ 0%,100%{ transform:rotate(-58deg); } 50%{ transform:rotate(58deg); } }
+  /* Launch control (tieni premuto il logo): LED e contagiri; il muretto risponde (la mini Pit Board si gira). */
+  .ps-launch-zoom{ animation:pslaunch .7s cubic-bezier(.5,0,.2,1) both; }
+  @keyframes pslaunch{ 0%{ transform:scale(1); opacity:1; } 60%{ transform:scale(1.08); opacity:.9; } 100%{ transform:scale(1); opacity:1; } }
+  .ps-flip{ animation:psflip .5s ease-out both; }
+  @keyframes psflip{ from{ transform:rotateX(90deg); opacity:.2; } to{ transform:rotateX(0); opacity:1; } }
+  .ps-wave i{ display:inline-block; width:3px; height:16px; margin-right:2px; border-radius:2px; background:#4C8DFF; animation:pswave .7s ease-in-out infinite; }
+  @keyframes pswave{ 0%,100%{ transform:scaleY(.3); } 50%{ transform:scaleY(1); } }
+  @media (prefers-reduced-motion:reduce){ .ps-donut, .ps-smoke, .ps-drop, .ps-wiper, .ps-launch-zoom, .ps-flip, .ps-wave i{ animation:none; } .ps-smoke, .ps-drop, .ps-wiper{ display:none; } }
+  .ps-led{ opacity:.2; animation:psled .3s ease-out both; }
+  @keyframes psled{ from{ opacity:.2; } to{ opacity:1; } }
+  @media (prefers-reduced-motion:reduce){ .ps-led{ animation:none; opacity:1; } }
+
+/* 2/11: schermata del campione del mondo (ChampionTakeover): solo transform e opacity. */
+.champ-one{opacity:0;transform:scale(1.6);animation:champIn .7s .2s cubic-bezier(.2,.8,.2,1) forwards}
+.champ-rise{opacity:0;animation:champRise .6s .7s cubic-bezier(.2,.8,.2,1) forwards}
+.champ-fade1{opacity:0;animation:champFade .4s 1.1s forwards}
+.champ-slide{opacity:0;transform:translateX(-40px);animation:champIn .45s 1.3s forwards}
+.champ-pop{opacity:0;transform:scale(.6);animation:champPop .35s 1.7s forwards}
+.champ-up{opacity:0;transform:translateY(16px);animation:champIn .4s 2s forwards}
+.champ-btn{opacity:0;animation:champFade .4s 2.8s forwards}
+.champ-conf{opacity:0;animation-name:champFall;animation-timing-function:linear;animation-fill-mode:forwards}
+@keyframes champIn{to{opacity:1;transform:none}}
+@keyframes champRise{from{opacity:0;transform:translate(-50%,80px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes champFade{to{opacity:1}}
+@keyframes champPop{70%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
+@keyframes champFall{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:.9;transform:translateY(760px) rotate(540deg)}}
+@media (prefers-reduced-motion: reduce){
+  .champ-one,.champ-fade1,.champ-slide,.champ-pop,.champ-up,.champ-btn{animation:none!important;opacity:1!important;transform:none!important}
+  .champ-rise{animation:none!important;opacity:1!important}
+  .champ-conf{display:none}
+}
+
+/* 4/11 (video di Edoardo, "Bookmark Save"): il segnalibro si allunga e torna al suo posto quando salvi. */
+.bm-pop{animation:bmPop .42s cubic-bezier(.3,1.6,.5,1);transform-origin:50% 0}
+@keyframes bmPop{0%{transform:scale(1,1)}35%{transform:scale(.85,1.35)}70%{transform:scale(1.1,.9)}100%{transform:scale(1,1)}}
+@media (prefers-reduced-motion: reduce){.bm-pop{animation:none}}
+
+/* 4/11 (video di Edoardo): micro-animazioni. Solo transform e opacity; ferme con "Rimuovi animazioni". */
+.roll-in{animation:rollIn .55s cubic-bezier(.2,.9,.3,1.25) backwards}
+@keyframes rollIn{from{transform:translateY(70%);opacity:0}70%{transform:translateY(-8%);opacity:1}to{transform:none;opacity:1}}
+.poll-fill{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.poll-grow{animation:pollGrow .7s cubic-bezier(.2,.8,.2,1) backwards}
+@keyframes pollGrow{from{transform:scaleX(0)}}
+.knob-face{transition:transform .42s cubic-bezier(.34,1.56,.64,1)}
+.seg-move{transition:transform .45s cubic-bezier(.3,1.4,.5,1)}
+.seg-stretch{animation:segStretch .45s ease}
+@keyframes segStretch{40%{transform:scaleX(1.18)}}
+.warn-tri{animation:warnPop .5s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes warnPop{from{transform:scale(0);opacity:0}}
+.warn-ring{position:absolute;left:50%;top:55%;width:28px;height:28px;margin:-14px 0 0 -14px;border:2px solid currentColor;border-radius:50%;opacity:0;animation:warnRing 1.6s ease-out infinite}
+.warn-ring2{animation-delay:.8s}
+@keyframes warnRing{0%{transform:scale(.4);opacity:.9}100%{transform:scale(1.8);opacity:0}}
+.push3d-cap{transition:transform .14s ease}
+.push3d-ring{transition:opacity .25s ease}
+.payfail-wrap{animation:pfFade 2.3s both}
+@keyframes pfFade{0%{opacity:0}8%{opacity:1}88%{opacity:1}100%{opacity:0}}
+.payfail-card{animation:pfFlip 2.3s cubic-bezier(.4,.1,.2,1) both}
+@keyframes pfFlip{0%,15%{transform:rotateY(0)}35%,68%{transform:rotateY(180deg)}88%,100%{transform:rotateY(360deg)}}
+.skel{display:block;background:rgba(255,255,255,.09);border-radius:6px;animation:skelPulse 1.6s ease-in-out infinite}
+@keyframes skelPulse{0%,100%{opacity:.5}50%{opacity:1}}
+@media (prefers-reduced-motion: reduce){
+  .poll-fill,.knob-face,.seg-move,.push3d-cap,.push3d-ring{transition:none}
+  .roll-in,.poll-grow,.seg-stretch,.warn-tri,.skel,.payfail-card,.cal-drop{animation:none}
+  .warn-ring{display:none}
+}
+
+/* 7/11: calendario della data di nascita (si apre sotto al campo) e rotella dell'anno senza barra. */
+.cal-drop{animation:calDrop .2s ease both;transform-origin:50% 0}
+@keyframes calDrop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
+.year-wheel{scrollbar-width:none}
+.year-wheel::-webkit-scrollbar{display:none}
+
+/* 7/11 (video di Edoardo, "Gooey Drop"): la goccia cade, si schiaccia e si allarga nella pillola della notifica. */
+.gd-dot{animation:gdDrop .6s cubic-bezier(.3,.7,.4,1) both}
+@keyframes gdDrop{0%{transform:translateY(-70px) scale(.75,1.15);opacity:0}50%{transform:translateY(0) scale(.75,1.15);opacity:1}68%{transform:scale(1.18,.82)}86%{transform:scale(.96,1.04)}100%{transform:none;opacity:1}}
+.gd-bg{animation:gdSpread .55s .4s cubic-bezier(.3,1.25,.5,1) both}
+@keyframes gdSpread{0%{transform:scaleX(.14);opacity:0}20%{opacity:1}100%{transform:none;opacity:1}}
+.gd-txt{animation:gdFade .3s .75s ease both}
+@keyframes gdFade{from{opacity:0;transform:translateX(-6px)}}
+@media (prefers-reduced-motion: reduce){ .gd-dot,.gd-bg,.gd-txt{animation:none} }
+
+/* 7/11: notizie. Luce del colore della notizia che cambia piano (due strati, solo opacity), ULTIM'ORA che pulsa,
+   articolo che entra salendo. */
+.news-amb{transition:opacity .7s ease}
+/* 8/11: la notizia al centro a fuoco (news-center, messa dall'IntersectionObserver della Home), le altre più piccole e
+   spente; si accende solo quando la Home ha scelto la notizia a fuoco (focus-on), così non resta mai tutto spento. */
+[data-home].focus-on [data-news-row], [data-home].focus-on .news-focus{ scale:.93; opacity:.5; transition:scale .28s ease, opacity .28s ease; }
+[data-home].focus-on .news-center{ scale:1; opacity:1; }
+.brk-dot{animation:brkPulse 1.4s ease-in-out infinite}
+@keyframes brkPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+.article-in{animation:articleIn .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes articleIn{from{opacity:0;transform:translateY(22px)}}
+@media (prefers-reduced-motion: reduce){ .brk-dot,.article-in{animation:none} .news-amb,[data-home].focus-on [data-news-row],[data-home].focus-on .news-focus{transition:none} }
+/* 29/11 (Edoardo: "carica altre dieci, a carosello: sfocate, la prima fa zoom in avanti e poi quella dopo a seguire"):
+   ogni notizia nuova arriva da lontano, sfocata, e si mette a fuoco venendo avanti; le dieci partono una dopo l'altra
+   (ritardo nello stile). Il blur è voluto da Edoardo: dura 0,6 s e solo sulle notizie appena caricate. */
+.news-in{animation:newsIn .62s cubic-bezier(.16,.84,.24,1) both}
+@keyframes newsIn{0%{opacity:0;filter:blur(10px);transform:perspective(700px) translateZ(-170px) translateY(16px)}60%{opacity:1;filter:blur(1.5px)}100%{opacity:1;filter:blur(0);transform:none}}
+@media (prefers-reduced-motion: reduce){ .news-in{animation:none} }
+
+/* 1/12 Copertine dei GP (grafica "B&T: Copertine GP" di Edoardo, ui/CopertinaGP.jsx): stessi valori e animazioni della
+   grafica, con le classi prefissate "gpc-". Il blur dell'entrata è voluto da Edoardo (come per le notizie): dura 0,6-0,8 s
+   e solo all'apertura o al tocco. Con "Rimuovi animazioni" tutto fermo. */
+.gpc{position:relative;height:300px;border-radius:18px;overflow:hidden;background:#0B0C14;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;isolation:isolate;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.gpc:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.gpc-run{position:absolute;inset:0}
+.gpc-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.gpc-bg{position:absolute;inset:0;z-index:-3}
+.gpc-motif{position:absolute;right:0;top:-6px;width:66%;aspect-ratio:200/140;z-index:-2;overflow:visible;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 30%),linear-gradient(180deg,#000 60%,transparent 98%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent 0,#000 30%),linear-gradient(180deg,#000 60%,transparent 98%);mask-composite:intersect}
+.gpc-fade{position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,transparent 0,transparent 46%,rgba(11,12,20,.5) 60%,rgba(11,12,20,.88) 74%,#0B0C14 88%)}
+.gpc-txt{position:absolute;left:18px;top:18px;right:18px}
+.gpc-yr{font:italic 900 46px/1 "Titillium Web","Arial Black",Impact,sans-serif;letter-spacing:-1px;color:transparent;-webkit-text-stroke:1.5px rgba(255,255,255,.9);margin:6px 0 62px}
+.gpc-nm{font:italic 900 30px/1 "Titillium Web","Arial Black",Impact,sans-serif;letter-spacing:-1px;text-transform:uppercase;text-shadow:0 2px 12px rgba(0,0,0,.45)}
+.gpc-gpx{font:italic 900 30px/1.05 "Titillium Web","Arial Black",Impact,sans-serif;letter-spacing:-.5px;color:transparent;-webkit-text-stroke:1.4px #fff}
+.gpc-chips{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.gpc-chip{font-size:11px;font-weight:700;border:1px solid rgba(255,255,255,.5);border-radius:99px;padding:4px 10px;background:rgba(11,12,20,.35)}
+.gpc-chip.gpc-w{background:#fff;color:#111;border-color:#fff}
+.gpc-chip.gpc-live{background:#FF1801;color:#fff;border-color:#FF1801}
+.gpc-city{position:absolute;left:0;right:0;bottom:0;height:70px}
+.gpc-city path{fill:rgba(150,160,190,.09)}
+.gpc-line{position:absolute;left:12px;right:12px;bottom:14px;height:2px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);border-radius:2px;box-shadow:0 0 10px rgba(255,255,255,.35)}
+.gpc-run .gpc-motif{animation:gpcM .8s cubic-bezier(.2,.8,.2,1) both}
+.gpc-run .gpc-yr,.gpc-run .gpc-nm,.gpc-run .gpc-gpx,.gpc-run .gpc-chips{animation:gpcT .6s cubic-bezier(.2,.8,.2,1) both}
+.gpc-run .gpc-nm{animation-delay:.08s}.gpc-run .gpc-gpx{animation-delay:.16s}.gpc-run .gpc-chips{animation-delay:.26s}
+.gpc-run .gpc-city{animation:gpcC .7s .15s cubic-bezier(.2,.8,.2,1) both;transform-origin:bottom}
+.gpc-run .gpc-line{animation:gpcL .6s .35s ease-out both}
+@keyframes gpcM{from{transform:translate(40px,-20px) scale(.88) rotate(5deg);filter:blur(14px);opacity:0}to{transform:none;filter:none;opacity:1}}
+@keyframes gpcT{from{transform:translateY(12px) rotate(2deg);filter:blur(10px);opacity:0}to{transform:none;filter:none;opacity:1}}
+@keyframes gpcC{from{transform:scaleY(0);opacity:0}to{transform:none;opacity:1}}
+@keyframes gpcL{from{transform:scaleX(0)}to{transform:none}}
+.gpc-float{animation:gpcF 5s ease-in-out infinite}
+@keyframes gpcF{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.gpc *{animation:none!important}}
+/* 1/12 Griglia dell'Avvento: la casella aperta sale dal basso */
+.adv-up{animation:advUp .32s cubic-bezier(.2,.8,.2,1) both}
+@keyframes advUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+
+/* 13/12: menù della pressione lunga sulle schede (BottomNav, TabMenu): opacità e un piccolo scatto dal basso, 170 ms.
+   Con "Rimuovi animazioni" niente movimento. */
+@keyframes tabmenuin { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+.tabmenu { animation: tabmenuin .17s cubic-bezier(.2,.8,.2,1) both; }
+.tabmenu-row:focus-visible { outline: 2px solid rgba(255,255,255,.55); outline-offset: -2px; border-radius: 12px; background: rgba(255,255,255,.08); }
+@media (prefers-reduced-motion: reduce) { .tabmenu { animation: none; } }
+
+/* 19/12 scheda pilota (design "Sector 4: Scheda pilota"): solo transform e opacità; con "Rimuovi animazioni" ferma. */
+@keyframes dpsheet { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+@keyframes dpup { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes dpnum { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+@keyframes dppop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+@keyframes dpbar { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes dpstripe { 0% { transform: translateX(-80px); } 60%, 100% { transform: translateX(480px); } }
+.dp-sheet { animation: dpsheet .5s cubic-bezier(.23,1,.32,1) both; }
+.dp-up { animation: dpup .4s ease both; }
+.dp-num { animation: dpnum .7s cubic-bezier(.23,1,.32,1) .15s both; }
+.dp-pop { animation: dppop .5s cubic-bezier(.34,1.56,.64,1) both; }
+.dp-bar { transform-origin: left center; animation: dpbar .4s ease both; }
+.dp-stripe { animation: dpstripe 3.2s ease-in-out 1s infinite; }
+@media (prefers-reduced-motion: reduce) { .dp-sheet, .dp-up, .dp-num, .dp-pop, .dp-bar { animation: none; } .dp-stripe { display: none; } }
+
+/* 19/12 bottone "Elimina definitivamente" (animazione allegata da Edoardo): coperchio che si apre, foglio che cade nel
+   cestino, luce che scorre mentre lavora, spunta che scatta alla fine. Con "Rimuovi animazioni" tutto fermo. */
+@keyframes dellid { 0%, 100% { transform: none; } 30%, 55% { transform: translateY(-2px) rotate(-24deg); } }
+@keyframes delpaper { 0%, 20% { opacity: 0; transform: translateY(-4px); } 35% { opacity: 1; } 70% { opacity: 1; transform: translateY(11px); } 80%, 100% { opacity: 0; transform: translateY(12px); } }
+@keyframes delsweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes delpop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+.del-lid { transform-box: fill-box; transform-origin: 15% 100%; animation: dellid 1.2s ease-in-out infinite; }
+.del-paper { animation: delpaper 1.2s ease-in infinite; }
+.del-sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.16), transparent); animation: delsweep 1.4s ease-in-out infinite; pointer-events: none; }
+.del-pop { animation: delpop .35s cubic-bezier(.34,1.56,.64,1) both; }
+@media (prefers-reduced-motion: reduce) { .del-lid, .del-paper, .del-sweep, .del-pop { animation: none; } .del-paper, .del-sweep { display: none; } }
