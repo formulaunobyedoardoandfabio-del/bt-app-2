@@ -5,6 +5,8 @@
   "buildCommand": "CI=false DISABLE_ESLINT_PLUGIN=true GENERATE_SOURCEMAP=false NODE_OPTIONS=--max-old-space-size=6144 npm run build",
   "outputDirectory": "build",
   "rewrites": [
+    { "source": "/api/highlights", "destination": "/api/public-data?kind=highlights" },
+    { "source": "/api/meteo", "destination": "/api/public-data?kind=meteo" },
     { "source": "/schermo", "destination": "/index.html" }
   ],
   "headers": [
