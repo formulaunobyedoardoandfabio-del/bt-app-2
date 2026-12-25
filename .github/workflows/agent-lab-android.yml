@@ -1,0 +1,102 @@
+name: Sector 4 - Agent Lab Android
+
+on:
+  push:
+    branches: [sector4-agent-lab]
+    paths:
+      - '**'
+      - '.github/workflows/agent-lab-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-emulator:
+    name: Build and launch Sector 4 in Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout tappa-3 test branch
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build React app
+        env:
+          CI: 'false'
+          DISABLE_ESLINT_PLUGIN: 'true'
+          GENERATE_SOURCEMAP: 'false'
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build
+
+      - name: Generate Android debug project
+        env:
+          BT_ADMOB_TEST: '1'
+          BUILD_NUMBER: '1'
+        run: |
+          npx cap add android
+          npx cap sync android
+          python3 scripts/prepare_android.py
+          chmod +x android/gradlew
+
+      - name: Build debug APK
+        run: cd android && ./gradlew assembleDebug --no-daemon
+
+      - name: Boot emulator and smoke-test app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: |
+            mkdir -p test-results
+            adb wait-for-device
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -c
+            adb shell monkey -p com.bt.formula1 1
+            sleep 35
+            adb shell pidof com.bt.formula1
+            adb shell dumpsys activity activities > test-results/activities.txt
+            adb shell uiautomator dump /sdcard/window.xml || true
+            adb pull /sdcard/window.xml test-results/window.xml || true
+            adb shell screencap -p /sdcard/sector4-home.png
+            adb pull /sdcard/sector4-home.png test-results/sector4-home.png
+            adb logcat -d > test-results/logcat.txt
+            grep -E 'mResumedActivity|topResumedActivity' test-results/activities.txt | grep -q 'com.bt.formula1'
+            if grep -E 'FATAL EXCEPTION|Fatal signal [0-9]+' test-results/logcat.txt; then
+              echo 'Crash Android rilevato: vedi logcat nell artefatto.'
+              exit 1
+            fi
+            test -s test-results/sector4-home.png
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sector4-agent-lab-evidence
+          path: |
+            test-results/
+            android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+          retention-days: 7
