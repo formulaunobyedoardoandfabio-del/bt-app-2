@@ -2455,3 +2455,12 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Prove aggiornate: run89-accesso (nuovo comportamento), run157-enzo (`[data-login-guest]`), run155 (la freccia non c'è più, si esce con Annulla); `welcome` in helpers.js non scrive più `bt-entry`.
 - Da configurare: niente. `tools/disegni2jsx.py` genera ancora le vecchie schede se rieseguito: non rilanciarlo.
 - Verified: `node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run89-accesso run157-enzo run155-completa-iscrizione run13 run85-duolingo run102-premium run142-google-github run31-account`
+
+
+## Sector 4 Agent Lab gratuito (25/12)
+- Aggiunto `tools/sector4-agent-lab.js`: genera 100 personas simulate in 4 gruppi da 25, valutazione euristica da segnali statici, inventario dei test e rapporto Markdown in `test/logs/sector4-agent-lab-report.md` (cartella ignorata da Git).
+- Opzioni: nessuna (solo analisi statica), `--unit` (test unitari in sequenza), `--browser` (build pagina locale + piccolo gruppo E2E Playwright in sequenza, solo se TypeScript/Playwright/Chromium sono già installati).
+- Aggiunta guida `docs/sector4-agent-lab/README.md`.
+- Nessuna dipendenza aggiunta, nessuna API AI, nessuna chiamata di rete nel runner, nessun emulatore, nessuna build Android. Le personas sono simulate e non sostituiscono utenti umani.
+- Disattivato il trigger push del workflow Android e impostato il job su `if: false`, così il branch non avvia build/emulatori. Non lanciare manualmente workflow.
+- Verifica locale non eseguita in questa sessione: l'ambiente GitHub remoto è stato usato solo per aggiornare il branch. Nessun workflow di test è stato avviato intenzionalmente.
