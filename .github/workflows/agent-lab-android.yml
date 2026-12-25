@@ -1,6 +1,6 @@
 # Disattivato per il laboratorio gratuito: non avviare build Android o emulatori.
 # Il workflow resta archiviato, ma non parte sui push e il job manuale e' sempre saltato.
-name: Sector 4 - Agent Lab Android (disattivato)
+name: "Sector 4 - Agent Lab Android (disattivato)"
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   android-emulator:
     if: false
-    name: Disattivato: nessun runner, build o emulatore
+    name: "Disattivato: nessun runner, build o emulatore"
     runs-on: ubuntu-latest
     steps:
       - run: echo "Workflow disattivato per evitare consumi e costi."
