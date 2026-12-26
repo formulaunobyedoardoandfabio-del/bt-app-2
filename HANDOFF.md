@@ -2514,3 +2514,7 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
 - Verified: `node test/build-test.js && node test/e2e/run164-ghost-schermo-intero.js && node test/unit/ghost.test.js && JOBS=2 bash test/logs/run-some.sh run21 run22 run130-contagiri run74-chat-link run69-richieste run70-sistemazioni`
 - 26/12: Ghost Lap tutto in inglese (pagina, duello, replay, quadranti, vista a tutto schermo), numeri secondo la lingua; italiano invariato.
 - 26/12: la sigla pilota GAS (Gasly) non è una parola italiana: la prova inglese (run164 caso j, da scrivere) deve escluderla.
+- 26/12: run164 completa (14 casi). Dalle prove: corsie più alte a 360x540, freno 40 px, minimappa 46 px, metri sempre col punto
+  delle migliaia ("1.201 m", prima "1201 m"), focus di ritorno anche col tasto indietro, scritta nera sul chip acceso, cursore più
+  leggero col telefono lento, chiavi `ghost.*` col trattino basso. Seguito: chip della pagina sotto i 44 px; a 480 px di altezza le
+  tacche di gas e marcia si toccano. Verified: `node test/e2e/run164-ghost-schermo-intero.js` → `14 passati, 0 falliti`.
