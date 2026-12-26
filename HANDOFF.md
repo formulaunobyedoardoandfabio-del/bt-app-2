@@ -2518,3 +2518,7 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   delle migliaia ("1.201 m", prima "1201 m"), focus di ritorno anche col tasto indietro, scritta nera sul chip acceso, cursore più
   leggero col telefono lento, chiavi `ghost.*` col trattino basso. Seguito: chip della pagina sotto i 44 px; a 480 px di altezza le
   tacche di gas e marcia si toccano. Verified: `node test/e2e/run164-ghost-schermo-intero.js` → `14 passati, 0 falliti`.
+- 26/12 sera (correzioni A dopo la revisione): in orizzontale e ruotata ogni corsia ha la sua riga d'intestazione sopra il grafico
+  (prima copriva le frenate di RUS a T1-T3), velocità più alta (grafico 86 px a 740x360, 122 px a 915x412); lettura e titolo su una
+  riga anche ruotata a 320x480; comandi spenti grigi; fasce del freno piene (Audi 3,13:1); asse della pagina "+0,88"; corsie e
+  minimappa con role slider; "MARCIA · 1-8", "Braking zone B1", "THROTTLE". Verified: run164 casi a-k, m, n (il caso l è del job B).

@@ -7580,14 +7580,16 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   const lanesK = ["speed", "delta", ...GF_CH.filter(([, k]) => chOf(k).some(Boolean)).map(([n]) => n)];
   const missing = GF_CH.flatMap(([, k, name]) => { const [a, b] = chOf(k), nm = name(); return a && b ? [] : !a && !b ? [nm] : [`${nm} (${a ? IB.code : IA.code})`]; });
   // Misure (px) dalla finestra: barre fisse, corsie divise con minimi e pesi; la velocità è sempre la più grande.
-  const pad = 6, gut = 36, topH = 48, winH = wide ? 0 : 48, miniH = 48, readH = wide ? 26 : 58, tickH = 14, gap = wide ? 2 : 3;
-  const missH = (wide ? 15 : 28) + (missing.length ? 13 : 0) + 4, strip = !wide && SH >= 640 ? 44 : 0, hdr = wide ? 0 : 15;
+  // In orizzontale (e ruotata) l'intestazione di ogni corsia ha la sua riga sopra il grafico, come in verticale (26/12:
+  // prima stava sopra i dati e copriva le frenate di T1-T3): righe fisse più basse e lo spazio in più va alla velocità.
+  const pad = 6, gut = 36, topH = wide ? 46 : 48, winH = wide ? 0 : 48, miniH = wide ? 46 : 48, readH = wide ? 20 : 58, tickH = wide ? 12 : 14, gap = wide ? 0 : 3;
+  const missH = (wide ? 14 : 32) + (missing.length ? 13 : 0), strip = !wide && SH >= 640 ? 44 : 0, hdr = wide ? 10 : 15;
   // In verticale il freno ha 40 px (sotto l'intestazione due fasce con il codice leggibile); prima si arriva a MID (a
   // 360x540: velocità 100, distacco e gas 44, marcia 48), poi il resto va a pesi. Gli spazi sono uno per corsia: c'è
-  // anche quello prima della riga dei metri.
-  const MIN = { speed: wide ? 70 : 80, delta: wide ? 24 : 32, thr: wide ? 24 : 32, brk: wide ? 32 : 40, gear: wide ? 24 : 32 };
-  const WT = wide ? { speed: .45, delta: .15, thr: .15, brk: .07, gear: .18 } : { speed: .5, delta: .14, thr: .14, brk: .04, gear: .18 };
-  const MID = wide ? MIN : { speed: 100, delta: 44, thr: 44, brk: 40, gear: 48 };
+  // anche quello prima della riga dei metri. Le misure comprendono la riga dell'intestazione.
+  const MIN = wide ? { speed: 66, delta: 28, thr: 28, brk: 32, gear: 28 } : { speed: 80, delta: 32, thr: 32, brk: 40, gear: 32 };
+  const WT = wide ? { speed: .7, delta: .07, thr: .07, brk: .04, gear: .12 } : { speed: .5, delta: .14, thr: .14, brk: .04, gear: .18 };
+  const MID = wide ? { speed: 90, delta: 30, thr: 30, brk: 33, gear: 30 } : { speed: 100, delta: 44, thr: 44, brk: 40, gear: 48 };
   const T = SH - topH - winH - miniH - readH - missH - tickH - strip - gap * lanesK.length;
   const msum = lanesK.reduce((s, k) => s + MIN[k], 0), wsum = lanesK.reduce((s, k) => s + WT[k], 0), fix = lanesK.includes("brk") ? 32 : 0;
   const midsum = lanesK.reduce((s, k) => s + MID[k], 0), grow = k => T >= midsum ? MID[k] + (T - midsum) * WT[k] / wsum : MIN[k] + (MID[k] - MIN[k]) * (T - msum) / (midsum - msum);
@@ -7664,53 +7666,67 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   const rv = Lp => cur == null ? null : { v: Math.round(BtGhost.at(Lp, "v", cur)), thr: BtGhost.has(Lp, "thr") ? Math.round(BtGhost.at(Lp, "thr", cur)) : null, g: BtGhost.stepAt(Lp, "g", cur), brk: BtGhost.stepAt(Lp, "brk", cur) };
   const RA = rv(A), RB = rv(B), dt = cur == null ? null : BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur);
   const gearTxt = g => g == null ? "–" : gfGear(g);
-  const readLine = (I, r) => <span data-ghost-read={I === IA ? "A" : "B"} data-v={r.v} data-g={r.g == null ? "" : r.g} data-thr={r.thr == null ? "" : r.thr} data-brk={r.brk == null ? "" : r.brk} style={{ whiteSpace: "nowrap" }}><b style={{ color: gfTint(I.color, 4.5) }}>{I.code}</b> {r.v} km/h · {gearTxt(r.g)} · {tl("ghost.full_thr", "gas")} {r.thr == null ? "–" : r.thr + "%"}{r.brk == null ? ` · ${tl("ghost.full_brk", "freno")} –` : r.brk >= .5 ? ` · ${tl("ghost.full_brk", "freno")}` : ""}</span>;
+  // Lettura su una riga in orizzontale (G9): ogni pezzo con white-space esplicito (App.css dà "text-wrap: pretty" a
+  // ogni span e lo farebbe andare a capo) e chiavi diverse dal suggerimento. Sui lati corti (ruotata a 320 px) restano
+  // i valori senza "distacco" e "km/h": nomi e unità sono nelle intestazioni delle corsie.
+  const nw = { whiteSpace: "nowrap" }, rTight = wide && SW < 640, rShort = wide && SW < 800;
+  const readLine = (I, r) => <span key={I === IA ? "rA" : "rB"} data-ghost-read={I === IA ? "A" : "B"} data-v={r.v} data-g={r.g == null ? "" : r.g} data-thr={r.thr == null ? "" : r.thr} data-brk={r.brk == null ? "" : r.brk} style={nw}><b style={{ color: gfTint(I.color, 4.5), ...nw }}>{I.code}</b> {r.v}{rTight ? "" : " km/h"} · {gearTxt(r.g)} · {tl("ghost.full_thr", "gas")} {r.thr == null ? "–" : r.thr + "%"}{r.brk == null ? ` · ${tl("ghost.full_brk", "freno")} –` : r.brk >= .5 ? ` · ${tl("ghost.full_brk", "freno")}` : ""}</span>;
   const ctl = { className: "press gf-ctl", onPointerDown: stop };
   const btnS = (on, extra) => ({ minWidth: 44, height: 44, padding: "0 8px", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", background: on ? C.accent : "rgba(255,255,255,.06)", border: `${on ? 2 : 1}px solid ${on ? "#fff" : C.border}`, color: on ? gfOn(C.accent) : "#fff", fontFamily: F_HEAD, fontWeight: on ? 900 : 700, fontSize: 12.5, ...extra });
+  // Comando spento: icona grigia (#8E8E96, 6,4:1 sul nero) e bordo più tenue; prima il bianco in linea copriva il grigio.
+  const offC = off => off ? { color: "#8E8E96", border: "1px solid rgba(255,255,255,.05)" } : {};
   const chipOn = (a, b) => Math.abs(a - d0) <= 1 && Math.abs(b - d1) <= 1;
   const chipName = { lap: tl("ghost.full_win_lap", "GIRO"), s1: "S1", s2: "S2", s3: "S3" };
   const winBar = <>
     {chipsW.map(([k, a, b]) => <button key={k} {...ctl} data-ghost-win={k} aria-pressed={chipOn(a, b) ? "true" : "false"} onClick={() => setWin(a, b)} style={btnS(chipOn(a, b))}>{chipName[k]}</button>)}
-    <button {...ctl} data-ghost-zoom="out" aria-label={tl("ghost.full_zoom_out", "Riduci")} disabled={w >= L} onClick={() => zoom("out")} style={btnS(false)}><GfIcon n="minus" /></button>
-    <button {...ctl} data-ghost-zoom="in" aria-label={tl("ghost.full_zoom_in", "Ingrandisci")} disabled={w <= GF_MIN} onClick={() => zoom("in")} style={btnS(false)}><GfIcon n="plus" /></button>
+    <button {...ctl} data-ghost-zoom="out" aria-label={tl("ghost.full_zoom_out", "Riduci")} disabled={w >= L} onClick={() => zoom("out")} style={btnS(false, offC(w >= L))}><GfIcon n="minus" /></button>
+    <button {...ctl} data-ghost-zoom="in" aria-label={tl("ghost.full_zoom_in", "Ingrandisci")} disabled={w <= GF_MIN} onClick={() => zoom("in")} style={btnS(false, offC(w <= GF_MIN))}><GfIcon n="plus" /></button>
   </>;
   const title = tl("ghost.full_title", "{a} vs {b} · {place}", { a: IA.code, b: IB.code, place });
   const miss0 = tl("ghost.full_missing", "Non nei dati: giri motore, DRS, pressione del freno, sterzo, temperature delle gomme");
   const missTxt = missing.length ? miss0 + ". " + tl("ghost.full_missing_more", "In questi giri manca anche: {list}.", { list: missing.join(", ") }) : miss0;
   const laneName = { speed: tl("ghost.full_lane_speed", "VELOCITÀ"), delta: tl("ghost.full_lane_delta", "DISTACCO DI {b} DA {a}", { a: IA.code, b: IB.code }), thr: tl("ghost.full_lane_thr", "GAS"), brk: tl("ghost.full_lane_brk", "FRENO"), gear: tl("ghost.full_lane_gear", "MARCIA") };
-  const laneUnit = { speed: "km/h", delta: "s", thr: "%", brk: tl("ghost.full_unit_brk", "acceso/spento"), gear: tl("ghost.full_unit_gear", "marcia 1-8") };
-  const laneAria = k => tl("ghost.full_lane_aria", "{name} di {a} e {b}, dato vero", { name: laneName[k], a: IA.code, b: IB.code });
+  const laneUnit = { speed: "km/h", delta: "s", thr: "%", brk: tl("ghost.full_unit_brk", "acceso/spento"), gear: tl("ghost.full_unit_gear", "1-8") };
+  // Canale che manca in un solo giro: lo dicono l'intestazione e il nome della corsia per chi usa il lettore di schermo.
+  const naOf = k => { const [hA, hB] = k === "speed" || k === "delta" ? [true, true] : chOf(k === "gear" ? "g" : k); return hA && hB ? "" : tl("ghost.full_lane_na", "{code}: non nei dati", { code: (!hA ? IA : IB).code }); };
+  const laneAria = k => (k === "delta" ? tl("ghost.full_lane_aria_delta", "{name}, dato vero", { name: laneName[k] }) : tl("ghost.full_lane_aria", "{name} di {a} e {b}, dato vero", { name: laneName[k], a: IA.code, b: IB.code })) + (naOf(k) ? ". " + naOf(k) : "");
+  // Distacco: da che parte dello zero B è dietro (come dice la pagina), quando nella riga dell'intestazione c'è posto.
+  const deltaSide = tl("ghost.full_delta_side", "sopra lo 0 {b} è dietro", { b: IB.code });
+  const sideFits = (laneName.delta.length + deltaSide.length + 6) * (wide ? 5 : 5.6) + 62 <= plotW - 8;
   const realChip = tl("ghost.full_real", "DATO VERO");
   const txt = { fontFamily: F_BODY, fontSize: 9.5, fill: C.muted };
   // Etichette delle curve (bottoni da 44 px fuori dai grafici): diradate perché non si tocchino mai.
   const stripBtns = []; if (strip) { let last = -99; [...corners].sort((p, q) => p.d - q.d).forEach(c => { if (c.d < d0 || c.d > d1) return; const x = Math.max(0, Math.min(laneW - 44, X(c.d) - 22)); if (x >= last + 46) { stripBtns.push([c, x]); last = x; } }); }
   const ticksOf = (a, b, ph, steps) => { const st = steps.find(s => s * ph / (b - a) >= 16) || steps[steps.length - 1]; const out = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) out.push(v); return out; };
-  const distStep = [50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s / w * plotW >= 64) || 5000;
+  const distStep = [20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s / w * plotW >= 64) || 5000;   // a 100 m almeno 3 tacche
   const distTicks = []; for (let v = Math.ceil(d0 / distStep) * distStep; v <= d1; v += distStep) distTicks.push(v);
-  const yLabel = (y, s, key) => <text key={key} x={gut - 4} y={Math.max(8, y + 3)} textAnchor="end" {...txt}>{s}</text>;
+  // dx: nei grafici bassi (sotto 20 px) la tacca di sotto si sposta a sinistra, così "100"/"0" e "8"/"1" non si toccano.
+  const yLabel = (y, s, key, dx = 0) => <text key={key} x={gut - 4 - dx} y={Math.max(8, y + 3)} textAnchor="end" {...txt}>{s}</text>;
   const laneInner = (k, li) => {
     const D = draw[k], ph = D.ph, [hA, hB] = k === "speed" || k === "delta" ? [true, true] : chOf(k === "gear" ? "g" : k);
-    const note = !hA || !hB ? " · " + tl("ghost.full_lane_na", "{code}: non nei dati", { code: (!hA ? IA : IB).code }) : "";
+    const note = naOf(k) ? " · " + naOf(k) : "", side = k === "delta" && sideFits ? " · " + deltaSide : "";
     const trace = (who, Dd, col, dash) => Dd && <polyline data-ghost-trace={who} data-n={Dd.n} points={Dd.pts} fill="none" stroke={col} strokeWidth="1.6" strokeLinejoin="round" strokeDasharray={dash ? "5 3" : undefined} />;
+    // Intestazione sempre nella sua riga, sopra il grafico e mai sopra i dati (in orizzontale riga da 10 px).
     return (
       <>
-        <div data-ghost-lane-head="" style={{ position: wide ? "absolute" : "relative", left: wide ? gut + 4 : gut, top: 0, height: wide ? 14 : hdr, display: "flex", alignItems: "center", gap: 5, padding: wide ? "0 4px" : 0, borderRadius: 4, background: wide ? "rgba(11,11,14,.8)" : "transparent", zIndex: 1, pointerEvents: "none", whiteSpace: "nowrap", overflow: "hidden", maxWidth: plotW - 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, color: C.text }}>
-          <span>{laneName[k]} · {laneUnit[k]}{note}</span><span style={{ padding: "0 4px", borderRadius: 4, border: `1px solid ${alpha(C.gold, .6)}`, color: C.gold, fontSize: 8.5, letterSpacing: .4 }}>{realChip}</span>
+        <div data-ghost-lane-head="" style={{ position: "relative", left: gut, top: 0, height: hdr, display: "flex", alignItems: "center", gap: 5, padding: 0, borderRadius: 4, background: "transparent", pointerEvents: "none", whiteSpace: "nowrap", overflow: "hidden", maxWidth: plotW - 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: wide ? 9 : 10, lineHeight: wide ? "10px" : undefined, color: C.text }}>
+          <span style={nw}>{laneName[k]} · {laneUnit[k]}{side}{note}</span><span style={{ ...nw, flex: "0 0 auto", padding: wide ? "0 3px" : "0 4px", borderRadius: 4, border: `1px solid ${alpha(C.gold, .6)}`, color: C.gold, fontSize: wide ? 7.5 : 8.5, lineHeight: wide ? "8px" : undefined, letterSpacing: .4 }}>{realChip}</span>
         </div>
         <svg width={laneW} height={ph} style={{ display: "block" }} aria-hidden="true" {...(k === "speed" ? { "data-ymin": draw.ymin, "data-ymax": draw.ymax } : {})}>
           <defs><clipPath id={"gfc-" + k}><rect x={gut} y="0" width={plotW} height={ph} /></clipPath></defs>
           <rect data-ghost-plot="" x={gut} y="0" width={plotW} height={ph} fill={GF_BG} rx="3" />
           {k === "speed" && ticksOf(draw.ymin, draw.ymax, ph, [20, 40, 60, 100, 200]).map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v)}</g>)}
-          {k === "thr" && [0, 100].map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v)}</g>)}
-          {k === "gear" && (ph < 44 ? [1, 8] : [2, 4, 6, 8]).map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v)}</g>)}
+          {k === "thr" && [0, 100].map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v, ph < 20 && v === 0 ? 20 : 0)}</g>)}
+          {k === "gear" && (ph < 44 ? [1, 8] : [2, 4, 6, 8]).map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v, ph < 20 && v === 1 ? 10 : 0)}</g>)}
           {k === "delta" && <><line data-ghost-zero="" x1={gut} x2={gut + plotW} y1={D.Y(0)} y2={D.Y(0)} stroke="rgba(255,255,255,.3)" />{yLabel(D.Y(0), "0", "z")}{ph >= 40 && [D.mx, -D.mx].map(v => yLabel(D.Y(v) + (v > 0 ? 4 : -2), (v > 0 ? "+" : "−") + gfN(Math.abs(v), 2), "m" + v))}</>}
           {k === "brk" && [[IA, hA, Math.floor(ph / 4)], [IB, hB, Math.floor(ph * 3 / 4)]].map(([I, ok, y]) => <text key={I.code} x={gut - 4} y={y + 3} textAnchor="end" {...txt} fontWeight="700" fill={ok ? C.text : C.dim}>{I.code}</text>)}
           <g clipPath={`url(#gfc-${k})`}>
             {k === "speed" && corners.filter(c => c.d >= d0 && c.d <= d1).map(c => <line key={c.n} data-ghost-cmark={c.n} x1={X(c.d)} x2={X(c.d)} y1="0" y2={ph} stroke="rgba(255,255,255,.12)" strokeDasharray="2 3" />)}
-            {k === "speed" && !strip && (() => { let lastX = -99; return corners.filter(c => c.d >= d0 && c.d <= d1).sort((p, q) => p.d - q.d).map(c => { const x = X(c.d); if (x - lastX < 18) return null; lastX = x; return <text key={c.n} data-ghost-clabel={c.n} x={x} y="10" textAnchor="middle" {...txt} fill={C.muted}>{gfCorner(c)}</text>; }); })()}
+            {k === "speed" && !strip && (() => { let lastX = -99; return corners.filter(c => c.d >= d0 && c.d <= d1).sort((p, q) => p.d - q.d).map(c => { const x = X(c.d); if (x - lastX < 18 || x < gut + 9 || x > gut + plotW - 9) return null; lastX = x; return <text key={c.n} data-ghost-clabel={c.n} x={x} y="10" textAnchor="middle" {...txt} fill={C.muted}>{gfCorner(c)}</text>; }); })()}
             {k === "brk" ? <>
-              {D.B && <path data-ghost-trace="B" data-n={D.B.n} d={D.B.d} fill={same ? "none" : alpha(IBc, .85)} stroke={IBc} strokeWidth="1" strokeDasharray={same ? "3 2" : undefined} />}
-              {D.A && <path data-ghost-trace="A" data-n={D.A.n} d={D.A.d} fill={alpha(IAc, .85)} stroke={IAc} strokeWidth="1" />}
+              {/* fasce piene del colore schiarito (>= 3:1 per ogni scuderia, anche Audi): le due righe non si sovrappongono */}
+              {D.B && <path data-ghost-trace="B" data-n={D.B.n} d={D.B.d} fill={same ? "none" : IBc} stroke={IBc} strokeWidth="1" strokeDasharray={same ? "3 2" : undefined} />}
+              {D.A && <path data-ghost-trace="A" data-n={D.A.n} d={D.A.d} fill={IAc} stroke={IAc} strokeWidth="1" />}
             </> : k === "delta" ? <polyline data-ghost-trace="delta" data-n={D.n} data-mx={D.mx} points={D.pts} fill="none" stroke={C.gold} strokeWidth="1.6" strokeLinejoin="round" /> : <>{trace("B", D.B, IBc, same)}{trace("A", D.A, IAc, false)}</>}
             {k === "speed" && draw.dots && draw.dots.map((p, i) => <path key={i} data-ghost-sample={p.who} d={`M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`} stroke={p.col} strokeWidth="3.4" strokeLinecap="round" />)}
           </g>
@@ -7724,11 +7740,15 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   const lane = (k, li) => (
     <div key={k} data-ghost-lane={k} data-lane-kind="real" role="img" aria-label={laneAria(k)} style={{ position: "relative", height: hs[li], flex: "0 0 auto" }}>
       {inners[li]}
-      {cur != null && <div data-ghost-cursor="" data-d={cur} style={{ position: "absolute", left: X(cur) - 0.75, top: wide ? 0 : hdr, width: 1.5, height: draw[k].ph, background: "#fff", pointerEvents: "none" }} />}
+      {cur != null && <div data-ghost-cursor="" data-d={cur} style={{ position: "absolute", left: X(cur) - 0.75, top: hdr, width: 1.5, height: draw[k].ph, background: "#fff", pointerEvents: "none" }} />}
     </div>
   );
   const MW = SW - 2 * pad - 2 * 44 - 2 * 4, MX = d => d / L * MW;
-  const mini = useMemo(() => { let s = "", vlo = Infinity, vhi = -Infinity; A.v.forEach(v => { vlo = Math.min(vlo, v); vhi = Math.max(vhi, v); }); for (let i = 0; i < A.d.length; i += 2) s += MX(A.d[i]).toFixed(1) + "," + (miniH - 6 - (A.v[i] - vlo) / (vhi - vlo) * (miniH - 16)).toFixed(1) + " "; return s; }, [A, MW, miniH]);
+  const BH = 46;   // minimappa alta 46 px in ogni disposizione (più di 44)
+  const mini = useMemo(() => { let s = "", vlo = Infinity, vhi = -Infinity; A.v.forEach(v => { vlo = Math.min(vlo, v); vhi = Math.max(vhi, v); }); for (let i = 0; i < A.d.length; i += 2) s += MX(A.d[i]).toFixed(1) + "," + (BH - 4 - (A.v[i] - vlo) / (vhi - vlo) * (BH - 14)).toFixed(1) + " "; return s; }, [A, MW]);
+  // Titolo su una riga sola (anche ruotata a 320x480): se non c'è posto per i quadratini e il luogo, solo "RUS vs LEC"
+  // più piccolo; il titolo intero (col luogo) resta nel nome della vista (aria-label).
+  const titleRoom = SW - 2 * pad - 48 - (wide ? (chipsW.length + 2) * 48 : 0) - (portrait ? 48 : 0) - 4, titleCompact = titleRoom < 140;
   const miniCorners = (() => { let last = -99; return [...corners].sort((p, q) => p.d - q.d).filter(c => { const x = MX(c.d); if (x - last < 20) return false; last = x; return true; }); })();
   const stage = { position: "absolute", left: 0, top: 0, width: SW, height: SH, display: "flex", flexDirection: "column", transform: rot ? `translate(${vw}px, 0) rotate(90deg)` : "none", transformOrigin: "0 0" };
   return createPortal(
@@ -7738,17 +7758,18 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
       <div data-ghost-stage="" style={stage}>
         <div data-ghost-full-top="" style={{ height: topH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px` }}>
           <button {...ctl} ref={closeRef} data-ghost-full-close="" aria-label={tl("ghost.full_close", "Chiudi")} onClick={close} style={btnS(false, { padding: 0, width: 44 })}><GfIcon n="close" /></button>
-          <div data-ghost-full-title="" style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>
-            <span style={{ color: IAc }}>■</span> {IA.code} vs <span style={{ color: IBc }}>{same ? "▢" : "■"}</span> {IB.code} · {place}
+          <div data-ghost-full-title="" style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: titleCompact ? 12 : 15, color: C.text }}>
+            {titleCompact ? tl("ghost.full_title_short", "{a} vs {b}", { a: IA.code, b: IB.code }) : <><span style={{ color: IAc, ...nw }}>■</span> {IA.code} vs <span style={{ color: IBc, ...nw }}>{same ? "▢" : "■"}</span> {IB.code} · {place}</>}
           </div>
           {wide && <div style={{ display: "flex", gap: 4 }}>{winBar}</div>}
           {portrait && <button {...ctl} data-ghost-rotate="" aria-label={tl("ghost.full_rotate", "Ruota in orizzontale")} aria-pressed={rotOn ? "true" : "false"} onClick={toggleRot} style={btnS(false, { padding: 0, width: 44, border: `${rotOn ? 2 : 1}px solid ${rotOn ? "#fff" : C.border}` })}><GfIcon n="rot" /></button>}
         </div>
         {!wide && <div data-ghost-winbar="" style={{ height: winH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px`, overflowX: "auto", scrollbarWidth: "none" }}>{winBar}</div>}
         {strip > 0 && <div data-ghost-cstrip="" style={{ position: "relative", height: strip, flex: "0 0 auto", margin: `0 ${pad}px` }}>
-          {stripBtns.map(([c, x]) => <button key={c.n} {...ctl} data-ghost-full-corner={c.n} aria-label={tl("ghost.full_corner_aria", "Curva {n}", { n: gfCorner(c) })} onClick={() => pickCorner(c)} style={btnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{gfCorner(c)}</button>)}
+          {stripBtns.map(([c, x]) => <button key={c.n} {...ctl} data-ghost-full-corner={c.n} aria-label={c.detected ? tl("ghost.full_bzone_aria", "Curva {n}", { n: gfCorner(c) }) : tl("ghost.full_corner_aria", "Curva {n}", { n: gfCorner(c) })} onClick={() => pickCorner(c)} style={btnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{gfCorner(c)}</button>)}
         </div>}
-        <div ref={lanesRef} data-ghost-lanes="" className="gf-lanes" tabIndex={0} aria-label={tl("ghost.full_lanes_aria", "Corsie della telemetria: tocca o scorri per il cursore, frecce 10 m, con Maiuscole 100 m")}
+        {/* corsie e minimappa sono cursori (role slider, posizione in metri), come gli altri comandi da tastiera dell'app */}
+        <div ref={lanesRef} data-ghost-lanes="" className="gf-lanes" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={d0} aria-valuemax={d1} aria-valuenow={cur == null ? d0 : cur} aria-valuetext={cur == null ? tl("ghost.full_lanes_none", "nessun punto scelto") : `${gfM(cur)} m`} aria-label={tl("ghost.full_lanes_aria", "Corsie della telemetria: tocca o scorri per il cursore, frecce 10 m, con Maiuscole 100 m")}
           onPointerDown={lanesDown} onPointerMove={lanesMove} onKeyDown={lanesKey}
           style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", gap, padding: `0 ${pad}px`, touchAction: "none", cursor: "crosshair", borderRadius: 6 }}>
           {lanesK.map(lane)}
@@ -7757,23 +7778,23 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
           </svg>
         </div>
         <div style={{ height: miniH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `0 ${pad}px` }}>
-          <button {...ctl} data-ghost-pan="prev" aria-label={tl("ghost.full_pan_prev", "Sposta indietro")} disabled={d0 <= 0} onClick={() => pan("prev")} style={btnS(false, { padding: 0, width: 44 })}><GfIcon n="prev" /></button>
-          <div ref={brushRef} data-ghost-brush="" className="gf-brush" tabIndex={0} aria-label={tl("ghost.full_brush_aria", "Minimappa del giro: trascina la finestra, frecce per spostarla")} onPointerDown={brushDown} onPointerMove={brushMove} onKeyDown={brushKey}
-            style={{ position: "relative", width: MW, height: miniH - 2, borderRadius: 8, background: GF_BG, border: `1px solid ${C.border}`, touchAction: "none", overflow: "hidden" }}>
-            <svg width={MW} height={miniH - 2} style={{ position: "absolute", left: 0, top: 0 }} aria-hidden="true">
+          <button {...ctl} data-ghost-pan="prev" aria-label={tl("ghost.full_pan_prev", "Sposta indietro")} disabled={d0 <= 0} onClick={() => pan("prev")} style={btnS(false, { padding: 0, width: 44, ...offC(d0 <= 0) })}><GfIcon n="prev" /></button>
+          <div ref={brushRef} data-ghost-brush="" className="gf-brush" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={L - w} aria-valuenow={d0} aria-valuetext={`${gfM(d0)}-${gfM(d1)} m`} aria-label={tl("ghost.full_brush_aria", "Minimappa del giro: trascina la finestra, frecce per spostarla")} onPointerDown={brushDown} onPointerMove={brushMove} onKeyDown={brushKey}
+            style={{ position: "relative", width: MW, height: BH, borderRadius: 8, background: GF_BG, border: `1px solid ${C.border}`, touchAction: "none", overflow: "hidden" }}>
+            <svg width={MW} height={BH} style={{ position: "absolute", left: 0, top: 0 }} aria-hidden="true">
               <polyline points={mini} fill="none" stroke={IAc} strokeWidth="1.2" opacity=".9" />
               {miniCorners.map(c => <text key={c.n} x={MX(c.d)} y="9" textAnchor="middle" {...txt} fontSize="8">{c.n}</text>)}
             </svg>
             <div data-ghost-brush-window="" style={{ position: "absolute", top: 0, bottom: 0, left: MX(d0), width: Math.max(2, MX(d1) - MX(d0)), background: "rgba(255,255,255,.14)", borderLeft: "2px solid #fff", borderRight: "2px solid #fff", boxSizing: "border-box", pointerEvents: "none" }} />
           </div>
-          <button {...ctl} data-ghost-pan="next" aria-label={tl("ghost.full_pan_next", "Sposta avanti")} disabled={d1 >= L} onClick={() => pan("next")} style={btnS(false, { padding: 0, width: 44 })}><GfIcon n="next" /></button>
+          <button {...ctl} data-ghost-pan="next" aria-label={tl("ghost.full_pan_next", "Sposta avanti")} disabled={d1 >= L} onClick={() => pan("next")} style={btnS(false, { padding: 0, width: 44, ...offC(d1 >= L) })}><GfIcon n="next" /></button>
         </div>
         <div data-ghost-full-readout="" role="status" aria-live="polite" data-d={cur == null ? "" : cur} data-dt={dt == null ? "" : dt.toFixed(3)}
-          style={{ height: readH, flex: "0 0 auto", padding: `2px ${pad + 4}px`, display: "flex", flexDirection: wide ? "row" : "column", gap: wide ? 10 : 0, alignItems: wide ? "center" : "flex-start", overflow: "hidden", fontFamily: F_BODY, fontSize: 11.5, lineHeight: "17px", color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-          {cur == null ? <span style={{ color: C.dim, whiteSpace: "normal" }}>{tl("ghost.full_hint", "Tocca o scorri sulle corsie per leggere i valori in quel punto.")}</span> : <>
-            <span><b style={{ color: C.text }}>{gfM(cur)} m</b> · {tl("ghost.full_gap", "distacco")} <b style={{ color: C.text }}>{gfS3(dt)} s</b></span>
-            {readLine(IA, RA)}{readLine(IB, RB)}
-          </>}
+          style={{ height: readH, flex: "0 0 auto", padding: `2px ${pad + 4}px`, display: "flex", flexDirection: wide ? "row" : "column", gap: wide ? (rTight ? 7 : 10) : 0, alignItems: wide ? "center" : "flex-start", overflow: "hidden", fontFamily: F_BODY, fontSize: wide ? (SW < 520 ? 10 : rTight ? 10.5 : 11) : 11.5, lineHeight: wide ? "16px" : "17px", color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+          {cur == null ? <span key="hint" style={{ color: C.dim, whiteSpace: wide ? "nowrap" : "normal", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{tl("ghost.full_hint", "Tocca o scorri sulle corsie per leggere i valori in quel punto.")}</span> : [
+            <span key="pos" style={nw}><b style={{ color: C.text, ...nw }}>{gfM(cur)} m</b> · {rShort ? "" : tl("ghost.full_gap", "distacco") + " "}<b style={{ color: C.text, ...nw }}>{gfS3(dt)} s</b></span>,
+            readLine(IA, RA), readLine(IB, RB),
+          ]}
         </div>
         <div data-ghost-missing="" style={{ height: missH, flex: "0 0 auto", padding: `0 ${pad + 4}px`, overflow: "hidden", fontFamily: F_BODY, fontSize: 10, lineHeight: "13px", color: C.muted }}>{missTxt}</div>
       </div>
@@ -7865,7 +7886,7 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
         <div style={{ padding: "6px 4px 2px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{tl("ghost.delta_title", "DISTACCO DI {b} DA {a} (sopra la riga {b} è dietro)", { a: IA.code, b: IB.code })}</div>
         <svg data-ghost-chart="delta" data-swipe-own="" viewBox={`0 0 ${W} 80`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }}>
           <line x1={padL} x2={W - padR} y1={YD(0)} y2={YD(0)} stroke="rgba(255,255,255,.25)" />
-          {[maxDt, -maxDt].map(v => <text key={v} x={padL - 4} y={YD(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8">{(v > 0 ? "+" : "−") + Math.abs(v).toFixed(2)}</text>)}
+          {[maxDt, -maxDt].map(v => <text key={v} x={padL - 4} y={YD(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8" data-ghost-dmax="">{(v > 0 ? "+" : "−") + gfN(Math.abs(v), 2)}</text>)}
           <polyline points={dts.map(x => X(x.d).toFixed(1) + "," + YD(x.dt).toFixed(1)).join(" ")} fill="none" stroke={C.gold} strokeWidth="1.8" />
           {cur != null && <line x1={X(cur)} x2={X(cur)} y1="4" y2="76" stroke="#fff" strokeWidth="1" opacity=".6" />}
         </svg>

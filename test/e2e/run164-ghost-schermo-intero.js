@@ -119,6 +119,50 @@ const audit = p => p.evaluate(() => {
   apart([...v.querySelectorAll('[data-ghost-dtick]')], 'tacche della distanza');
   return bad;
 });
+// Correzione 1 (26/12): nessuna intestazione sopra i dati. Rettangoli delle intestazioni contro i grafici; poi, con le
+// intestazioni rese "toccabili" solo per la misura, per ogni vertice delle tracce, centro delle fasce del freno ed
+// etichetta di curva dentro il grafico l'elemento in cima è nella sua corsia (traccia, fascia, grafico), mai un'intestazione.
+const cover = p => p.evaluate(() => {
+  const v = document.querySelector('[data-ghost-full]'), R = e => e.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+  const heads = [...v.querySelectorAll('[data-ghost-lane-head]')], plots = [...v.querySelectorAll('[data-ghost-plot]')], out = { inter: 0, pts: 0, bands: 0, labels: 0, covered: 0, bad: [] };
+  heads.forEach(h => plots.forEach(pl => { if (hit(R(h), R(pl))) { out.inter++; out.bad.push('intestazione su un grafico: ' + h.textContent.slice(0, 24)); } }));
+  const pe = heads.map(h => h.style.pointerEvents); heads.forEach(h => { h.style.pointerEvents = 'auto'; });
+  const top = (x, y, lane, what) => { const t = document.elementFromPoint(x, y), hd = t && t.closest('[data-ghost-lane-head]'); if (!t || hd || !lane.contains(t)) { out.covered++; if (out.bad.length < 12) out.bad.push(what + ' coperto da ' + (hd ? 'intestazione' : t ? t.tagName : 'niente')); } };
+  v.querySelectorAll('[data-ghost-lane]').forEach(l => {
+    const svg = l.querySelector('svg'), m = svg.getScreenCTM(), pr = R(l.querySelector('[data-ghost-plot]')), k = l.dataset.ghostLane;
+    const inPlot = q => q.x > pr.left + 0.5 && q.x < pr.right - 0.5 && q.y > pr.top + 0.5 && q.y < pr.bottom - 0.5 && q.x < W && q.y < H;
+    l.querySelectorAll('[data-ghost-trace]').forEach(t => {
+      if (t.tagName === 'polyline') (t.getAttribute('points') || '').trim().split(/\s+/).forEach(s => { const [x, y] = s.split(',').map(Number), q = new DOMPoint(x, y).matrixTransform(m); if (!inPlot(q)) return; out.pts++; top(q.x, q.y, l, k + ' ' + t.dataset.ghostTrace + ' vertice'); });
+      else for (const r of (t.getAttribute('d') || '').matchAll(/M([-\d.]+),([-\d.]+)H([-\d.]+)V([-\d.]+)/g)) { const q = new DOMPoint((+r[1] + +r[3]) / 2, (+r[2] + +r[4]) / 2).matrixTransform(m); if (!inPlot(q)) continue; out.bands++; top(q.x, q.y, l, 'fascia ' + t.dataset.ghostTrace); }
+    });
+    l.querySelectorAll('[data-ghost-clabel]').forEach(c => { const r = R(c); out.labels++; if (heads.some(h => hit(r, R(h)))) { out.covered++; out.bad.push('etichetta ' + c.textContent + ' sotto un\'intestazione'); } top(r.left + r.width / 2, r.top + r.height / 2, l, 'etichetta ' + c.textContent); });
+  });
+  heads.forEach((h, i) => { h.style.pointerEvents = pe[i]; });
+  return out;
+});
+// Correzioni 4 e 8: lettura su una riga dentro la sua striscia, titolo su una riga dentro la barra (misure di layout,
+// valide anche con la vista ruotata).
+const lineFit = p => p.evaluate(() => {
+  const v = document.querySelector('[data-ghost-full]'), ro = v.querySelector('[data-ghost-full-readout]'), cs = getComputedStyle(ro), bad = [];
+  const lh = parseFloat(cs.lineHeight), right = ro.clientWidth - parseFloat(cs.paddingRight) + 1, kids = [...ro.children].map(c => ({ l: c.offsetLeft - ro.offsetLeft, t: c.offsetTop - ro.offsetTop, w: c.offsetWidth, h: c.offsetHeight, x: c.innerText }));
+  kids.forEach(c => { if (c.l + c.w > right || c.l < 0 || c.t < -1 || c.t + c.h > ro.clientHeight + 1 || c.h > lh + 1) bad.push('lettura fuori o a capo: ' + c.x + ' ' + JSON.stringify([c.l, c.t, c.w, c.h, ro.clientWidth, ro.clientHeight])); });
+  if (kids.length > 1 && Math.max(...kids.map(c => c.t)) - Math.min(...kids.map(c => c.t)) > 1) bad.push('lettura su più righe');
+  const ti = v.querySelector('[data-ghost-full-title]'), tb = v.querySelector('[data-ghost-full-top]');
+  if (ti.offsetHeight > 30 || ti.offsetTop < tb.offsetTop || ti.offsetTop + ti.offsetHeight > tb.offsetTop + tb.offsetHeight) bad.push('titolo a capo o fuori: ' + ti.offsetHeight + ' ' + ti.textContent);
+  if (ti.scrollWidth > ti.clientWidth + 1) {   // tagliato: i codici devono restare interi, con posto per i puntini
+    const tn = [...ti.childNodes].filter(n => n.nodeType === 3 && n.textContent.includes(' · ')).pop();
+    if (!tn) bad.push('titolo tagliato: ' + ti.textContent);
+    else { const rg = document.createRange(); rg.setStart(ti, 0); rg.setEnd(tn, tn.textContent.indexOf(' · ')); const r = rg.getBoundingClientRect(), len = Math.max(r.width, r.height); if (len + 0.8 * parseFloat(getComputedStyle(ti).fontSize) > ti.clientWidth) bad.push('titolo tagliato prima del luogo: ' + ti.textContent); }
+  }
+  return { bad, text: ro.innerText.replace(/\s+/g, ' '), brk: [...ro.querySelectorAll('[data-ghost-read]')].map(r => r.dataset.brk).join('') };
+});
+// Metri dove frenano tutti e due (tratti di almeno 30 m, il centro): la lettura più lunga.
+const bothBrake = p => p.evaluate(() => {
+  const G = window.__req('./logic/bt-ghost'), S = window.__req('./data/real-data').baku2026q, A = S.laps.RUS, B = S.laps.LEC, L = Math.round(G.end(A)), mids = [];
+  let s = null; for (let m = 0; m <= L; m++) { const on = G.stepAt(A, 'brk', m) >= 0.5 && G.stepAt(B, 'brk', m) >= 0.5; if (on && s == null) s = m; if ((!on || m === L) && s != null) { if (m - s >= 30) mids.push(Math.round((s + m) / 2)); s = null; } }
+  return { L, mids };
+});
 // G27: contrasto (colore calcolato sul primo fondo con alfa >= 0,85, sopra il nero; tracce sul fondo delle corsie).
 const contrast = p => p.evaluate(() => {
   const v = document.querySelector('[data-ghost-full]'), rows = [];
@@ -182,7 +226,11 @@ run({
     const v = await p.$eval('[data-ghost-full]', e => ({ role: e.getAttribute('role'), modal: e.getAttribute('aria-modal'), name: e.getAttribute('aria-label'), heads: [...e.querySelectorAll('[data-ghost-lane]')].map(l => l.innerText.replace(/\s+/g, ' ')), lanes: [...e.querySelectorAll('[data-ghost-lane]')].map(l => [l.getAttribute('role'), l.dataset.laneKind, l.getAttribute('aria-label')]), miss: e.querySelector('[data-ghost-missing]').innerText.trim(), old: e.querySelectorAll('[data-ghost-chart], [data-ghost-readout]').length, brk: e.querySelector('[data-ghost-lane="brk"]').textContent, zero: !!e.querySelector('[data-ghost-zero]') }));
     assert(v.role === 'dialog' && v.modal === 'true' && /RUS/.test(v.name) && /LEC/.test(v.name) && v.old === 0, 'dialogo: ' + JSON.stringify(v));
     assert(v.lanes.every(([r, k, l]) => r === 'img' && k === 'real' && /RUS/.test(l) && /LEC/.test(l)), 'corsie aria');
-    assert(/VELOCITÀ.*km\/h.*DATO VERO/.test(v.heads[0]) && /DISTACCO.*\bs\b.*DATO VERO/.test(v.heads[1]) && /GAS.*%.*DATO VERO/.test(v.heads[2]) && /FRENO.*acceso\/spento.*DATO VERO/.test(v.heads[3]) && /MARCIA.*marcia.*DATO VERO/.test(v.heads[4]), 'intestazioni: ' + v.heads.join(' | '));
+    assert(/VELOCITÀ.*km\/h.*DATO VERO/.test(v.heads[0]) && /DISTACCO.*\bs\b.*DATO VERO/.test(v.heads[1]) && /GAS.*%.*DATO VERO/.test(v.heads[2]) && /FRENO.*acceso\/spento.*DATO VERO/.test(v.heads[3]) && /MARCIA · 1-8.*DATO VERO/.test(v.heads[4]), 'intestazioni: ' + v.heads.join(' | '));   // 26/12: "MARCIA · 1-8", non più "marcia" due volte
+    // Correzione 11: corsie e minimappa sono cursori (role slider) con nome e posizione in metri; il distacco non ripete i codici
+    const sl = await p.$eval('[data-ghost-full]', e => ['[data-ghost-lanes]', '[data-ghost-brush]'].map(s => { const x = e.querySelector(s); return ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].map(a => x.getAttribute(a)); }));
+    assert(sl[0][0] === 'slider' && /^Corsie/.test(sl[0][1]) && sl[0][2] === '0' && sl[0][3] === '6003' && sl[0][4] === '0' && sl[0][5] === 'nessun punto scelto' && sl[1][0] === 'slider' && /^Minimappa/.test(sl[1][1]) && sl[1][4] === '0' && sl[1][5] === '0-6.003 m', 'cursori accessibili: ' + JSON.stringify(sl));
+    assert(!/ di RUS e LEC/.test(v.lanes[1][2]), 'nome della corsia del distacco: ' + v.lanes[1][2]);
     assert(/RUS/.test(v.brk) && /LEC/.test(v.brk) && v.zero, 'fasce del freno con i codici e riga dello zero');
     assert(v.miss === 'Non nei dati: giri motore, DRS, pressione del freno, sterzo, temperature delle gomme', 'riga dei dati mancanti: ' + v.miss);
     await shot(p, 'ghost-full-360x740');
@@ -204,6 +252,8 @@ run({
       assert(Math.abs(d - f * L) <= 0.015 * L && m.win === '0-6003', `tocco ${f}: ` + JSON.stringify(m.readout));
       const cs = await p.$$eval('[data-ghost-cursor]', es => es.map(e => e.dataset.d));
       assert(cs.length === 5 && cs.every(x => x === String(d)), 'cursori: ' + cs);
+      const ax = await p.$eval('[data-ghost-lanes]', e => [e.getAttribute('aria-valuenow'), e.getAttribute('aria-valuetext')]);
+      assert(ax[0] === String(d) && ax[1] === String(d).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' m', 'posizione per il lettore di schermo: ' + ax);
     }
     for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) {
       await tapAt(p, f === 0.5 ? 'gear' : 'speed', f);
@@ -217,6 +267,7 @@ run({
     const [a, z] = await win(p);
     assert(z - a === 100 && a <= 2488 && z >= 2488, 'finestra: ' + a + '-' + z);
     assert(await p.$eval('[data-ghost-zoom="in"]', e => e.disabled), 'zoom in non disattivato a 100 m');
+    { const dk = await p.$$eval('[data-ghost-dtick]', es => es.map(e => e.textContent)); assert(dk.length >= 3, 'tacche della distanza a 100 m: ' + dk); }
     await tapAt(p, 'speed', (2488 - a) / (z - a));
     const d = +(await p.$eval('[data-ghost-full-readout]', e => e.dataset.d));
     const got = await readRows(p);
@@ -283,6 +334,41 @@ run({
       const m = await measure(o.p), bad = await audit(o.p), rb = await o.p.$('[data-ghost-rotate]');
       assert(m.rot === 'off' && !rb && m.lanes.every(l => l.w >= lw) && m.lanes[0].h >= sh && !bad.length, `orizzontale ${width}x${height}: ` + JSON.stringify(m.lanes.map(l => [l.k, l.w, l.h])) + ' ' + bad.join(' | '));
       await shot(o.p, `ghost-full-${width}x${height}`);
+      assert(o.errs.length === 0, 'errori: ' + o.errs.join(' | ')); await o.ctx.close();
+    }
+    // Correzioni 1, 4, 8 (26/12): in orizzontale e ruotata, italiano e inglese, finestre giro e S1, nessuna intestazione
+    // copre tracce, fasce o etichette; titolo su una riga; lettura su una riga anche dove frenano tutti e due.
+    const WIDE = [[640, 360, 0], [740, 360, 0], [800, 384, 0], [915, 412, 0], [360, 740, 1], [412, 915, 1], [320, 568, 1], [320, 480, 1]];
+    for (const en of [false, true]) {
+      const lg = en ? 'EN' : 'IT', o = await open(b, { now: NOW_BAKU, width: 360, height: 740, ...(en ? { init: EN_PREF } : {}) });
+      if (en) await loginEn(o.p); else await login(o.p);
+      await w(o.p, 800); await goTab(o.p, 'RACE'); await tapSel(o.p, '[data-ghost-open]'); await w(o.p, 600); await openView(o.p);
+      for (const [width, height, r] of WIDE) {
+        await o.p.setViewportSize({ width, height }); await w(o.p, 400);
+        if (r && (await o.p.$eval('[data-ghost-full]', e => e.dataset.rotated)) !== 'on') { await tapSel(o.p, '[data-ghost-rotate]'); await w(o.p, 400); }
+        const tag = `${lg} ${width}x${height}${r ? ' ruotata' : ''}`;
+        for (const k of ['lap', 's1']) {
+          await tapSel(o.p, `[data-ghost-win="${k}"]`); await w(o.p, 250);
+          const c = await cover(o.p), m = await measure(o.p), sh = l => Math.min(l.w, l.h), ps = l => Math.min(l.plot.w, l.plot.h);
+          console.log(`      ${tag} ${k}: intestazioni sui grafici ${c.inter}, vertici ${c.pts}, fasce ${c.bands}, etichette ${c.labels}, coperti ${c.covered}; corsie ${m.lanes.map(l => `${l.k} ${sh(l)}/${ps(l)}`).join(', ')}`);
+          assert(c.pts > 500 && c.bands >= 8 && !c.bad.length, `${tag} ${k}: ` + c.bad.join(' | '));
+          { const bad = await audit(o.p); if (height === 480) { if (bad.length) console.log(`      ${tag} ${k} (fuori da R3, solo da sapere): ${bad.join(', ')}`); } else assert(!bad.length, `${tag} ${k} G32: ` + bad.join(' | ')); }
+          const lf = await lineFit(o.p); assert(!lf.bad.length, `${tag} ${k}: ` + lf.bad.join(' | '));
+        }
+        if (width === 320) {   // lettura: ogni frenata comune più 12 punti del giro
+          await tapSel(o.p, '[data-ghost-win="lap"]'); await w(o.p, 200);
+          const { L, mids } = await bothBrake(o.p), pos = [...mids, ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => Math.round(i * L / 13))];
+          let both = 0, worst = '';
+          for (const d of pos) {
+            await tapAt(o.p, 'speed', d / L);
+            const lf = await lineFit(o.p); if (lf.brk === '11') both++; if (lf.text.length > worst.length) worst = lf.text;
+            assert(!lf.bad.length, `${tag} a ${d} m: ` + lf.bad.join(' | '));
+          }
+          console.log(`      ${tag} lettura: ${pos.length} punti, ${both} con due frenate, la più lunga "${worst}"`);
+          assert(both >= 6, `${tag}: poche frenate comuni provate (${both})`);
+          await shot(o.p, `ghost-full-rot-${width}x${height}-${lg}`);
+        }
+      }
       assert(o.errs.length === 0, 'errori: ' + o.errs.join(' | ')); await o.ctx.close();
     }
   },
@@ -368,7 +454,7 @@ run({
     const out = [], NOT_G6 = /tagliat|su un altro grafico|sovrapposte|piccolo|coperto|si toccano|comando su un grafico/;   // G26 e G32 valgono in P5, R3, L3
     for (const width of [320, 360, 390, 412]) for (const height of [480, 540, 640, 740, 844]) {
       await p.setViewportSize({ width, height }); await w(p, 400);
-      const m = await measure(p), all = await audit(p), bad = all.filter(x => !NOT_G6.test(x)), [S, D, T, B, G] = m.lanes;
+      const m = await measure(p), all = await audit(p), bad = all.filter(x => !NOT_G6.test(x) || /^tacche y/.test(x)), [S, D, T, B, G] = m.lanes;   // 26/12: tacche y mai sovrapposte, anche a 480
       if (all.length > bad.length) console.log(`      F20 ${width}x${height} (solo da sapere, non G6): ${all.filter(x => NOT_G6.test(x)).join(', ')}`);
       if (!(S.h >= 80 && D.h >= 32 && T.h >= 32 && B.h >= 32 && G.h >= 32)) bad.push('altezze ' + hs(m));
       if (bad.length) out.push(`${width}x${height}: ${bad.join(', ')}`);
@@ -600,11 +686,16 @@ run({
     await tapSel(p, '[data-ghost-replay]'); await w(p, 200);
     const [cx, cy] = await p.$eval('[data-ghost-chart="speed"]', e => { const r = e.getBoundingClientRect(); return [r.left + r.width * 0.4, r.top + r.height / 2]; });
     await p.mouse.click(cx, cy); await w(p, 300); await check('lettura della pagina');
+    // Correzioni 10 e 12: asse del distacco della pagina all'inglese; una sola parola per il gas (quadrante e lettura)
+    const pg = await p.evaluate(() => ({ ax: [...document.querySelectorAll('[data-ghost-dmax]')].map(e => e.textContent), dial: [...document.querySelectorAll('[data-ghost-readout] [data-contagiri] svg text')].map(e => e.textContent).filter(x => /THR/i.test(x)) }));
+    assert(pg.ax.length === 2 && pg.ax.every(x => /^[+−]\d+\.\d{2}$/.test(x)) && pg.dial.length && pg.dial.every(x => x === 'THROTTLE'), 'pagina inglese: ' + JSON.stringify(pg));
     await openView(p); await tapSel(p, '[data-ghost-win="lap"]'); await w(p, 200); await tapAt(p, 'speed', 0.6);
     t = await check('vista al giro');
     const v = await p.evaluate(() => { const v = document.querySelector('[data-ghost-full]'), a = s => (v.querySelector(s) || {}).getAttribute ? v.querySelector(s).getAttribute('aria-label') : null; return { title: v.querySelector('[data-ghost-full-title]').innerText, aria: ['[data-ghost-full-close]', '[data-ghost-rotate]', '[data-ghost-zoom="in"]', '[data-ghost-zoom="out"]', '[data-ghost-pan="prev"]', '[data-ghost-pan="next"]'].map(a), heads: [...v.querySelectorAll('[data-ghost-lane-head]')].map(h => h.innerText), miss: v.querySelector('[data-ghost-missing]').innerText.trim(), chips: [...v.querySelectorAll('[data-ghost-win]')].map(e => e.innerText) }; });
     assert(/RUS vs .*LEC · Baku$/.test(v.title) && v.aria.join() === 'Close,Rotate to landscape,Zoom in,Zoom out,Pan back,Pan forward' && v.heads.length === 5 && v.heads.every(h => /REAL DATA/.test(h)) && v.chips.join() === 'LAP,S1,S2,S3', 'vista: ' + JSON.stringify(v));
     assert(v.miss === 'Not in the data: engine rpm, DRS, brake pressure, steering, tyre temperatures', 'riga dei dati mancanti: ' + v.miss);
+    const ro = await p.evaluate(() => ({ head: document.querySelector('[data-ghost-lane="gear"] [data-ghost-lane-head]').innerText, read: document.querySelector('[data-ghost-full-readout]').innerText, vt: document.querySelector('[data-ghost-lanes]').getAttribute('aria-valuetext') }));
+    assert(/^GEAR · 1-8/.test(ro.head) && /throttle \d+%/.test(ro.read) && /^\d{1,3}(,\d{3})? m$/.test(ro.vt), 'testi inglesi della vista: ' + JSON.stringify(ro));
     const bad = await audit(p); assert(!bad.length, 'G32 in inglese: ' + bad.join(' | '));
     await shot(p, 'ghost-en-full');
     await tapSel(p, '[data-ghost-win="s2"]'); await w(p, 200); await check('vista s2');
@@ -617,6 +708,8 @@ run({
     const det = await p.$$eval('[data-ghost-corner]', es => es.map(e => e.innerText.trim()));
     await openView(p); const detV = await p.$$eval('[data-ghost-full-corner], [data-ghost-clabel]', es => es.map(e => e.textContent.trim()));
     assert(det.length && det.every(x => /^B\d+$/.test(x)) && detV.length && detV.every(x => /^B\d+$/.test(x)), 'curve ricavate: ' + det.join() + ' / ' + detV.join());
+    const bz = await p.$$eval('[data-ghost-full-corner]', es => es.map(e => e.getAttribute('aria-label')));
+    assert(bz.length && bz.every(x => /^Braking zone B\d+$/.test(x)), 'zone di frenata: ' + bz.join());
     await check('vista Sepang');
     assert(errs.length === 0, 'errori: ' + errs.join(' | ')); await ctx.close();
   },
@@ -633,7 +726,14 @@ run({
       await tapCentre(p, '[data-ghost-zoom="in"]'); const [z0, z1] = await win(p);
       assert(Math.abs(z1 - z0 - (d1 - d0) / 2) <= 1, tag + ' tocco su zoom in: ' + z0 + '-' + z1);
       await tapSel(p, '[data-ghost-win="lap"]'); await w(p, 150); await tapAt(p, 'speed', 0.3);
+      // Correzione 6: al giro "riduci" e i due "sposta" sono spenti e si vedono spenti (colore diverso da "ingrandisci")
+      const dis = await p.evaluate(() => { const v = document.querySelector('[data-ghost-full]'), S = ['[data-ghost-zoom="out"]', '[data-ghost-pan="prev"]', '[data-ghost-pan="next"]'].map(s => v.querySelector(s)); return { off: S.map(e => e.disabled), col: S.map(e => getComputedStyle(e).color), on: getComputedStyle(v.querySelector('[data-ghost-zoom="in"]')).color }; });
+      assert(dis.off.every(Boolean) && dis.col.every(c => c !== dis.on), tag + ' comandi spenti: ' + JSON.stringify(dis));
+      // Correzione 9: fasce del freno piene del colore schiarito (riempimento = contorno, senza trasparenza)
+      const bf = await p.$$eval('[data-ghost-lane="brk"] [data-ghost-trace]', es => es.map(e => [e.getAttribute('fill'), e.getAttribute('stroke')]));
+      assert(bf.length === 2 && bf.every(([f, s]) => f === s), tag + ' fasce del freno: ' + JSON.stringify(bf));
       const rows = await contrast(p); printTable(tag + ' RUS/LEC', rows);
+      assert(rows.filter(r => /\(spenta\)/.test(r.what)).length >= 3 && rows.filter(r => /\(spenta\)/.test(r.what)).every(r => r.col !== '#ffffff' && r.ok), tag + ' icone spente nella tabella');
       const kinds = ['intestazione', 'chip attivo', 'chip ', 'testo svg', 'traccia speed A', 'traccia speed B', 'traccia delta', 'fascia brk', 'cursore', 'icona'];
       assert(kinds.every(k => rows.some(r => r.what.startsWith(k))), tag + ': tabella incompleta');
       const ko = rows.filter(r => !r.ok); assert(!ko.length, tag + ' contrasto: ' + JSON.stringify(ko.slice(0, 6)));
@@ -648,6 +748,14 @@ run({
     const ko = rows.filter(r => !r.ok); assert(!ko.length, 'LEC/HAM contrasto: ' + JSON.stringify(ko.slice(0, 6)));
     const T = await traces(p), dash = T.filter(l => l.k !== 'delta').map(l => l.t.map(t => [l.k, t.who, t.dash, t.fill]));
     assert(T.filter(l => l.k !== 'delta').every(l => l.t.every(t => t.who === 'A' ? !t.dash : !!t.dash)), 'compagni di squadra: ' + JSON.stringify(dash));
+    // Correzione 9: fascia del freno di ogni scuderia (colori di src/data/f1-2026.js) dopo la schiaritura, con le funzioni
+    // di App.jsx (le stesse righe, non una copia): >= 3:1 sul fondo delle corsie. Nessun giro vero è di un pilota Audi.
+    const SRC = fs.readFileSync(path.join(__dirname, '../../src/App.jsx'), 'utf8').split('\n').filter(l => /^const (GF_BG|gfRgb|gfHex|gfLum|gfRatio|gfTint) =/.test(l)).join('\n');
+    const CF = new Function(SRC + '\nreturn { gfTint, gfRatio, GF_BG };')();
+    const TEAMS = [...fs.readFileSync(path.join(__dirname, '../../src/data/f1-2026.js'), 'utf8').matchAll(/name: "([^"]+)", tag: "[^"]*", color: "(#[0-9A-Fa-f]{6})"/g)].map(m => { const t = CF.gfTint(m[2]); return { n: m[1], c: m[2], t, r: Math.round(CF.gfRatio(t, CF.GF_BG) * 100) / 100 }; });
+    console.log('      G27 fasce del freno per scuderia (scuderia | colore | fascia piena | rapporto su ' + CF.GF_BG + ')');
+    TEAMS.forEach(x => console.log(`        ${x.r >= 3 ? '  ' : '!!'} ${x.n} | ${x.c} | ${x.t} | ${x.r}`));
+    assert(TEAMS.length >= 11 && TEAMS.every(x => x.r >= 3), 'fasce sotto 3:1: ' + JSON.stringify(TEAMS.filter(x => x.r < 3)));
     assert(errs.length === 0, 'errori: ' + errs.join(' | ')); await ctx.close();
   },
   async '(l) movimento e prestazioni: dissolvenza breve, ferma con Rimuovi animazioni; fluida col telefono lento'(b) {
@@ -732,6 +840,8 @@ run({
       (ro.match(/[1-8]ª/g) || []).forEach(g => gears.add(g)); if (/^\d\.\d{3} m/.test(ro)) thou++;
     }
     assert(gears.has('7ª') && thou >= 5, 'marce viste: ' + [...gears] + ', metri con il punto delle migliaia: ' + thou);
+    const ax = await p.$$eval('[data-ghost-dmax]', es => es.map(e => e.textContent));   // correzione 10: "+0,88", non "+0.88"
+    assert(ax.length === 2 && ax.every(x => /^[+−]\d+,\d{2}$/.test(x)), 'asse del distacco della pagina: ' + ax);
     await tapSel(p, '[data-ghost-corner="1"]'); await w(p, 300); await has(DUEL, 'curva 1');
     await tapSel(p, '[data-ghost-replay]'); await w(p, 400); await has(REPLAY, 'replay');
     assert(errs.length === 0, 'errori: ' + errs.join(' | ')); await ctx.close();
