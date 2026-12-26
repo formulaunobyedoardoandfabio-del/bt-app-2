@@ -70,6 +70,43 @@ const ref = (p, sid, a, b, d0, d1) => p.evaluate(({ sid, a, b, d0, d1 }) => {
   return { L: A.d[A.d.length - 1], b1: dOfT(A, A.sectors[0]), b2: dOfT(A, A.sectors[0] + A.sectors[1]), nA: inn(A), nB: inn(B), dv, mxd: Math.max(0.05, ...ins.map(d => Math.abs(G.at(B, 't', d) - G.at(A, 't', d)))), vmin: Math.min(...vs), vmax: Math.max(...vs), corners: S.corners.map(c => ({ n: c.n, d: c.d, w: G.cornerDuel(A, B, c).window })) };
 }, { sid, a, b, d0, d1 });
 const traces = p => p.$$eval('[data-ghost-lane]', ls => ls.map(l => { const pl = l.querySelector('[data-ghost-plot]'); return { k: l.dataset.ghostLane, ph: +pl.getAttribute('height'), px: +pl.getAttribute('x'), pw: +pl.getAttribute('width'), ymin: l.querySelector('svg').dataset.ymin, ymax: l.querySelector('svg').dataset.ymax, ylab: [...l.querySelectorAll('svg text')].filter(t => !t.closest('g[clip-path]')).map(t => t.textContent), t: [...l.querySelectorAll('[data-ghost-trace]')].map(t => ({ who: t.dataset.ghostTrace, n: +t.dataset.n, mx: t.dataset.mx, dash: t.getAttribute('stroke-dasharray') || '', fill: t.getAttribute('fill'), pts: (t.getAttribute('points') || '').trim().split(/\s+/).filter(Boolean).map(s => s.split(',').map(Number)) })) }; }));
+// Correzione 3 (regola 1, niente numeri inventati): ogni vertice disegnato di velocità, gas e marcia (a gradini) e ogni
+// fascia del freno, riportato a (metro, valore) con la geometria vera (getScreenCTM, quindi anche con un transform) e con
+// le tacche dell'asse y, contro i campioni veri del giro: quelli della finestra più uno per parte, entro 0,12 px.
+const drawn = (p, sid, a, b) => p.evaluate(({ sid, a, b }) => {
+  const S = window.__req('./data/real-data')[sid], laps = { A: S.laps[a], B: S.laps[b] }, v = document.querySelector('[data-ghost-full]');
+  const [d0, d1] = v.dataset.window.split('-').map(Number), w = d1 - d0, bad = [], cnt = { v: 0, b: 0 }, KEY = { speed: 'v', thr: 'thr', gear: 'g' };
+  const idx = Lp => { let i0 = 0, i1 = Lp.d.length - 1; while (i0 < Lp.d.length - 1 && Lp.d[i0 + 1] < d0) i0++; while (i1 > 0 && Lp.d[i1 - 1] > d1) i1--; return [i0, i1]; };
+  v.querySelectorAll('[data-ghost-lane]').forEach(l => {
+    const k = l.dataset.ghostLane, svg = l.querySelector('svg'), plot = svg.querySelector('[data-ghost-plot]');
+    const px = +plot.getAttribute('x'), pw = +plot.getAttribute('width'), ph = +plot.getAttribute('height'), X = d => px + (d - d0) / w * pw;
+    const toSvg = (el, x, y) => { const m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM()); return [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]; };
+    if (KEY[k]) {
+      const tk = [...svg.querySelectorAll(':scope > g')].filter(g => !g.getAttribute('clip-path') && g.querySelector('line') && g.querySelector('text')).map(g => [+g.querySelector('text').textContent, +g.querySelector('line').getAttribute('y1')]).sort((p, q) => p[0] - q[0]);
+      if (tk.length < 2) { bad.push(k + ': tacche dell\'asse y ' + tk.length); return; }
+      const [v1, y1] = tk[0], [v2, y2] = tk[tk.length - 1], Ye = val => y1 + (val - v1) * (y2 - y1) / (v2 - v1);
+      ['A', 'B'].forEach(who => {
+        const t = svg.querySelector(`[data-ghost-trace="${who}"]`), Lp = laps[who], key = KEY[k];
+        if (!t) { if (Array.isArray(Lp[key]) && Lp[key].length === Lp.d.length) bad.push(`${k} ${who}: traccia assente`); return; }
+        const [i0, i1] = idx(Lp), got = t.getAttribute('points').trim().split(/\s+/).map(s => toSvg(t, ...s.split(',').map(Number))), exp = [];
+        for (let i = i0; i <= i1; i++) { exp.push([X(Lp.d[i]), Ye(Lp[key][i])]); if (k === 'gear' && i < i1) exp.push([X(Lp.d[i + 1]), Ye(Lp[key][i])]); }
+        if (got.length !== exp.length) { bad.push(`${k} ${who}: ${got.length} vertici invece di ${exp.length}`); return; }
+        got.forEach(([x, y], j) => { cnt.v++; if (Math.abs(x - exp[j][0]) > 0.12 || Math.abs(y - exp[j][1]) > 0.12) bad.push(`${k} ${who} vertice ${j}: ${x.toFixed(2)},${y.toFixed(2)} invece di ${exp[j][0].toFixed(2)},${exp[j][1].toFixed(2)}`); });
+      });
+    }
+    if (k === 'brk') ['A', 'B'].forEach(who => {
+      const t = svg.querySelector(`[data-ghost-trace="${who}"]`), Lp = laps[who];
+      if (!t) { if (Array.isArray(Lp.brk) && Lp.brk.length === Lp.d.length) bad.push('brk ' + who + ': fasce assenti'); return; }
+      const got = [...t.getAttribute('d').matchAll(/M([-\d.]+),([-\d.]+)H([-\d.]+)V([-\d.]+)H([-\d.]+)Z/g)].map(m => { const [xa, ya] = toSvg(t, +m[1], +m[2]), [xb, yb] = toSvg(t, +m[3], +m[4]); return [xa, xb, Math.min(ya, yb), Math.max(ya, yb)]; });
+      // fascia: dal primo campione col freno al primo campione senza (o all'ultimo della finestra), larga almeno 0,8 px
+      const [i0, i1] = idx(Lp), exp = []; let on = null;
+      for (let i = i0; i <= i1; i++) { const o = Lp.brk[i] >= .5; if (o && on == null) on = i; if ((!o || i === i1) && on != null) { const xa = X(Lp.d[on]); exp.push([xa, Math.max(xa + .8, X(Lp.d[i]))]); on = null; } }
+      if (got.length !== exp.length) { bad.push(`brk ${who}: ${got.length} fasce invece di ${exp.length}`); return; }
+      got.forEach((g, j) => { cnt.b++; const row = who === 'A' ? g[2] >= 0 && g[3] <= ph / 2 : g[2] >= ph / 2 && g[3] <= ph; if (Math.abs(g[0] - exp[j][0]) > 0.12 || Math.abs(g[1] - exp[j][1]) > 0.12 || !row) bad.push(`brk ${who} fascia ${j}: ${g.map(x => x.toFixed(2))} invece di ${exp[j].map(x => x.toFixed(2))}`); });
+    });
+  });
+  return { bad: bad.slice(0, 6), nbad: bad.length, cnt, win: [d0, d1] };
+}, { sid, a, b });
 // G6, G26, G32: controlli di ogni misura della vista (torna l'elenco dei problemi; vuoto = a posto).
 const audit = p => p.evaluate(() => {
   const v = document.querySelector('[data-ghost-full]'), bad = [], W = innerWidth, H = innerHeight, rot = v.dataset.rotated === 'on';
@@ -272,6 +309,12 @@ run({
     const d = +(await p.$eval('[data-ghost-full-readout]', e => e.dataset.d));
     const got = await readRows(p);
     assert(Math.abs(d - 2488) <= 2 && got.A.g === '6', 'marcia di RUS a ' + d + ' m: ' + got.A.g);
+    // G10 anche nella corsia della marcia: RUS in 6ª fino a 2494,1 m, poi 4ª; ogni vertice a gradini sui campioni veri
+    {
+      const DR = await drawn(p, 'baku2026q', 'RUS', 'LEC');
+      const lv = await p.evaluate(() => { const l = document.querySelector('[data-ghost-lane="gear"]'), svg = l.querySelector('svg'), t = svg.querySelector('[data-ghost-trace="A"]'), tk = [...svg.querySelectorAll(':scope > g')].filter(g => !g.getAttribute('clip-path')).map(g => [+g.querySelector('text').textContent, +g.querySelector('line').getAttribute('y1')]).sort((p, q) => p[0] - q[0]), [g1, y1] = tk[0], [g2, y2] = tk[tk.length - 1]; return [...new Set(t.getAttribute('points').trim().split(/\s+/).map(s => Math.round((g1 + (+s.split(',')[1] - y1) * (g2 - g1) / (y2 - y1)) * 10) / 10))]; });
+      assert(!DR.nbad && lv.includes(6) && lv.includes(4) && !lv.includes(5), `G10 corsia della marcia a 100 m: livelli ${lv}, ${DR.bad.join(' | ')}`);
+    }
     await shot(p, 'ghost-full-100m');
     // G11 trascinamento col dito vero; G6 la rotella non fa scorrere niente
     await tapSel(p, '[data-ghost-win="lap"]'); await w(p, 200);
@@ -490,6 +533,9 @@ run({
       assert(dt.length >= 3 && dt.every(([n, s]) => /^\d{1,3}(\.\d{3})*$/.test(s) && +s.replace(/\./g, '') === n), `${tag} tacche della distanza: ${JSON.stringify(dt)}`);
       const bad = (await audit(p)).filter(x => /tacche|sovrapposte/.test(x)); assert(!bad.length, tag + ': ' + bad.join(' | '));
       if (wd <= 400) { const dots = await p.$$eval('[data-ghost-sample]', es => es.map(e => e.dataset.ghostSample)); assert(dots.filter(x => x === 'A').length === R.nA && dots.filter(x => x === 'B').length === R.nB, `${tag} puntini ${dots.length} invece di ${R.nA}+${R.nB}`); }
+      const DR = await drawn(p, sid, a, b2);
+      console.log(`      valori disegnati ${tag} ${DR.win.join('-')}: ${DR.cnt.v} vertici e ${DR.cnt.b} fasce confrontati, ${DR.nbad} diversi`);
+      assert(!DR.nbad && DR.cnt.v > 0 && (wd < 1000 || DR.cnt.b > 0), `${tag} valori disegnati: ` + DR.bad.join(' | '));
     };
     for (const [sid, a, b2] of [['baku2026q', 'RUS', 'LEC'], ['sepang2026q', 'VER', 'HAM']]) {
       if (sid === 'sepang2026q') { await tapSel(p, '[data-ghost-full-close]'); await w(p, 300); await tapSel(p, '[data-ghost-session="sepang2026q"]'); await w(p, 500); await openView(p); }
@@ -519,6 +565,7 @@ run({
         if (Math.abs(s.win[1] - s.win[0] - 375) <= 1) { await g17(sid, a, b2, '375 m'); await shot(p, 'ghost-full-375m'); }
       }
       assert(s.in.dis && widths[widths.length - 1] === 100 && widths.length <= 7 && widths.every(x => x >= 100), 'zoom in: ' + widths.join(' -> '));
+      await g17(sid, a, b2, '100 m');
       assert(s.in.w >= 44 && s.in.h >= 44, 'zoom in spento troppo piccolo');
       for (let i = 0; i < 10 && !s.out.dis; i++) {
         const [d0, d1] = s.win, wd = d1 - d0, c = s.cur != null && s.cur >= d0 && s.cur <= d1 ? s.cur : (d0 + d1) / 2, nw = Math.min(2 * wd, L);
@@ -616,6 +663,26 @@ run({
     assert((await curD(p)) === e1, `in fondo alla finestra: ${await curD(p)} invece di ${e1}`);
     const ro = await p.$eval('[data-ghost-full-readout]', e => [e.getAttribute('aria-live'), e.getAttribute('role')]);
     assert(ro[0] === 'polite' || ro[1] === 'status', 'lettura non annunciata');
+    // Correzione 5: il comando col focus si spegne (zoom a 100 m, avanti in fondo) o sparisce (ruota, col telefono girato),
+    // oppure si tocca il titolo: il focus resta nella vista (mai su body) ed Esc chiude sempre.
+    const foc = () => p.evaluate(() => { const a = document.activeElement; return { body: a === document.body, inV: !!(a && a.closest('[data-ghost-full]')), k: a ? a.dataset.ghostZoom || a.dataset.ghostPan || (a.matches('[data-ghost-lanes]') ? 'lanes' : a.tagName) : null }; });
+    const escCloses = async tag => { await p.keyboard.press('Escape'); await w(p, 200); assert(!(await p.$('[data-ghost-full]')), 'Esc non chiude ' + tag); };
+    await tapSel(p, '[data-ghost-win="lap"]'); await w(p, 150); await p.focus('[data-ghost-zoom="in"]');
+    for (let i = 0; i < 8 && !(await p.$eval('[data-ghost-zoom="in"]', e => e.disabled)); i++) { await p.keyboard.press('Enter'); await w(p, 120); }
+    let fo = await foc();
+    assert(fo.inV && !fo.body && fo.k === 'out', 'zoom in spento col focus sopra: ' + JSON.stringify(fo));
+    await tapSel(p, '[data-ghost-win="s2"]'); await w(p, 150); await p.focus('[data-ghost-pan="next"]');
+    for (let i = 0; i < 12 && !(await p.$eval('[data-ghost-pan="next"]', e => e.disabled)); i++) { await p.keyboard.press('Enter'); await w(p, 120); }
+    fo = await foc();
+    assert(fo.inV && !fo.body && fo.k === 'prev', 'avanti spento col focus sopra: ' + JSON.stringify(fo));
+    await escCloses('dopo i comandi spenti');
+    await openView(p); await p.click('[data-ghost-full-title]'); await w(p, 100); fo = await foc();
+    assert(fo.inV && !fo.body, 'tocco sul titolo: ' + JSON.stringify(fo));
+    await escCloses('dopo un tocco sul titolo');
+    await openView(p); await p.focus('[data-ghost-rotate]'); await p.setViewportSize({ width: 740, height: 360 }); await w(p, 400); fo = await foc();
+    assert(!(await p.$('[data-ghost-rotate]')) && fo.inV && !fo.body, 'ruota sparita col focus sopra: ' + JSON.stringify(fo));
+    await escCloses('dopo la rotazione del telefono');
+    await p.setViewportSize({ width: 360, height: 740 }); await w(p, 300);
     // Esc chiude da qualunque comando
     for (const sel of ['[data-ghost-lanes]', '[data-ghost-brush]', '[data-ghost-zoom="in"]', '[data-ghost-full-close]']) {
       if (!(await p.$('[data-ghost-full]'))) { await openView(p); }
@@ -638,6 +705,15 @@ run({
       const gone = !(await p.$('[data-ghost-full]')); await w(p, 150);
       const pg = await p.evaluate(() => { const g = document.querySelector('[data-ghost]'), r = g && g.querySelector('[data-ghost-readout]'); return g && { top: g.scrollTop, m: (/([\d.]+) m/.exec(r.innerText) || [])[1], focus: document.activeElement === g.querySelector('[data-ghost-expand="icon"]') }; });
       assert(gone && pg && pg.m && +pg.m.replace(/\./g, '') === d && Math.abs(pg.top - top0) <= 1 && pg.focus, `chiusura con ${how}: ` + JSON.stringify({ gone, d, pg, top0 }));
+    }
+    // Correzione 7: due tocchi veloci sulla X chiudono la vista e lasciano aperta la pagina del Ghost Lap (il secondo tocco
+    // non arriva al logo o al tasto indietro sotto); dopo 350 ms quel punto si tocca di nuovo.
+    await tapCentre(p, '[data-ghost-expand="icon"]'); await w(p, 300);
+    {
+      const [x, y] = await centre(p, '[data-ghost-full-close]');
+      await p.touchscreen.tap(x, y); await w(p, 90); await p.touchscreen.tap(x, y); await w(p, 600);
+      const dt = await p.evaluate(() => ({ view: !!document.querySelector('[data-ghost-full]'), page: !!document.querySelector('[data-ghost]'), guard: !!document.querySelector('[data-ghost-tapguard]') }));
+      assert(!dt.view && dt.page && !dt.guard, 'doppio tocco sulla X: ' + JSON.stringify(dt));
     }
     await p.evaluate(() => window.__back()); await w(p, 600);
     assert(!(await p.$('[data-ghost]')) && (await p.$('[data-ghost-open]')), 'il secondo indietro non torna alla Race');

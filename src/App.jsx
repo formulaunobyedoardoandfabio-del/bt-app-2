@@ -7550,20 +7550,261 @@ const GF_ICONS = {
   prev: <polyline points="15,18 9,12 15,6" />, next: <polyline points="9,18 15,12 9,6" />, close: <><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></>,
 };
 const GfIcon = ({ n }) => <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" {...GF_SW}>{GF_ICONS[n]}</svg>;
+// Icone dei comandi fatte una volta sola: a ogni cambio di finestra React le riusa senza rifarle (telefono lento, G33).
+const GF_IC = { minus: <GfIcon n="minus" />, plus: <GfIcon n="plus" />, prev: <GfIcon n="prev" />, next: <GfIcon n="next" />, close: <GfIcon n="close" />, rot: <GfIcon n="rot" /> };
 // Canali discreti del giro: [chiave della corsia, canale, nome IT, nome EN].
 const GF_CH = [["thr", "thr", () => tl("ghost.ch_thr", "gas")], ["brk", "brk", () => tl("ghost.ch_brk", "freno")], ["gear", "g", () => tl("ghost.ch_gear", "marcia")]];
+// Cursore della vista in un deposito piccolo: lo leggono solo i cursori, la lettura e le corsie (posizione per il lettore
+// di schermo). Spostando il dito non si rifanno barre, minimappa e tracce (telefono lento, G33).
+const gfStore = v0 => { let v = v0; const subs = new Set(); return { get: () => v, set: f => { const n = typeof f === "function" ? f(v) : f; if (n !== v) { v = n; subs.forEach(s => s()); } }, sub: s => { subs.add(s); return () => subs.delete(s); } }; };
+const useGfCur = st => useSyncExternalStore(st.sub, st.get, st.get);
+// Un aggiornamento per fotogramma: il primo movimento del dito si applica subito, quelli dello stesso fotogramma
+// aspettano il successivo e vale solo l'ultimo (sul telefono arrivano più movimenti per fotogramma).
+const gfFrame = () => { const q = { busy: false, next: null, id: 0 }; const run = f => { if (q.busy) { q.next = f; return; } q.busy = true; f(); q.id = requestAnimationFrame(() => { q.busy = false; const g = q.next; q.next = null; if (g) run(g); }); }; run.stop = () => cancelAnimationFrame(q.id); return run; };
+const gfNw = { whiteSpace: "nowrap" };
+const gfTicks = (a, b, ph, steps) => { const st = steps.find(s => s * ph / (b - a) >= 16) || steps[steps.length - 1]; const out = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) out.push(v); return out; };
+// Intestazione della corsia, sempre nella sua riga sopra il grafico e mai sopra i dati (in orizzontale riga da 10 px).
+const GfLaneHead = React.memo(function GfLaneHead({ gut, hdr, plotW, wide, name, unit, side, note, chip }) {
+  return (
+    <div data-ghost-lane-head="" style={{ position: "relative", left: gut, top: 0, height: hdr, display: "flex", alignItems: "center", gap: 5, padding: 0, borderRadius: 4, background: "transparent", pointerEvents: "none", whiteSpace: "nowrap", overflow: "hidden", maxWidth: plotW - 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: wide ? 9 : 10, lineHeight: wide ? "10px" : undefined, color: C.text }}>
+      <span style={gfNw}>{name} · {unit}{side}{note}</span><span style={{ ...gfNw, flex: "0 0 auto", padding: wide ? "0 3px" : "0 4px", borderRadius: 4, border: `1px solid ${alpha(C.gold, .6)}`, color: C.gold, fontSize: wide ? 7.5 : 8.5, lineHeight: wide ? "8px" : undefined, letterSpacing: .4 }}>{chip}</span>
+    </div>
+  );
+});
+// Disegno di un grafico scritto come testo, con gli stessi elementi, gli stessi attributi e lo stesso ordine che metteva
+// React: assi, tracce, tacche delle curve e puntini di una finestra entrano nel suo <svg> in un colpo solo invece di
+// decine di elementi React da rifare a ogni spostamento (telefono lento, G33). Dentro ci sono solo numeri e sigle.
+const gfEsc = s => { s = String(s); return /[&<>"]/.test(s) ? s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") : s; };
+const gfTag = (t, a, html = "") => { let s = "<" + t; for (const k in a) if (a[k] != null) s += " " + k + '="' + gfEsc(a[k]) + '"'; return s + ">" + html + "</" + t + ">"; };
+const gfTxtA = () => ({ "font-family": F_BODY, "font-size": 9.5, fill: C.muted });
+// Numero di un asse y (dx: nei grafici bassi la tacca di sotto si sposta a sinistra, così "100"/"0" e "8"/"1" non si toccano).
+const gfYLab = (gut, y, s, dx = 0) => gfTag("text", { x: gut - 4 - dx, y: Math.max(8, y + 3), "text-anchor": "end", ...gfTxtA() }, gfEsc(s));
+// Ritaglio, fondo e assi y di un grafico: velocità a multipli di 20, gas 0-100, marcia 1-8, distacco simmetrico sullo 0.
+function gfAxesHtml({ k, gut, plotW, ph, ymin, ymax, mx, en, ca, cb, okA, okB }) {
+  const Yr = (v, a, b) => ph - 3 - (v - a) / (b - a) * (ph - 6), mid = ph / 2;
+  const grid = (Y, v, dx) => gfTag("g", {}, gfTag("line", { x1: gut, x2: gut + plotW, y1: Y(v), y2: Y(v), stroke: "rgba(255,255,255,.07)" }) + gfYLab(gut, Y(v), v, dx));
+  let h = gfTag("defs", {}, gfTag("clipPath", { id: "gfc-" + k }, gfTag("rect", { x: gut, y: "0", width: plotW, height: ph })));
+  h += gfTag("rect", { "data-ghost-plot": "", x: gut, y: "0", width: plotW, height: ph, fill: GF_BG, rx: "3" });
+  if (k === "speed") h += gfTicks(ymin, ymax, ph, [20, 40, 60, 100, 200]).map(v => grid(x => Yr(x, ymin, ymax), v, 0)).join("");
+  if (k === "thr") h += [0, 100].map(v => grid(x => Yr(x, 0, 100), v, ph < 20 && v === 0 ? 20 : 0)).join("");
+  if (k === "gear") h += (ph < 44 ? [1, 8] : [2, 4, 6, 8]).map(v => grid(x => Yr(x, 1, 8), v, ph < 20 && v === 1 ? 10 : 0)).join("");
+  if (k === "delta") {
+    const Yd = v => mid - v / mx * (mid - 4);
+    h += gfTag("line", { "data-ghost-zero": "", x1: gut, x2: gut + plotW, y1: Yd(0), y2: Yd(0), stroke: "rgba(255,255,255,.3)" }) + gfYLab(gut, Yd(0), "0");
+    if (ph >= 40) h += [mx, -mx].map(v => gfYLab(gut, Yd(v) + (v > 0 ? 4 : -2), (v > 0 ? "+" : "−") + (en ? Math.abs(v).toFixed(2) : Math.abs(v).toFixed(2).replace(".", ",")))).join("");
+  }
+  if (k === "brk") h += [[ca, okA, Math.floor(ph / 4)], [cb, okB, Math.floor(ph * 3 / 4)]].map(([c, ok, y]) => gfTag("text", { x: gut - 4, y: y + 3, "text-anchor": "end", "font-family": F_BODY, "font-size": 9.5, fill: ok ? C.text : C.dim, "font-weight": "700" }, gfEsc(c))).join("");
+  return h;
+}
+
+// Lettura sotto la minimappa: valori continui interpolati tra due campioni veri, marcia e freno a gradini, "–" se il
+// canale manca. Su una riga in orizzontale (G9): ogni pezzo con white-space esplicito (App.css dà "text-wrap: pretty" a
+// ogni span e lo farebbe andare a capo) e chiavi diverse dal suggerimento. Sui lati corti (ruotata a 320 px) restano i
+// valori senza "distacco" e "km/h": nomi e unità sono nelle intestazioni delle corsie.
+const GfReadout = React.memo(function GfReadout({ st, A, B, IA, IB, wide, SW, readH, pad }) {
+  useLang();
+  const cur = useGfCur(st);
+  const rv = Lp => cur == null ? null : { v: Math.round(BtGhost.at(Lp, "v", cur)), thr: BtGhost.has(Lp, "thr") ? Math.round(BtGhost.at(Lp, "thr", cur)) : null, g: BtGhost.stepAt(Lp, "g", cur), brk: BtGhost.stepAt(Lp, "brk", cur) };
+  const RA = rv(A), RB = rv(B), dt = cur == null ? null : BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur);
+  const gearTxt = g => g == null ? "–" : gfGear(g);
+  const nw = gfNw, rTight = wide && SW < 640, rShort = wide && SW < 800;
+  const readLine = (I, r) => <span key={I === IA ? "rA" : "rB"} data-ghost-read={I === IA ? "A" : "B"} data-v={r.v} data-g={r.g == null ? "" : r.g} data-thr={r.thr == null ? "" : r.thr} data-brk={r.brk == null ? "" : r.brk} style={nw}><b style={{ color: gfTint(I.color, 4.5), ...nw }}>{I.code}</b> {r.v}{rTight ? "" : " km/h"} · {gearTxt(r.g)} · {tl("ghost.full_thr", "gas")} {r.thr == null ? "–" : r.thr + "%"}{r.brk == null ? ` · ${tl("ghost.full_brk", "freno")} –` : r.brk >= .5 ? ` · ${tl("ghost.full_brk", "freno")}` : ""}</span>;
+  return (
+    <div data-ghost-full-readout="" role="status" aria-live="polite" data-d={cur == null ? "" : cur} data-dt={dt == null ? "" : dt.toFixed(3)}
+      style={{ height: readH, flex: "0 0 auto", padding: `2px ${pad + 4}px`, display: "flex", flexDirection: wide ? "row" : "column", gap: wide ? (rTight ? 7 : 10) : 0, alignItems: wide ? "center" : "flex-start", overflow: "hidden", fontFamily: F_BODY, fontSize: wide ? (SW < 520 ? 10 : rTight ? 10.5 : 11) : 11.5, lineHeight: wide ? "16px" : "17px", color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+      {cur == null ? <span key="hint" style={{ color: C.dim, whiteSpace: wide ? "nowrap" : "normal", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{tl("ghost.full_hint", "Tocca o scorri sulle corsie per leggere i valori in quel punto.")}</span> : [
+        <span key="pos" style={nw}><b style={{ color: C.text, ...nw }}>{gfM(cur)} m</b> · {rShort ? "" : tl("ghost.full_gap", "distacco") + " "}<b style={{ color: C.text, ...nw }}>{gfS3(dt)} s</b></span>,
+        readLine(IA, RA), readLine(IB, RB),
+      ]}
+    </div>
+  );
+});
+// Comandi che diventano spenti col focus sopra: il focus va al loro compagno (o alle corsie), mai a body (G29).
+// Finestra della vista ([d0, d1] in metri) in un deposito come il cursore: cambiandola si rifanno solo le parti che ne
+// dipendono (barra, curve, grafici, tacche, minimappa), non tutta la vista (telefono lento, G33).
+const useGfWin = wst => useSyncExternalStore(wst.sub, wst.get, wst.get);
+const gfX = (d0, d1, gut, plotW) => d => gut + (d - d0) / (d1 - d0) * plotW;
+const gfStop = e => e.stopPropagation();
+const gfCtl = { className: "press gf-ctl", onPointerDown: gfStop };
+const gfBtnS = (on, extra) => ({ minWidth: 44, height: 44, padding: "0 8px", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", background: on ? C.accent : "rgba(255,255,255,.06)", border: `${on ? 2 : 1}px solid ${on ? "#fff" : C.border}`, color: on ? gfOn(C.accent) : "#fff", fontFamily: F_HEAD, fontWeight: on ? 900 : 700, fontSize: 12.5, ...extra });
+// Comando spento: icona grigia (#8E8E96, 6,4:1 sul nero) e bordo più tenue; prima il bianco in linea copriva il grigio.
+const gfOffC = off => off ? { color: "#8E8E96", border: "1px solid rgba(255,255,255,.05)" } : {};
+// Asse della velocità a multipli di 20 dai campioni veri della finestra (almeno 40 km/h).
+const gfRange = (A, B, d0, d1) => {
+  let lo = Infinity, hi = -Infinity;
+  [A, B].forEach(Lp => { const [i0, i1] = BtGhost.windowIdx(Lp, d0, d1); for (let i = i0; i <= i1; i++) if (Lp.d[i] >= d0 && Lp.d[i] <= d1) { lo = Math.min(lo, Lp.v[i]); hi = Math.max(hi, Lp.v[i]); } });
+  if (!isFinite(lo)) { lo = BtGhost.at(A, "v", d0); hi = lo; }
+  let ymin = Math.floor(lo / 20) * 20, ymax = Math.ceil(hi / 20) * 20;
+  if (ymax - ymin < 40) ymax = ymin + 40;
+  return [ymin, ymax];
+};
+// Disegno di tutte le corsie per una finestra: solo i campioni veri della finestra (più uno per parte), y con le formule
+// di sempre e gli stessi decimali. yc: testi delle y già fatti (per misura e scala), le x una volta per giro.
+function gfDrawAll({ A, B, IA, IB, corners, lanesK, hs, hdr, gut, plotW, strip, d0, d1, dAll, yc }) {
+  const w = d1 - d0, X = gfX(d0, d1, gut, plotW), out = { items: {}, axes: {} }, iw = Lp => BtGhost.windowIdx(Lp, d0, d1);
+  const IAc = gfTint(IA.color), IBc = gfTint(IB.color), same = IA.color === IB.color;
+  const ysOf = (who, Lp, key, ph, a, b) => { const id = who + key + "|" + ph + "|" + a + "|" + b; let ys = yc.get(id); if (!ys) { if (yc.size > 40) yc.clear(); ys = Lp[key].map(v => (ph - 3 - (v - a) / (b - a) * (ph - 6)).toFixed(1)); yc.set(id, ys); } return ys; };
+  const xsOf = Lp => { const [i0, i1] = iw(Lp), xs = []; for (let i = i0; i <= i1; i++) xs.push(X(Lp.d[i]).toFixed(1)); return { i0, i1, xs }; };
+  const xw = { A: xsOf(A), B: xsOf(B) };
+  const poly = (who, Lp, key, ph, a, b, step) => { if (!BtGhost.has(Lp, key)) return null; const { i0, i1, xs } = xw[who], ys = ysOf(who, Lp, key, ph, a, b), pts = []; for (let i = i0; i <= i1; i++) { pts.push(xs[i - i0] + "," + ys[i]); if (step && i < i1) pts.push(xs[i + 1 - i0] + "," + ys[i]); } return { n: i1 - i0 + 1, pts: pts.join(" ") }; };
+  // Ogni figura: chiave (per ritrovarla alla finestra dopo), tag, attributi nell'ordine di sempre, testo.
+  const trace = (who, Dd, col, dash) => Dd ? [{ k: "t" + who, t: "polyline", a: { "data-ghost-trace": who, "data-n": Dd.n, points: Dd.pts, fill: "none", stroke: col, "stroke-width": "1.6", "stroke-linejoin": "round", "stroke-dasharray": dash ? "5 3" : null } }] : [];
+  const [ymin, ymax] = gfRange(A, B, d0, d1);
+  out.ymin = ymin; out.ymax = ymax;
+  lanesK.forEach((k, li) => {
+    const ph = hs[li] - hdr, Yr = (v, a, b) => ph - 3 - (v - a) / (b - a) * (ph - 6);
+    let mx = 0, it = [];
+    if (k === "speed") {
+      const Y = v => Yr(v, ymin, ymax), cin = corners.filter(c => c.d >= d0 && c.d <= d1);
+      it = cin.map(c => ({ k: "m" + c.n, t: "line", a: { "data-ghost-cmark": c.n, x1: X(c.d), x2: X(c.d), y1: "0", y2: ph, stroke: "rgba(255,255,255,.12)", "stroke-dasharray": "2 3" } }));
+      if (!strip) { let lastX = -99; [...cin].sort((p, q) => p.d - q.d).forEach(c => { const x = X(c.d); if (x - lastX < 18 || x < gut + 9 || x > gut + plotW - 9) return; lastX = x; it.push({ k: "l" + c.n, t: "text", a: { "data-ghost-clabel": c.n, x, y: "10", "text-anchor": "middle", ...gfTxtA() }, x: gfCorner(c) }); }); }
+      it.push(...trace("B", poly("B", B, "v", ph, ymin, ymax), IBc, same), ...trace("A", poly("A", A, "v", ph, ymin, ymax), IAc, false));
+      if (w <= 400) [[A, IAc, "A"], [B, IBc, "B"]].forEach(([Lp, col, who]) => Lp.d.forEach((d, i) => { if (d >= d0 && d <= d1) it.push({ k: "d" + who + i, t: "path", a: { "data-ghost-sample": who, d: `M${X(d).toFixed(1)},${Y(Lp.v[i]).toFixed(1)}h0`, stroke: col, "stroke-width": "3.4", "stroke-linecap": "round" } }); }));
+    } else if (k === "thr") it = [...trace("B", poly("B", B, "thr", ph, 0, 100), IBc, same), ...trace("A", poly("A", A, "thr", ph, 0, 100), IAc, false)];
+    else if (k === "gear") it = [...trace("B", poly("B", B, "g", ph, 1, 8, true), IBc, same), ...trace("A", poly("A", A, "g", ph, 1, 8, true), IAc, false)];
+    else if (k === "brk") {
+      const band = (Lp, y0, y1) => { if (!BtGhost.has(Lp, "brk")) return null; const [i0, i1] = iw(Lp); let s = "", on = null; for (let i = i0; i <= i1; i++) { const b = Lp.brk[i] >= .5; if (b && on == null) on = i; if ((!b || i === i1) && on != null) { const xa = X(Lp.d[on]), xb = X(Lp.d[i]); s += `M${xa.toFixed(1)},${y0}H${Math.max(xa + .8, xb).toFixed(1)}V${y1}H${xa.toFixed(1)}Z`; on = null; } } return { n: i1 - i0 + 1, d: s || "M0,0" }; };
+      const bA = band(A, 3, Math.floor(ph / 2) - 1), bB = band(B, Math.ceil(ph / 2) + 1, ph - 3);
+      // fasce piene del colore schiarito (>= 3:1 per ogni scuderia, anche Audi): le due righe non si sovrappongono
+      if (bB) it.push({ k: "bB", t: "path", a: { "data-ghost-trace": "B", "data-n": bB.n, d: bB.d, fill: same ? "none" : IBc, stroke: IBc, "stroke-width": "1", "stroke-dasharray": same ? "3 2" : null } });
+      if (bA) it.push({ k: "bA", t: "path", a: { "data-ghost-trace": "A", "data-n": bA.n, d: bA.d, fill: IAc, stroke: IAc, "stroke-width": "1" } });
+    } else {
+      // distacco: un pezzo della serie di tutte le distanze di A e B (fatta una volta), col campione prima e quello dopo
+      const { ds, vs: dv } = dAll, n = ds.length;
+      let lo2 = 0, hi2 = n; while (lo2 < hi2) { const m = (lo2 + hi2) >> 1; if (ds[m] < d0) lo2 = m + 1; else hi2 = m; }
+      let j1 = lo2; while (j1 < n && ds[j1] <= d1) j1++;
+      const from = Math.max(0, lo2 - 1), to = Math.min(n - 1, j1), pts = [];
+      mx = 0.05; for (let j = lo2; j < j1; j++) mx = Math.max(mx, Math.abs(dv[j]));
+      const mid = ph / 2, Y = v => mid - v / mx * (mid - 4);
+      for (let j = from; j <= to; j++) pts.push(X(ds[j]).toFixed(3) + "," + Y(dv[j]).toFixed(3));
+      it = [{ k: "td", t: "polyline", a: { "data-ghost-trace": "delta", "data-n": pts.length, "data-mx": mx, points: pts.join(" "), fill: "none", stroke: C.gold, "stroke-width": "1.6", "stroke-linejoin": "round" } }];
+    }
+    out.items[k] = it;
+    const [okA, okB] = k === "speed" || k === "delta" ? [true, true] : [BtGhost.has(A, k === "gear" ? "g" : k), BtGhost.has(B, k === "gear" ? "g" : k)];
+    out.axes[k] = gfAxesHtml({ k, gut, plotW, ph, ymin, ymax, mx, en: gfEn(), ca: IA.code, cb: IB.code, okA, okB });
+  });
+  return out;
+}
+const gfItemHtml = it => gfTag(it.t, it.a, it.x == null ? "" : gfEsc(it.x));
+let gfTmp = null;
+// Aggiorna i figli di un <g> come farebbe React con le chiavi: una figura che c'era resta (cambiano solo gli attributi
+// diversi, nello stesso ordine), una nuova nasce dal suo testo, una che non c'è più si toglie. Il risultato è lo stesso
+// di un disegno rifatto da capo, con meno lavoro per il telefono.
+function gfPatch(g, items) {
+  const old = new Map();
+  for (const c of [...g.children]) old.set(c.__k, c);
+  items.forEach((it, i) => {
+    let c = old.get(it.k);
+    if (c && c.tagName === it.t && c.__a) {
+      old.delete(it.k);
+      for (const a in it.a) { if (it.a[a] == null || it.a[a] === c.__a[a]) continue; const v = String(it.a[a]); if (v !== String(c.__a[a])) c.setAttribute(a, v); }
+      if (it.x != null && it.x !== c.__x) c.textContent = it.x;
+    } else {
+      if (!gfTmp) gfTmp = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      gfTmp.innerHTML = gfItemHtml(it);
+      c = gfTmp.firstChild; c.__k = it.k;
+    }
+    c.__a = it.a; c.__x = it.x;
+    const at = g.children[i];
+    if (c !== at) g.insertBefore(c, at || null);
+  });
+  old.forEach(c => c.remove());
+}
+// Scrive il disegno dentro gli <svg> delle corsie, prima che si veda: assi rifatti solo se cambiano (misura, scala,
+// lingua, massimo del distacco), figure aggiornate a ogni finestra. React tiene solo gli elementi <svg>.
+// Anche la scala della velocità (data-ymin/ymax dell'<svg>, messi da React all'apertura) e il controllo del focus (comandi
+// che si spengono con la nuova finestra) stanno qui, dopo che il disegno è al suo posto.
+const GfDraw = React.memo(function GfDraw({ wst, svgEls, lk, hk, keep, ...p }) {
+  const [d0, d1] = useGfWin(wst), lang = useLang();
+  const draw = useMemo(() => gfDrawAll({ ...p, lanesK: lk.split(","), hs: hk.split(",").map(Number), d0, d1 }), [d0, d1, lk, hk, p.hdr, p.gut, p.plotW, p.strip, lang]);
+  useLayoutEffect(() => {
+    Object.keys(draw.items).forEach(k => {
+      const el = svgEls.current[k];
+      if (!el) return;
+      const ax = draw.axes[k], items = draw.items[k], was = el.__gf;
+      if (k === "speed") ["data-ymin", "data-ymax"].forEach((a, i) => { const v = String(i ? draw.ymax : draw.ymin); if (el.getAttribute(a) !== v) el.setAttribute(a, v); });
+      if (!was || was.ax !== ax || !el.lastChild) {
+        el.innerHTML = ax + gfTag("g", { "clip-path": `url(#gfc-${k})` }, items.map(gfItemHtml).join(""));
+        const ch = el.lastChild.children; items.forEach((it, i) => { ch[i].__k = it.k; ch[i].__a = it.a; ch[i].__x = it.x; });
+      } else gfPatch(el.lastChild, items);
+      el.__gf = { ax };
+    });
+    keep();
+  }, [draw]);
+  return null;
+});
+function GfCursor({ st, wst, gut, plotW, top, h }) {
+  const cur = useGfCur(st), [d0, d1] = useGfWin(wst);
+  return cur == null ? null : <div data-ghost-cursor="" data-d={cur} style={{ position: "absolute", left: gfX(d0, d1, gut, plotW)(cur) - 0.75, top, width: 1.5, height: h, background: "#fff", pointerEvents: "none" }} />;
+}
+// Contenitore delle corsie (cursore per il lettore di schermo) con la riga dei metri in fondo: col dito o con la finestra
+// cambiano solo i suoi attributi e le tacche dei metri; le corsie dentro sono gli stessi elementi e React non le rifà.
+function GfLanesBox({ st, wst, box, laneW, tickH, gut, plotW, children }) {
+  useLang();
+  const cur = useGfCur(st), [d0, d1] = useGfWin(wst), w = d1 - d0, X = gfX(d0, d1, gut, plotW);
+  const distStep = [20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s / w * plotW >= 64) || 5000;   // a 100 m almeno 3 tacche
+  let h = ""; for (let v = Math.ceil(d0 / distStep) * distStep; v <= d1; v += distStep) h += gfTag("text", { "data-ghost-dtick": v, x: Math.max(gut + 14, Math.min(gut + plotW - 14, X(v))), y: "10", "text-anchor": "middle", ...gfTxtA() }, gfEsc(gfM(v)));
+  return (
+    <div {...box} aria-valuemin={d0} aria-valuemax={d1} aria-valuenow={cur == null ? d0 : cur} aria-valuetext={cur == null ? tl("ghost.full_lanes_none", "nessun punto scelto") : `${gfM(cur)} m`}>
+      {children}
+      <svg width={laneW} height={tickH} style={{ display: "block", flex: "0 0 auto" }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: h }} />
+    </div>
+  );
+}
+// Barra della finestra: i quadratini si rifanno solo quando cambia quello acceso, i comandi solo quando si spengono.
+function GfWinBar({ wst, act, chipsW, L }) {
+  const lang = useLang(), [d0, d1] = useGfWin(wst), w = d1 - d0;
+  const chipOn = (a, b) => Math.abs(a - d0) <= 1 && Math.abs(b - d1) <= 1;
+  const onKey = chipsW.map(([k, a, b]) => chipOn(a, b) ? k : "").join();
+  const chipEls = useMemo(() => { const chipName = { lap: tl("ghost.full_win_lap", "GIRO"), s1: "S1", s2: "S2", s3: "S3" }; return chipsW.map(([k, a, b]) => <button key={k} {...gfCtl} data-ghost-win={k} aria-pressed={chipOn(a, b) ? "true" : "false"} onClick={() => act.current.setWin(a, b)} style={gfBtnS(chipOn(a, b))}>{chipName[k]}</button>); }, [onKey, lang, chipsW]);
+  const zOut = w >= L, zIn = w <= GF_MIN;
+  const zoomEls = useMemo(() => [
+    <button key="zo" {...gfCtl} data-ghost-zoom="out" aria-label={tl("ghost.full_zoom_out", "Riduci")} disabled={zOut} onClick={() => act.current.zoom("out")} style={gfBtnS(false, gfOffC(zOut))}>{GF_IC.minus}</button>,
+    <button key="zi" {...gfCtl} data-ghost-zoom="in" aria-label={tl("ghost.full_zoom_in", "Ingrandisci")} disabled={zIn} onClick={() => act.current.zoom("in")} style={gfBtnS(false, gfOffC(zIn))}>{GF_IC.plus}</button>,
+  ], [zOut, zIn, lang]);
+  return chipEls.concat(zoomEls);
+}
+// Etichette delle curve (bottoni da 44 px fuori dai grafici): diradate perché non si tocchino mai.
+function GfStrip({ wst, act, cornersS, laneW, gut, plotW }) {
+  useLang();
+  const [d0, d1] = useGfWin(wst), X = gfX(d0, d1, gut, plotW), btns = [];
+  let last = -99; cornersS.forEach(c => { if (c.d < d0 || c.d > d1) return; const x = Math.max(0, Math.min(laneW - 44, X(c.d) - 22)); if (x >= last + 46) { btns.push([c, x]); last = x; } });
+  return btns.map(([c, x]) => <button key={c.n} {...gfCtl} data-ghost-full-corner={c.n} aria-label={c.detected ? tl("ghost.full_bzone_aria", "Curva {n}", { n: gfCorner(c) }) : tl("ghost.full_corner_aria", "Curva {n}", { n: gfCorner(c) })} onClick={() => act.current.pickCorner(c)} style={gfBtnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{gfCorner(c)}</button>);
+}
+// Riga della minimappa: comandi di spostamento (rifatti solo quando si spengono o si accendono) e minimappa con la finestra.
+function GfMiniRow({ wst, act, L, MW, BH, brushRef, onDown, onMove, onKey, mini }) {
+  const lang = useLang(), [d0, d1] = useGfWin(wst), MX = d => d / L * MW, offP = d0 <= 0, offN = d1 >= L;
+  const panEl = (k, off) => <button key={k} {...gfCtl} data-ghost-pan={k} aria-label={k === "prev" ? tl("ghost.full_pan_prev", "Sposta indietro") : tl("ghost.full_pan_next", "Sposta avanti")} disabled={off} onClick={() => act.current.pan(k)} style={gfBtnS(false, { padding: 0, width: 44, ...gfOffC(off) })}>{GF_IC[k]}</button>;
+  const prevEl = useMemo(() => panEl("prev", offP), [offP, lang]), nextEl = useMemo(() => panEl("next", offN), [offN, lang]);
+  return [
+    prevEl,
+    <div key="b" ref={brushRef} data-ghost-brush="" className="gf-brush" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={L - (d1 - d0)} aria-valuenow={d0} aria-valuetext={`${gfM(d0)}-${gfM(d1)} m`} aria-label={tl("ghost.full_brush_aria", "Minimappa del giro: trascina la finestra, frecce per spostarla")} onPointerDown={onDown} onPointerMove={onMove} onKeyDown={onKey}
+      style={{ position: "relative", width: MW, height: BH, borderRadius: 8, background: GF_BG, border: `1px solid ${C.border}`, touchAction: "none", overflow: "hidden" }}>
+      {mini}
+      <div data-ghost-brush-window="" style={{ position: "absolute", top: 0, bottom: 0, left: MX(d0), width: Math.max(2, MX(d1) - MX(d0)), background: "rgba(255,255,255,.14)", borderLeft: "2px solid #fff", borderRight: "2px solid #fff", boxSizing: "border-box", pointerEvents: "none" }} />
+    </div>,
+    nextEl,
+  ];
+}
+// Comandi che diventano spenti col focus sopra: il focus va al loro compagno (o alle corsie), mai a body (G29).
+const GF_PAIR = { in: '[data-ghost-zoom="out"]', out: '[data-ghost-zoom="in"]', prev: '[data-ghost-pan="next"]', next: '[data-ghost-pan="prev"]' };
 
 function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
-  useLang();
+  const lang = useLang();
   const [vw, vh] = useWinSize(), L = Math.round(BtGhost.end(A));
   const [rotOn, setRotOn] = useState(() => { try { return localStorage.getItem("bt-ghost-rotate") === "1"; } catch (e) { return false; } });
-  const [win, setWinRaw] = useState(() => win0 ? gfClamp(win0[0], win0[1], L) : [0, L]);
-  const [cur, setCur] = useState(cur0 == null ? null : Math.max(0, Math.min(L, Math.round(cur0))));
-  const root = useRef(null), lanesRef = useRef(null), brushRef = useRef(null), closeRef = useRef(null), drag = useRef(null), curRef = useRef(cur);
-  curRef.current = cur;
-  const [d0, d1] = win, w = d1 - d0;
-  const setWin = (a, b) => { const [s, e] = gfClamp(a, b, L); setWinRaw([s, e]); setCur(c => c == null || (c >= s && c <= e) ? c : Math.round((s + e) / 2)); };
-  const close = () => onClose(curRef.current);
+  const stores = useRef(null);
+  if (!stores.current) stores.current = { st: gfStore(cur0 == null ? null : Math.max(0, Math.min(L, Math.round(cur0)))), wst: gfStore(win0 ? gfClamp(win0[0], win0[1], L) : [0, L]), frame: gfFrame(), yc: new Map() };
+  const { st, wst, frame: perFrame } = stores.current;
+  const root = useRef(null), lanesRef = useRef(null), brushRef = useRef(null), closeRef = useRef(null), drag = useRef(null), lastF = useRef(null), svgEls = useRef({}), svgRefs = useRef({});
+  const svgRef = k => svgRefs.current[k] || (svgRefs.current[k] = el => { svgEls.current[k] = el; });
+  // Il cursore fuori dalla nuova finestra va al centro (G14); finestra e cursore cambiano nello stesso disegno.
+  const setWin = (a, b) => { const [s, e] = gfClamp(a, b, L), [p0, p1] = wst.get(); if (s === p0 && e === p1) return; wst.set([s, e]); st.set(c => c == null || (c >= s && c <= e) ? c : Math.round((s + e) / 2)); };
+  const onCloseR = useRef(onClose);
+  onCloseR.current = onClose;
+  // rect: il tasto X toccato (un secondo tocco lì sopra subito dopo non deve arrivare alla pagina sotto).
+  const close = useRef(rect => onCloseR.current(st.get(), rect)).current;
+  const closeX = useRef(e => { const r = e && e.detail > 0 && e.currentTarget ? e.currentTarget.getBoundingClientRect() : null; close(r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null); }).current;
   useBack(true, close);
   useEffect(() => {
     const app = document.getElementById("root"), el = root.current;
@@ -7571,8 +7812,24 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
     if (closeRef.current) closeRef.current.focus({ preventScroll: true });
     const wheel = e => e.preventDefault();
     if (el) el.addEventListener("wheel", wheel, { passive: false });
-    return () => { if (app) app.inert = false; if (el) el.removeEventListener("wheel", wheel); };
+    // Esc chiude la vista qualunque cosa abbia il focus (anche body), finché è aperta.
+    const esc = e => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    document.addEventListener("keydown", esc);
+    // data-window segue la finestra senza ridisegnare la vista
+    const unsub = wst.sub(() => { const [a, b] = wst.get(); if (root.current) root.current.setAttribute("data-window", `${a}-${b}`); });
+    return () => { if (app) app.inert = false; if (el) el.removeEventListener("wheel", wheel); document.removeEventListener("keydown", esc); unsub(); perFrame.stop(); };
   }, []);
+  // Focus su un comando che si spegne (zoom a 100 m, spostamento in fondo) o che sparisce (ruota, col telefono girato):
+  // va al comando compagno acceso, altrimenti alle corsie.
+  const keep = useRef(() => {
+    const f = lastF.current, el = root.current;
+    if (!f || !el || (!f.disabled && f.isConnected)) return;
+    const a = document.activeElement;
+    if (a && a !== f && a !== document.body && el.contains(a)) return;
+    const k = f.dataset ? f.dataset.ghostZoom || f.dataset.ghostPan : null, p = k && GF_PAIR[k] ? el.querySelector(GF_PAIR[k] + ":not([disabled])") : null;
+    (p || lanesRef.current || el).focus({ preventScroll: true });
+  }).current;
+  useLayoutEffect(() => { keep(); });
   const portrait = vh > vw, rot = portrait && rotOn, SW = rot ? vh : vw, SH = rot ? vw : vh, wide = SW > SH;
   const IAc = gfTint(IA.color), IBc = gfTint(IB.color), same = IA.color === IB.color;
   // Canali: la corsia c'è se almeno un giro ha il dato; se lo ha uno solo, l'altro non si disegna e si dice.
@@ -7594,95 +7851,50 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   const msum = lanesK.reduce((s, k) => s + MIN[k], 0), wsum = lanesK.reduce((s, k) => s + WT[k], 0), fix = lanesK.includes("brk") ? 32 : 0;
   const midsum = lanesK.reduce((s, k) => s + MID[k], 0), grow = k => T >= midsum ? MID[k] + (T - midsum) * WT[k] / wsum : MIN[k] + (MID[k] - MIN[k]) * (T - msum) / (midsum - msum);
   const hs = lanesK.map(k => Math.floor(T >= msum ? grow(k) : k === "brk" ? 32 : MIN[k] * Math.max(0, (T - fix) / (msum - fix))));
-  const laneW = SW - 2 * pad, plotW = laneW - gut - 4, X = d => gut + (d - d0) / w * plotW;
+  const laneW = SW - 2 * pad, plotW = laneW - gut - 4;
   const sb = useMemo(() => { const s = BtGhost.sectorBounds(A); return s ? s.map(Math.round) : null; }, [A]);
-  const chipsW = [["lap", 0, L], ...(sb ? [["s1", 0, sb[0]], ["s2", sb[0], sb[1]], ["s3", sb[1], L]] : [])];
+  const chipsW = useMemo(() => [["lap", 0, L], ...(sb ? [["s1", 0, sb[0]], ["s2", sb[0], sb[1]], ["s3", sb[1], L]] : [])], [sb, L]);
+  const cornersS = useMemo(() => [...corners].sort((p, q) => p.d - q.d), [corners]);
   const cornerWin = c => { const du = BtGhost.cornerDuel(A, B, c); return [du.window[0] - 50, du.window[1] + 50]; };
-  const pickCorner = c => { const [a, b] = gfClamp(...cornerWin(c), L); setWinRaw([a, b]); setCur(Math.max(a, Math.min(b, Math.round(c.d)))); };
-  const cIn = cur != null && cur >= d0 && cur <= d1 ? cur : (d0 + d1) / 2;
-  const zoom = k => k === "in" ? setWin(cIn - w / 4, cIn + w / 4) : setWin(cIn - w, cIn + w);
-  const pan = k => k === "next" ? setWin(Math.min(d0 + w / 2, L - w), Math.min(d0 + w / 2, L - w) + w) : setWin(Math.max(d0 - w / 2, 0), Math.max(d0 - w / 2, 0) + w);
+  const pickCorner = c => { const [a, b] = gfClamp(...cornerWin(c), L); wst.set([a, b]); st.set(Math.max(a, Math.min(b, Math.round(c.d)))); };
+  const zoom = k => { const [d0, d1] = wst.get(), w = d1 - d0, c = st.get(), cIn = c != null && c >= d0 && c <= d1 ? c : (d0 + d1) / 2; return k === "in" ? setWin(cIn - w / 4, cIn + w / 4) : setWin(cIn - w, cIn + w); };
+  const pan = k => { const [d0, d1] = wst.get(), w = d1 - d0; return k === "next" ? setWin(Math.min(d0 + w / 2, L - w), Math.min(d0 + w / 2, L - w) + w) : setWin(Math.max(d0 - w / 2, 0), Math.max(d0 - w / 2, 0) + w); };
+  // I comandi chiamano queste funzioni attraverso act (leggono finestra e cursore dai depositi al momento del tocco).
+  const act = useRef({});
+  act.current = { setWin, zoom, pan, pickCorner };
   // Da un punto dello schermo alla frazione della corsia: con la vista ruotata la distanza corre lungo Y.
   const frac = (e, el) => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, rot ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width)); };
   const plotEl = () => lanesRef.current && lanesRef.current.querySelector("[data-ghost-plot]");
-  const scrub = e => { const p = plotEl(); if (p) setCur(Math.round(d0 + frac(e, p) * w)); };
+  const scrub = e => { const p = plotEl(); if (!p) return; const [d0, d1] = wst.get(), c = Math.round(d0 + frac(e, p) * (d1 - d0)); perFrame(() => st.set(c)); };
   const lanesDown = e => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {} drag.current = "lanes"; scrub(e); };
   const lanesMove = e => { if (drag.current === "lanes") scrub(e); };
   const lanesKey = e => {
-    const st = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!st) return;
+    const sk = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!sk) return;
     e.preventDefault();
-    setCur(c => c == null ? Math.round((d0 + d1) / 2) : Math.max(d0, Math.min(d1, c + st * (e.shiftKey ? 100 : 10))));
+    const [d0, d1] = wst.get();
+    st.set(c => c == null ? Math.round((d0 + d1) / 2) : Math.max(d0, Math.min(d1, c + sk * (e.shiftKey ? 100 : 10))));
   };
   const brushDown = e => {
-    const el = brushRef.current, f = frac(e, el), dd = f * L;
+    const [d0, d1] = wst.get(), w = d1 - d0, el = brushRef.current, f = frac(e, el), dd = f * L;
     try { el.setPointerCapture(e.pointerId); } catch (x) {}
     if (dd >= d0 && dd <= d1) drag.current = { f0: f, s0: d0 };
     else { drag.current = { f0: f, s0: Math.max(0, Math.min(L - w, Math.round(dd - w / 2))) }; setWin(dd - w / 2, dd + w / 2); }
   };
-  const brushMove = e => { const g = drag.current; if (!g || g === "lanes") return; const s = g.s0 + (frac(e, brushRef.current) - g.f0) * L; setWin(s, s + w); };
+  const brushMove = e => { const g = drag.current; if (!g || g === "lanes") return; const [d0, d1] = wst.get(), w = d1 - d0, s = g.s0 + (frac(e, brushRef.current) - g.f0) * L; perFrame(() => act.current.setWin(s, s + w)); };
   const brushKey = e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); pan(e.key === "ArrowRight" ? "next" : "prev"); } };
   const up = () => { drag.current = null; };
   const trap = e => {
-    if (e.key === "Escape") { e.preventDefault(); close(); return; }
     if (e.key !== "Tab" || !root.current) return;
     const f = [...root.current.querySelectorAll("button:not([disabled]), [tabindex='0']")];
     if (!f.length) return;
     const i = f.indexOf(document.activeElement), n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i < 0 || i === f.length - 1 ? 0 : i + 1);
     e.preventDefault(); f[n].focus();
   };
-  const stop = e => e.stopPropagation();
+  const stop = gfStop;
   const toggleRot = () => { const v = !rotOn; setRotOn(v); try { localStorage.setItem("bt-ghost-rotate", v ? "1" : "0"); } catch (e) {} };
-  // Tracce: solo i campioni veri della finestra (più uno per parte); ridisegnate quando cambia la finestra, non col cursore.
-  const draw = useMemo(() => {
-    const out = {}, iw = Lp => BtGhost.windowIdx(Lp, d0, d1);
-    const poly = (Lp, key, Y, step) => { if (!BtGhost.has(Lp, key)) return null; const [i0, i1] = iw(Lp), pts = []; for (let i = i0; i <= i1; i++) { pts.push(X(Lp.d[i]).toFixed(1) + "," + Y(Lp[key][i]).toFixed(1)); if (step && i < i1) pts.push(X(Lp.d[i + 1]).toFixed(1) + "," + Y(Lp[key][i]).toFixed(1)); } return { n: i1 - i0 + 1, pts: pts.join(" ") }; };
-    let lo = Infinity, hi = -Infinity;
-    [A, B].forEach(Lp => { for (let i = 0; i < Lp.d.length; i++) if (Lp.d[i] >= d0 && Lp.d[i] <= d1) { lo = Math.min(lo, Lp.v[i]); hi = Math.max(hi, Lp.v[i]); } });
-    if (!isFinite(lo)) { lo = BtGhost.at(A, "v", d0); hi = lo; }
-    let ymin = Math.floor(lo / 20) * 20, ymax = Math.ceil(hi / 20) * 20;
-    if (ymax - ymin < 40) { ymax = ymin + 40; }
-    out.ymin = ymin; out.ymax = ymax;
-    lanesK.forEach((k, li) => {
-      const ph = hs[li] - hdr, Yr = (v, a, b) => ph - 3 - (v - a) / (b - a) * (ph - 6);
-      if (k === "speed") { const Y = v => Yr(v, ymin, ymax); out.speed = { ph, A: poly(A, "v", Y), B: poly(B, "v", Y), Y }; }
-      else if (k === "thr") { const Y = v => Yr(v, 0, 100); out.thr = { ph, A: poly(A, "thr", Y), B: poly(B, "thr", Y), Y }; }
-      else if (k === "gear") { const Y = v => Yr(v, 1, 8); out.gear = { ph, A: poly(A, "g", Y, true), B: poly(B, "g", Y, true), Y }; }
-      else if (k === "brk") {
-        const band = (Lp, y0, y1) => { if (!BtGhost.has(Lp, "brk")) return null; const [i0, i1] = iw(Lp); let s = "", on = null; for (let i = i0; i <= i1; i++) { const b = Lp.brk[i] >= .5; if (b && on == null) on = i; if ((!b || i === i1) && on != null) { const xa = X(Lp.d[on]), xb = X(Lp.d[i]); s += `M${xa.toFixed(1)},${y0}H${Math.max(xa + .8, xb).toFixed(1)}V${y1}H${xa.toFixed(1)}Z`; on = null; } } return { n: i1 - i0 + 1, d: s || "M0,0" }; };
-        out.brk = { ph, A: band(A, 3, Math.floor(ph / 2) - 1), B: band(B, Math.ceil(ph / 2) + 1, ph - 3) };
-      } else {
-        const ds = new Set(); [A, B].forEach(Lp => { const [i0, i1] = iw(Lp); for (let i = i0; i <= i1; i++) ds.add(Lp.d[i]); });
-        const all = [...ds].sort((p, q) => p - q), inn = all.filter(d => d >= d0 && d <= d1), before = all.filter(d => d < d0).pop(), after = all.find(d => d > d1);
-        const vs = [...(before != null ? [before] : []), ...inn, ...(after != null ? [after] : [])].map(d => [d, BtGhost.at(B, "t", d) - BtGhost.at(A, "t", d)]);
-        const mx = Math.max(0.05, ...vs.filter(([d]) => d >= d0 && d <= d1).map(([, v]) => Math.abs(v))), mid = ph / 2, Y = v => mid - v / mx * (mid - 4);
-        out.delta = { ph, mx, Y, n: vs.length, pts: vs.map(([d, v]) => X(d).toFixed(3) + "," + Y(v).toFixed(3)).join(" ") };
-      }
-    });
-    if (w <= 400) out.dots = [[A, IAc, "A"], [B, IBc, "B"]].flatMap(([Lp, col, who]) => Lp.d.map((d, i) => [d, i]).filter(([d]) => d >= d0 && d <= d1).map(([d, i]) => ({ who, col, x: X(d), y: out.speed.Y(Lp.v[i]) })));
-    return out;
-  }, [A, B, d0, d1, SW, SH, lanesK.join(), hs.join()]);
-  // Valori al cursore: continui interpolati tra due campioni veri, marcia e freno a gradini, "–" se il canale manca.
-  const rv = Lp => cur == null ? null : { v: Math.round(BtGhost.at(Lp, "v", cur)), thr: BtGhost.has(Lp, "thr") ? Math.round(BtGhost.at(Lp, "thr", cur)) : null, g: BtGhost.stepAt(Lp, "g", cur), brk: BtGhost.stepAt(Lp, "brk", cur) };
-  const RA = rv(A), RB = rv(B), dt = cur == null ? null : BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur);
-  const gearTxt = g => g == null ? "–" : gfGear(g);
-  // Lettura su una riga in orizzontale (G9): ogni pezzo con white-space esplicito (App.css dà "text-wrap: pretty" a
-  // ogni span e lo farebbe andare a capo) e chiavi diverse dal suggerimento. Sui lati corti (ruotata a 320 px) restano
-  // i valori senza "distacco" e "km/h": nomi e unità sono nelle intestazioni delle corsie.
-  const nw = { whiteSpace: "nowrap" }, rTight = wide && SW < 640, rShort = wide && SW < 800;
-  const readLine = (I, r) => <span key={I === IA ? "rA" : "rB"} data-ghost-read={I === IA ? "A" : "B"} data-v={r.v} data-g={r.g == null ? "" : r.g} data-thr={r.thr == null ? "" : r.thr} data-brk={r.brk == null ? "" : r.brk} style={nw}><b style={{ color: gfTint(I.color, 4.5), ...nw }}>{I.code}</b> {r.v}{rTight ? "" : " km/h"} · {gearTxt(r.g)} · {tl("ghost.full_thr", "gas")} {r.thr == null ? "–" : r.thr + "%"}{r.brk == null ? ` · ${tl("ghost.full_brk", "freno")} –` : r.brk >= .5 ? ` · ${tl("ghost.full_brk", "freno")}` : ""}</span>;
-  const ctl = { className: "press gf-ctl", onPointerDown: stop };
-  const btnS = (on, extra) => ({ minWidth: 44, height: 44, padding: "0 8px", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", background: on ? C.accent : "rgba(255,255,255,.06)", border: `${on ? 2 : 1}px solid ${on ? "#fff" : C.border}`, color: on ? gfOn(C.accent) : "#fff", fontFamily: F_HEAD, fontWeight: on ? 900 : 700, fontSize: 12.5, ...extra });
-  // Comando spento: icona grigia (#8E8E96, 6,4:1 sul nero) e bordo più tenue; prima il bianco in linea copriva il grigio.
-  const offC = off => off ? { color: "#8E8E96", border: "1px solid rgba(255,255,255,.05)" } : {};
-  const chipOn = (a, b) => Math.abs(a - d0) <= 1 && Math.abs(b - d1) <= 1;
-  const chipName = { lap: tl("ghost.full_win_lap", "GIRO"), s1: "S1", s2: "S2", s3: "S3" };
-  const winBar = <>
-    {chipsW.map(([k, a, b]) => <button key={k} {...ctl} data-ghost-win={k} aria-pressed={chipOn(a, b) ? "true" : "false"} onClick={() => setWin(a, b)} style={btnS(chipOn(a, b))}>{chipName[k]}</button>)}
-    <button {...ctl} data-ghost-zoom="out" aria-label={tl("ghost.full_zoom_out", "Riduci")} disabled={w >= L} onClick={() => zoom("out")} style={btnS(false, offC(w >= L))}><GfIcon n="minus" /></button>
-    <button {...ctl} data-ghost-zoom="in" aria-label={tl("ghost.full_zoom_in", "Ingrandisci")} disabled={w <= GF_MIN} onClick={() => zoom("in")} style={btnS(false, offC(w <= GF_MIN))}><GfIcon n="plus" /></button>
-  </>;
-  const title = tl("ghost.full_title", "{a} vs {b} · {place}", { a: IA.code, b: IB.code, place });
+  // Distacco: tutte le distanze dei campioni veri di A e B, una volta per coppia di giri.
+  const dAll = useMemo(() => { const ds = [...new Set([...A.d, ...B.d])].sort((p, q) => p - q); return { ds, vs: ds.map(d => BtGhost.at(B, "t", d) - BtGhost.at(A, "t", d)) }; }, [A, B]);
   const miss0 = tl("ghost.full_missing", "Non nei dati: giri motore, DRS, pressione del freno, sterzo, temperature delle gomme");
   const missTxt = missing.length ? miss0 + ". " + tl("ghost.full_missing_more", "In questi giri manca anche: {list}.", { list: missing.join(", ") }) : miss0;
   const laneName = { speed: tl("ghost.full_lane_speed", "VELOCITÀ"), delta: tl("ghost.full_lane_delta", "DISTACCO DI {b} DA {a}", { a: IA.code, b: IB.code }), thr: tl("ghost.full_lane_thr", "GAS"), brk: tl("ghost.full_lane_brk", "FRENO"), gear: tl("ghost.full_lane_gear", "MARCIA") };
@@ -7695,107 +7907,63 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   const sideFits = (laneName.delta.length + deltaSide.length + 6) * (wide ? 5 : 5.6) + 62 <= plotW - 8;
   const realChip = tl("ghost.full_real", "DATO VERO");
   const txt = { fontFamily: F_BODY, fontSize: 9.5, fill: C.muted };
-  // Etichette delle curve (bottoni da 44 px fuori dai grafici): diradate perché non si tocchino mai.
-  const stripBtns = []; if (strip) { let last = -99; [...corners].sort((p, q) => p.d - q.d).forEach(c => { if (c.d < d0 || c.d > d1) return; const x = Math.max(0, Math.min(laneW - 44, X(c.d) - 22)); if (x >= last + 46) { stripBtns.push([c, x]); last = x; } }); }
-  const ticksOf = (a, b, ph, steps) => { const st = steps.find(s => s * ph / (b - a) >= 16) || steps[steps.length - 1]; const out = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) out.push(v); return out; };
-  const distStep = [20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s / w * plotW >= 64) || 5000;   // a 100 m almeno 3 tacche
-  const distTicks = []; for (let v = Math.ceil(d0 / distStep) * distStep; v <= d1; v += distStep) distTicks.push(v);
-  // dx: nei grafici bassi (sotto 20 px) la tacca di sotto si sposta a sinistra, così "100"/"0" e "8"/"1" non si toccano.
-  const yLabel = (y, s, key, dx = 0) => <text key={key} x={gut - 4 - dx} y={Math.max(8, y + 3)} textAnchor="end" {...txt}>{s}</text>;
-  const laneInner = (k, li) => {
-    const D = draw[k], ph = D.ph, [hA, hB] = k === "speed" || k === "delta" ? [true, true] : chOf(k === "gear" ? "g" : k);
-    const note = naOf(k) ? " · " + naOf(k) : "", side = k === "delta" && sideFits ? " · " + deltaSide : "";
-    const trace = (who, Dd, col, dash) => Dd && <polyline data-ghost-trace={who} data-n={Dd.n} points={Dd.pts} fill="none" stroke={col} strokeWidth="1.6" strokeLinejoin="round" strokeDasharray={dash ? "5 3" : undefined} />;
-    // Intestazione sempre nella sua riga, sopra il grafico e mai sopra i dati (in orizzontale riga da 10 px).
+  // scala della velocità della finestra di adesso: React la mette all'apertura, poi la aggiorna GfDraw
+  const yr = gfRange(A, B, ...wst.get());
+  const lane = (k, li) => {
+    const ph = hs[li] - hdr;
     return (
-      <>
-        <div data-ghost-lane-head="" style={{ position: "relative", left: gut, top: 0, height: hdr, display: "flex", alignItems: "center", gap: 5, padding: 0, borderRadius: 4, background: "transparent", pointerEvents: "none", whiteSpace: "nowrap", overflow: "hidden", maxWidth: plotW - 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: wide ? 9 : 10, lineHeight: wide ? "10px" : undefined, color: C.text }}>
-          <span style={nw}>{laneName[k]} · {laneUnit[k]}{side}{note}</span><span style={{ ...nw, flex: "0 0 auto", padding: wide ? "0 3px" : "0 4px", borderRadius: 4, border: `1px solid ${alpha(C.gold, .6)}`, color: C.gold, fontSize: wide ? 7.5 : 8.5, lineHeight: wide ? "8px" : undefined, letterSpacing: .4 }}>{realChip}</span>
-        </div>
-        <svg width={laneW} height={ph} style={{ display: "block" }} aria-hidden="true" {...(k === "speed" ? { "data-ymin": draw.ymin, "data-ymax": draw.ymax } : {})}>
-          <defs><clipPath id={"gfc-" + k}><rect x={gut} y="0" width={plotW} height={ph} /></clipPath></defs>
-          <rect data-ghost-plot="" x={gut} y="0" width={plotW} height={ph} fill={GF_BG} rx="3" />
-          {k === "speed" && ticksOf(draw.ymin, draw.ymax, ph, [20, 40, 60, 100, 200]).map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v)}</g>)}
-          {k === "thr" && [0, 100].map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v, ph < 20 && v === 0 ? 20 : 0)}</g>)}
-          {k === "gear" && (ph < 44 ? [1, 8] : [2, 4, 6, 8]).map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v, ph < 20 && v === 1 ? 10 : 0)}</g>)}
-          {k === "delta" && <><line data-ghost-zero="" x1={gut} x2={gut + plotW} y1={D.Y(0)} y2={D.Y(0)} stroke="rgba(255,255,255,.3)" />{yLabel(D.Y(0), "0", "z")}{ph >= 40 && [D.mx, -D.mx].map(v => yLabel(D.Y(v) + (v > 0 ? 4 : -2), (v > 0 ? "+" : "−") + gfN(Math.abs(v), 2), "m" + v))}</>}
-          {k === "brk" && [[IA, hA, Math.floor(ph / 4)], [IB, hB, Math.floor(ph * 3 / 4)]].map(([I, ok, y]) => <text key={I.code} x={gut - 4} y={y + 3} textAnchor="end" {...txt} fontWeight="700" fill={ok ? C.text : C.dim}>{I.code}</text>)}
-          <g clipPath={`url(#gfc-${k})`}>
-            {k === "speed" && corners.filter(c => c.d >= d0 && c.d <= d1).map(c => <line key={c.n} data-ghost-cmark={c.n} x1={X(c.d)} x2={X(c.d)} y1="0" y2={ph} stroke="rgba(255,255,255,.12)" strokeDasharray="2 3" />)}
-            {k === "speed" && !strip && (() => { let lastX = -99; return corners.filter(c => c.d >= d0 && c.d <= d1).sort((p, q) => p.d - q.d).map(c => { const x = X(c.d); if (x - lastX < 18 || x < gut + 9 || x > gut + plotW - 9) return null; lastX = x; return <text key={c.n} data-ghost-clabel={c.n} x={x} y="10" textAnchor="middle" {...txt} fill={C.muted}>{gfCorner(c)}</text>; }); })()}
-            {k === "brk" ? <>
-              {/* fasce piene del colore schiarito (>= 3:1 per ogni scuderia, anche Audi): le due righe non si sovrappongono */}
-              {D.B && <path data-ghost-trace="B" data-n={D.B.n} d={D.B.d} fill={same ? "none" : IBc} stroke={IBc} strokeWidth="1" strokeDasharray={same ? "3 2" : undefined} />}
-              {D.A && <path data-ghost-trace="A" data-n={D.A.n} d={D.A.d} fill={IAc} stroke={IAc} strokeWidth="1" />}
-            </> : k === "delta" ? <polyline data-ghost-trace="delta" data-n={D.n} data-mx={D.mx} points={D.pts} fill="none" stroke={C.gold} strokeWidth="1.6" strokeLinejoin="round" /> : <>{trace("B", D.B, IBc, same)}{trace("A", D.A, IAc, false)}</>}
-            {k === "speed" && draw.dots && draw.dots.map((p, i) => <path key={i} data-ghost-sample={p.who} d={`M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`} stroke={p.col} strokeWidth="3.4" strokeLinecap="round" />)}
-          </g>
-        </svg>
-      </>
+      <div key={k} data-ghost-lane={k} data-lane-kind="real" role="img" aria-label={laneAria(k)} style={{ position: "relative", height: hs[li], flex: "0 0 auto" }}>
+        <GfLaneHead gut={gut} hdr={hdr} plotW={plotW} wide={wide} name={laneName[k]} unit={laneUnit[k]} side={k === "delta" && sideFits ? " · " + deltaSide : ""} note={naOf(k) ? " · " + naOf(k) : ""} chip={realChip} />
+        <svg ref={svgRef(k)} width={laneW} height={ph} style={{ display: "block" }} aria-hidden="true" {...(k === "speed" ? { "data-ymin": yr[0], "data-ymax": yr[1] } : {})} />
+        <GfCursor st={st} wst={wst} gut={gut} plotW={plotW} top={hdr} h={ph} />
+      </div>
     );
   };
-  // Le parti ferme delle corsie (intestazioni, assi, tracce) si rifanno solo quando cambia la finestra: spostando il
-  // cursore si ridisegnano solo il cursore e la lettura (telefono lento).
-  const inners = useMemo(() => lanesK.map(laneInner), [draw, Lang.get(), IAc, IBc, IA.code, IB.code]);
-  const lane = (k, li) => (
-    <div key={k} data-ghost-lane={k} data-lane-kind="real" role="img" aria-label={laneAria(k)} style={{ position: "relative", height: hs[li], flex: "0 0 auto" }}>
-      {inners[li]}
-      {cur != null && <div data-ghost-cursor="" data-d={cur} style={{ position: "absolute", left: X(cur) - 0.75, top: hdr, width: 1.5, height: draw[k].ph, background: "#fff", pointerEvents: "none" }} />}
-    </div>
-  );
   const MW = SW - 2 * pad - 2 * 44 - 2 * 4, MX = d => d / L * MW;
   const BH = 46;   // minimappa alta 46 px in ogni disposizione (più di 44)
-  const mini = useMemo(() => { let s = "", vlo = Infinity, vhi = -Infinity; A.v.forEach(v => { vlo = Math.min(vlo, v); vhi = Math.max(vhi, v); }); for (let i = 0; i < A.d.length; i += 2) s += MX(A.d[i]).toFixed(1) + "," + (BH - 4 - (A.v[i] - vlo) / (vhi - vlo) * (BH - 14)).toFixed(1) + " "; return s; }, [A, MW]);
+  const miniSvg = useMemo(() => {
+    let s = "", vlo = Infinity, vhi = -Infinity; A.v.forEach(v => { vlo = Math.min(vlo, v); vhi = Math.max(vhi, v); }); for (let i = 0; i < A.d.length; i += 2) s += MX(A.d[i]).toFixed(1) + "," + (BH - 4 - (A.v[i] - vlo) / (vhi - vlo) * (BH - 14)).toFixed(1) + " ";
+    let last = -99; const mc = cornersS.filter(c => { const x = MX(c.d); if (x - last < 20) return false; last = x; return true; });
+    return (
+      <svg width={MW} height={BH} style={{ position: "absolute", left: 0, top: 0 }} aria-hidden="true">
+        <polyline points={s} fill="none" stroke={IAc} strokeWidth="1.2" opacity=".9" />
+        {mc.map(c => <text key={c.n} x={MX(c.d)} y="9" textAnchor="middle" {...txt} fontSize="8">{c.n}</text>)}
+      </svg>
+    );
+  }, [A, MW, IAc, cornersS]);
   // Titolo su una riga sola (anche ruotata a 320x480): se non c'è posto per i quadratini e il luogo, solo "RUS vs LEC"
   // più piccolo; il titolo intero (col luogo) resta nel nome della vista (aria-label).
   const titleRoom = SW - 2 * pad - 48 - (wide ? (chipsW.length + 2) * 48 : 0) - (portrait ? 48 : 0) - 4, titleCompact = titleRoom < 140;
-  const miniCorners = (() => { let last = -99; return [...corners].sort((p, q) => p.d - q.d).filter(c => { const x = MX(c.d); if (x - last < 20) return false; last = x; return true; }); })();
+  const nw = gfNw;
+  const winBar = <GfWinBar wst={wst} act={act} chipsW={chipsW} L={L} />;
   const stage = { position: "absolute", left: 0, top: 0, width: SW, height: SH, display: "flex", flexDirection: "column", transform: rot ? `translate(${vw}px, 0) rotate(90deg)` : "none", transformOrigin: "0 0" };
+  // corsie e minimappa sono cursori (role slider, posizione in metri), come gli altri comandi da tastiera dell'app
+  const box = { ref: lanesRef, "data-ghost-lanes": "", className: "gf-lanes", tabIndex: 0, role: "slider", "aria-orientation": "horizontal", "aria-label": tl("ghost.full_lanes_aria", "Corsie della telemetria: tocca o scorri per il cursore, frecce 10 m, con Maiuscole 100 m"),
+    onPointerDown: lanesDown, onPointerMove: lanesMove, onKeyDown: lanesKey, style: { flex: "0 0 auto", display: "flex", flexDirection: "column", gap, padding: `0 ${pad}px`, touchAction: "none", cursor: "crosshair", borderRadius: 6 } };
+  const [w0a, w0b] = wst.get();
   return createPortal(
-    <div ref={root} data-ghost-full="" data-swipe-own="" className="gf-in" role="dialog" aria-modal="true" aria-label={tl("ghost.full_aria", "Telemetria a tutto schermo: {a} contro {b} · {place}", { a: IA.code, b: IB.code, place })} data-rotated={rot ? "on" : "off"} data-window={`${d0}-${d1}`}
-      onKeyDown={trap} onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onPointerDown={stop} onPointerMove={stop} onPointerUp={up} onPointerCancel={up} onMouseDown={stop}
-      style={{ position: "fixed", left: 0, top: 0, width: vw, height: vh, zIndex: 9500, background: C.bg, overflow: "hidden", touchAction: "none", overscrollBehavior: "contain" }}>
+    <div ref={root} data-ghost-full="" data-swipe-own="" className="gf-in" role="dialog" aria-modal="true" tabIndex={-1} aria-label={tl("ghost.full_aria", "Telemetria a tutto schermo: {a} contro {b} · {place}", { a: IA.code, b: IB.code, place })} data-rotated={rot ? "on" : "off"} data-window={`${w0a}-${w0b}`}
+      onKeyDown={trap} onFocus={e => { lastF.current = e.target; }} onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onPointerDown={stop} onPointerMove={stop} onPointerUp={up} onPointerCancel={up} onMouseDown={stop}
+      style={{ position: "fixed", left: 0, top: 0, width: vw, height: vh, zIndex: 9500, background: C.bg, overflow: "hidden", touchAction: "none", overscrollBehavior: "contain", outline: "none" }}>
       <div data-ghost-stage="" style={stage}>
         <div data-ghost-full-top="" style={{ height: topH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px` }}>
-          <button {...ctl} ref={closeRef} data-ghost-full-close="" aria-label={tl("ghost.full_close", "Chiudi")} onClick={close} style={btnS(false, { padding: 0, width: 44 })}><GfIcon n="close" /></button>
+          <button {...gfCtl} ref={closeRef} data-ghost-full-close="" aria-label={tl("ghost.full_close", "Chiudi")} onClick={closeX} style={gfBtnS(false, { padding: 0, width: 44 })}>{GF_IC.close}</button>
           <div data-ghost-full-title="" style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: titleCompact ? 12 : 15, color: C.text }}>
             {titleCompact ? tl("ghost.full_title_short", "{a} vs {b}", { a: IA.code, b: IB.code }) : <><span style={{ color: IAc, ...nw }}>■</span> {IA.code} vs <span style={{ color: IBc, ...nw }}>{same ? "▢" : "■"}</span> {IB.code} · {place}</>}
           </div>
           {wide && <div style={{ display: "flex", gap: 4 }}>{winBar}</div>}
-          {portrait && <button {...ctl} data-ghost-rotate="" aria-label={tl("ghost.full_rotate", "Ruota in orizzontale")} aria-pressed={rotOn ? "true" : "false"} onClick={toggleRot} style={btnS(false, { padding: 0, width: 44, border: `${rotOn ? 2 : 1}px solid ${rotOn ? "#fff" : C.border}` })}><GfIcon n="rot" /></button>}
+          {portrait && <button {...gfCtl} data-ghost-rotate="" aria-label={tl("ghost.full_rotate", "Ruota in orizzontale")} aria-pressed={rotOn ? "true" : "false"} onClick={toggleRot} style={gfBtnS(false, { padding: 0, width: 44, border: `${rotOn ? 2 : 1}px solid ${rotOn ? "#fff" : C.border}` })}>{GF_IC.rot}</button>}
         </div>
         {!wide && <div data-ghost-winbar="" style={{ height: winH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px`, overflowX: "auto", scrollbarWidth: "none" }}>{winBar}</div>}
-        {strip > 0 && <div data-ghost-cstrip="" style={{ position: "relative", height: strip, flex: "0 0 auto", margin: `0 ${pad}px` }}>
-          {stripBtns.map(([c, x]) => <button key={c.n} {...ctl} data-ghost-full-corner={c.n} aria-label={c.detected ? tl("ghost.full_bzone_aria", "Curva {n}", { n: gfCorner(c) }) : tl("ghost.full_corner_aria", "Curva {n}", { n: gfCorner(c) })} onClick={() => pickCorner(c)} style={btnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{gfCorner(c)}</button>)}
-        </div>}
-        {/* corsie e minimappa sono cursori (role slider, posizione in metri), come gli altri comandi da tastiera dell'app */}
-        <div ref={lanesRef} data-ghost-lanes="" className="gf-lanes" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={d0} aria-valuemax={d1} aria-valuenow={cur == null ? d0 : cur} aria-valuetext={cur == null ? tl("ghost.full_lanes_none", "nessun punto scelto") : `${gfM(cur)} m`} aria-label={tl("ghost.full_lanes_aria", "Corsie della telemetria: tocca o scorri per il cursore, frecce 10 m, con Maiuscole 100 m")}
-          onPointerDown={lanesDown} onPointerMove={lanesMove} onKeyDown={lanesKey}
-          style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", gap, padding: `0 ${pad}px`, touchAction: "none", cursor: "crosshair", borderRadius: 6 }}>
+        {strip > 0 && <div data-ghost-cstrip="" style={{ position: "relative", height: strip, flex: "0 0 auto", margin: `0 ${pad}px` }}><GfStrip wst={wst} act={act} cornersS={cornersS} laneW={laneW} gut={gut} plotW={plotW} /></div>}
+        <GfLanesBox st={st} wst={wst} box={box} laneW={laneW} tickH={tickH} gut={gut} plotW={plotW}>
           {lanesK.map(lane)}
-          <svg width={laneW} height={tickH} style={{ display: "block", flex: "0 0 auto" }} aria-hidden="true">
-            {distTicks.map(v => <text key={v} data-ghost-dtick={v} x={Math.max(gut + 14, Math.min(gut + plotW - 14, X(v)))} y="10" textAnchor="middle" {...txt}>{gfM(v)}</text>)}
-          </svg>
-        </div>
+        </GfLanesBox>
+        <GfDraw wst={wst} svgEls={svgEls} lk={lanesK.join()} hk={hs.join()} keep={keep} A={A} B={B} IA={IA} IB={IB} corners={corners} hdr={hdr} gut={gut} plotW={plotW} strip={strip} dAll={dAll} yc={stores.current.yc} />
         <div style={{ height: miniH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `0 ${pad}px` }}>
-          <button {...ctl} data-ghost-pan="prev" aria-label={tl("ghost.full_pan_prev", "Sposta indietro")} disabled={d0 <= 0} onClick={() => pan("prev")} style={btnS(false, { padding: 0, width: 44, ...offC(d0 <= 0) })}><GfIcon n="prev" /></button>
-          <div ref={brushRef} data-ghost-brush="" className="gf-brush" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={L - w} aria-valuenow={d0} aria-valuetext={`${gfM(d0)}-${gfM(d1)} m`} aria-label={tl("ghost.full_brush_aria", "Minimappa del giro: trascina la finestra, frecce per spostarla")} onPointerDown={brushDown} onPointerMove={brushMove} onKeyDown={brushKey}
-            style={{ position: "relative", width: MW, height: BH, borderRadius: 8, background: GF_BG, border: `1px solid ${C.border}`, touchAction: "none", overflow: "hidden" }}>
-            <svg width={MW} height={BH} style={{ position: "absolute", left: 0, top: 0 }} aria-hidden="true">
-              <polyline points={mini} fill="none" stroke={IAc} strokeWidth="1.2" opacity=".9" />
-              {miniCorners.map(c => <text key={c.n} x={MX(c.d)} y="9" textAnchor="middle" {...txt} fontSize="8">{c.n}</text>)}
-            </svg>
-            <div data-ghost-brush-window="" style={{ position: "absolute", top: 0, bottom: 0, left: MX(d0), width: Math.max(2, MX(d1) - MX(d0)), background: "rgba(255,255,255,.14)", borderLeft: "2px solid #fff", borderRight: "2px solid #fff", boxSizing: "border-box", pointerEvents: "none" }} />
-          </div>
-          <button {...ctl} data-ghost-pan="next" aria-label={tl("ghost.full_pan_next", "Sposta avanti")} disabled={d1 >= L} onClick={() => pan("next")} style={btnS(false, { padding: 0, width: 44, ...offC(d1 >= L) })}><GfIcon n="next" /></button>
+          <GfMiniRow wst={wst} act={act} L={L} MW={MW} BH={BH} brushRef={brushRef} onDown={brushDown} onMove={brushMove} onKey={brushKey} mini={miniSvg} />
         </div>
-        <div data-ghost-full-readout="" role="status" aria-live="polite" data-d={cur == null ? "" : cur} data-dt={dt == null ? "" : dt.toFixed(3)}
-          style={{ height: readH, flex: "0 0 auto", padding: `2px ${pad + 4}px`, display: "flex", flexDirection: wide ? "row" : "column", gap: wide ? (rTight ? 7 : 10) : 0, alignItems: wide ? "center" : "flex-start", overflow: "hidden", fontFamily: F_BODY, fontSize: wide ? (SW < 520 ? 10 : rTight ? 10.5 : 11) : 11.5, lineHeight: wide ? "16px" : "17px", color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-          {cur == null ? <span key="hint" style={{ color: C.dim, whiteSpace: wide ? "nowrap" : "normal", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{tl("ghost.full_hint", "Tocca o scorri sulle corsie per leggere i valori in quel punto.")}</span> : [
-            <span key="pos" style={nw}><b style={{ color: C.text, ...nw }}>{gfM(cur)} m</b> · {rShort ? "" : tl("ghost.full_gap", "distacco") + " "}<b style={{ color: C.text, ...nw }}>{gfS3(dt)} s</b></span>,
-            readLine(IA, RA), readLine(IB, RB),
-          ]}
-        </div>
+        <GfReadout st={st} A={A} B={B} IA={IA} IB={IB} wide={wide} SW={SW} readH={readH} pad={pad} />
         <div data-ghost-missing="" style={{ height: missH, flex: "0 0 auto", padding: `0 ${pad + 4}px`, overflow: "hidden", fontFamily: F_BODY, fontSize: 10, lineHeight: "13px", color: C.muted }}>{missTxt}</div>
       </div>
     </div>, document.body);
@@ -7843,7 +8011,12 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
   const [full, setFull] = useState(false), opener = useRef(null), refocus = useRef(false);
   const place = (list.find(([id]) => id === sid) || [sid, S.name])[1];
   const openFull = e => { opener.current = e.currentTarget; setFull(true); };
-  const closeFull = c => { setFull(false); if (c != null) setCur(c); refocus.current = true; };
+  // Chiusa col tasto X toccato: per 350 ms un velo trasparente sopra quel punto prende il secondo tocco di un doppio
+  // tocco, che altrimenti arriverebbe al logo o al tasto indietro sotto e farebbe uscire dal Ghost Lap.
+  const [guard, setGuard] = useState(null);
+  const closeFull = (c, rect) => { setFull(false); if (c != null) setCur(c); refocus.current = true; if (rect) setGuard(rect); };
+  useEffect(() => { if (!guard) return undefined; const t = setTimeout(() => setGuard(null), 350); return () => clearTimeout(t); }, [guard]);
+  const swallow = e => { e.stopPropagation(); if (e.type === "click" || e.type === "mousedown") e.preventDefault(); };
   // Il focus torna al tasto che ha aperto la vista quando la vista è già smontata (e la pagina non è più inert): anche
   // col tasto indietro di Android, che chiude fuori da un evento di React.
   useEffect(() => { if (full || !refocus.current) return; refocus.current = false; const o = opener.current; if (o && o.isConnected) o.focus({ preventScroll: true }); }, [full]);
@@ -7901,6 +8074,7 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
         </div>
         <button className="press gf-ctl" data-ghost-expand="button" onClick={openFull} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", minHeight: 44, marginTop: 8, borderRadius: 11, background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}><GfIcon n="max" />{tl("ghost.expand", "APRI LA TELEMETRIA COMPLETA")}</button>
         {full && <GhostFull A={A} B={B} IA={IA} IB={IB} place={place} corners={S.corners} win0={duel ? [duel.window[0] - 50, duel.window[1] + 50] : null} cur0={cur} onClose={closeFull} />}
+        {guard && createPortal(<div data-ghost-tapguard="" aria-hidden="true" onPointerDown={swallow} onPointerUp={swallow} onMouseDown={swallow} onClick={swallow} onTouchStart={swallow} onTouchEnd={swallow} style={{ position: "fixed", left: guard.x - 8, top: guard.y - 8, width: guard.w + 16, height: guard.h + 16, zIndex: 9600, touchAction: "none" }} />, document.body)}
       </div>
       <div style={{ margin: "0 16px 12px", padding: 12, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
         <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text, marginBottom: 6 }}>{tl("ghost.corners_title", "CURVA PER CURVA")}</div>
