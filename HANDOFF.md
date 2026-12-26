@@ -2512,3 +2512,5 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   oggi l'inglese c'è solo nella vista nuova. Seguito (decisione Q-B): i chip della pagina (sessioni, piloti, curve, replay, indietro 36 px)
   restano sotto i 44 px.
 - Verified: `node test/build-test.js && node test/e2e/run164-ghost-schermo-intero.js && node test/unit/ghost.test.js && JOBS=2 bash test/logs/run-some.sh run21 run22 run130-contagiri run74-chat-link run69-richieste run70-sistemazioni`
+- 26/12: Ghost Lap tutto in inglese (pagina, duello, replay, quadranti, vista a tutto schermo), numeri secondo la lingua; italiano invariato.
+- 26/12: la sigla pilota GAS (Gasly) non è una parola italiana: la prova inglese (run164 caso j, da scrivere) deve escluderla.

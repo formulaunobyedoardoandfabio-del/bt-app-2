@@ -6511,9 +6511,9 @@ function ChatsView({ chats, onOpen, blocked, onBack, unreadOf }) {
 /* ── GARAGE: giochi e strumenti B&T ────────────────────────────────────── */
 const fmtDMY = ms => { const d = new Date(ms); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
 const fmtSec = v => v.toFixed(2).replace(".", ",");
-const GameHeader = ({ title, sub, onBack }) => (
+const GameHeader = ({ title, sub, onBack, backLabel = "Indietro" }) => (
   <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 16px 12px" }}>
-    <button className="press" aria-label="Indietro" onClick={onBack} style={{ width: 36, height: 36, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="back" size={18} /></button>
+    <button className="press" aria-label={backLabel} onClick={onBack} style={{ width: 36, height: 36, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="back" size={18} /></button>
     <div style={{ minWidth: 0 }}>
       <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text }}>{title}</div>
       <div style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.35 }}>{sub}</div>
@@ -7396,14 +7396,24 @@ function AdminSillyTab({ official = {}, onOfficial, onToast }) {
 // da FastF1). Velocità per distanza, distacco metro per metro, analisi curva per curva (BtGhost.cornerDuel) e
 // replay 2D della curva: le due vetture entrano insieme e si muovono ognuna col suo tempo vero.
 const ghostInfo = code => { const d = DRIVERS.find(x => driverCode(x) === code); return { code, name: d ? d.full : code, last: d ? d.full.split(" ").slice(-1)[0].toUpperCase() : code, color: d ? d.color : C.dim }; };
-const fmtS3 = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(3).replace(".", ",");
-const fmtMeters = v => Math.round(v).toLocaleString("it-IT");
+// Numeri della Ghost Lap secondo la lingua (26/12): "2.500 m" e "+0,298 s" in italiano, "2,500 m" e "+0.298 s" in inglese.
+const gfEn = () => Lang.get() === "en";
+const gfM = v => Math.round(v).toLocaleString(gfEn() ? "en-US" : "it-IT");
+const gfS3 = v => (v >= 0 ? "+" : "−") + (gfEn() ? Math.abs(v).toFixed(3) : Math.abs(v).toFixed(3).replace(".", ","));
+const gfN = (v, k) => gfEn() ? v.toFixed(k) : v.toFixed(k).replace(".", ",");
+const gfD1 = v => gfN(v, 1).replace(/[.,]0$/, "");
+const gfGear = g => tl("ghost.gear", "{g}ª", { g });
+// Sigla della curva: T ufficiale; ricavata dalle frenate F in italiano, B in inglese.
+const gfCorner = c => (c.detected ? tl("ghost.corner-detected", "F{n}", { n: c.n }) : "T" + c.n);
+// La fonte standard dei giri in inglese; una fonte diversa resta com'è scritta.
+const gfSource = src => { const m = /^TracingInsights \((.+)\), dati FastF1 dal live timing di Formula 1$/.exec(src || ""); return m ? tl("ghost.source", "TracingInsights ({url}), dati FastF1 dal live timing di Formula 1", { url: m[1] }) : src; };
 
 // Contagiri (21/11, src/logic/contagiri.js): disco scuro con la velocità al centro, arco blu 0-360 km/h, acceleratore
 // verde a sinistra, freno rosso a destra (acceso o spento), marcia. Niente giri motore né DRS: il dato non c'è. Sotto i
 // 140 px (misurati dal riquadro) solo velocità e marcia. Gli archi seguono i dati, senza animazioni.
 const KMH_BLUE = "#3D8BFF", THR_GREEN = "#3DD56D", BRK_RED = "#FF3B3B";
 function Contagiri({ lap, d, code, color }) {
+  useLang();
   const box = useRef(null), [px, setPx] = useState(160);
   useEffect(() => {
     const el = box.current;
@@ -7420,7 +7430,7 @@ function Contagiri({ lap, d, code, color }) {
   return (
     <div ref={box} data-contagiri={code} data-compact={small ? "" : undefined} data-brake={hasB ? (r.brake ? "on" : "off") : undefined} data-throttle={hasT ? r.throttle.toFixed(2) : undefined} style={{ flex: "1 1 0", minWidth: 0, maxWidth: 190 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text }}><span aria-hidden="true" style={{ width: 3, height: 12, borderRadius: 2, background: color }} />{code}</div>
-      <svg viewBox="0 0 120 120" style={{ display: "block", width: "100%" }} role="img" aria-label={`${code}: ${r.v} km/h${r.gear ? ", marcia " + r.gear : ""}${hasT ? `, gas ${Math.round(r.throttle * 100)}%` : ""}${r.brake ? ", freno" : ""}`}>
+      <svg viewBox="0 0 120 120" style={{ display: "block", width: "100%" }} role="img" aria-label={`${code}: ${r.v} km/h${r.gear ? ", " + tl("ghost.dial-gear-aria", "marcia {g}", { g: r.gear }) : ""}${hasT ? `, ${tl("ghost.full-thr", "gas")} ${Math.round(r.throttle * 100)}%` : ""}${r.brake ? ", " + tl("ghost.full-brk", "freno") : ""}`}>
         <circle cx="60" cy="60" r="59" fill="#0B0B0E" stroke={alpha(color, .5)} strokeWidth="1" />
         <path d={K.arc(60, 60, R0, -135, 135)} fill="none" stroke="#1E1E23" strokeWidth="6" strokeLinecap="round" />
         {r.speed > 0 && <path data-contagiri-speed="" d={K.arc(60, 60, R0, -135, K.speedAngle(r.v))} fill="none" stroke={KMH_BLUE} strokeWidth="6" strokeLinecap="round" />}
@@ -7432,16 +7442,20 @@ function Contagiri({ lap, d, code, color }) {
           {ped.brk && <path data-contagiri-brk="" d={K.arc(60, 60, R1 - 7, ped.brk[0], ped.brk[1])} fill="none" stroke={BRK_RED} strokeWidth="4" strokeLinecap="round" />}
         </>}
         <text data-contagiri-v="" x="60" y={small ? 64 : 62} textAnchor="middle" fontSize={small ? 30 : 25} fontFamily={F_HEAD} fontWeight="900" fontStyle="italic" fill="#fff">{r.v}</text>
-        <text x="60" y={small ? 76 : 72} textAnchor="middle" fontSize="7" fontFamily={F_HEAD} fontWeight="800" letterSpacing=".6" fill={C.dim}>KM/H</text>
-        {r.gear != null && <text x="60" y={small ? 96 : 90} textAnchor="middle" fontSize={small ? 13 : 11} fontFamily={F_HEAD} fontWeight="900" fill={C.text}><tspan fontSize="6.5" fill={C.dim} fontWeight="800">MARCIA </tspan><tspan data-contagiri-gear="">{r.gear}</tspan></text>}
-        {!small && hasT && <text x="31" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.throttle > 0 ? THR_GREEN : C.dim}>GAS</text>}
-        {!small && hasB && <text x="89" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.brake ? BRK_RED : C.dim}>FRENO</text>}
+        <text x="60" y={small ? 76 : 72} textAnchor="middle" fontSize="7" fontFamily={F_HEAD} fontWeight="800" letterSpacing=".6" fill={C.dim}>{tl("ghost.dial-kmh", "KM/H")}</text>
+        {r.gear != null && <text x="60" y={small ? 96 : 90} textAnchor="middle" fontSize={small ? 13 : 11} fontFamily={F_HEAD} fontWeight="900" fill={C.text}><tspan fontSize="6.5" fill={C.dim} fontWeight="800">{tl("ghost.dial-gear", "MARCIA")} </tspan><tspan data-contagiri-gear="">{r.gear}</tspan></text>}
+        {!small && hasT && <text x="31" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.throttle > 0 ? THR_GREEN : C.dim}>{tl("ghost.dial-thr", "GAS")}</text>}
+        {!small && hasB && <text x="89" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.brake ? BRK_RED : C.dim}>{tl("ghost.dial-brk", "FRENO")}</text>}
       </svg>
     </div>
   );
 }
 
+// Frasi del duello in curva, uguali nella pagina e nel replay.
+const gfCapBrake = (duel, IA, IB) => duel.brake.later == null ? tl("ghost.cap-nobody-brakes", "QUI NESSUNO FRENA: CURVA IN PIENO") : duel.brake.later === "pari" ? tl("ghost.cap-same-brake", "STESSO PUNTO DI FRENATA") : tl("ghost.cap-later", "{name} FRENA {m} m DOPO", { name: (duel.brake.later === "A" ? IA : IB).last, m: gfD1(duel.brake.diff) });
+const gfFaster = (duel, IA, IB) => tl("ghost.cap-faster", "{name} PASSA {v} km/h PIÙ VELOCE A CENTRO CURVA", { name: (duel.vMin.faster === "A" ? IA : IB).last, v: Math.abs(duel.vMin.a - duel.vMin.b) });
 function GhostReplay({ A, B, IA, IB, duel }) {
+  useLang();
   const [tau, setTau] = useState(0), [play, setPlay] = useState(true), [slow, setSlow] = useState(false), [cap, setCap] = useState(null);
   const raf = useRef(0), last = useRef(0);
   const [w0, w1] = [duel.window[0] - 50, duel.window[1] + 30];
@@ -7472,14 +7486,14 @@ function GhostReplay({ A, B, IA, IB, duel }) {
     const target = kind === "frenata" ? (duel.brake.a != null ? duel.brake.a : duel.d - 100) : kind === "apice" ? duel.vMin.da : (duel.full.a != null ? duel.full.a : duel.d + 120);
     setPlay(false); setTau(Math.max(0, BtGhost.at(A, "t", target) - tA0)); setCap(kind);
   };
-  const capText = { frenata: duel.brake.na ? tl("ghost.cap-brake-na", "FRENATA: freno non nei dati di questi giri") : duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`,
-    apice: duel.vMin.faster === "pari" ? `STESSA VELOCITÀ MINIMA: ${duel.vMin.a} km/h` : `${(duel.vMin.faster === "A" ? IA : IB).last} PASSA ${Math.abs(duel.vMin.a - duel.vMin.b)} km/h PIÙ VELOCE A CENTRO CURVA`,
-    uscita: duel.full.na ? tl("ghost.cap-thr-na", "USCITA: gas non nei dati di questi giri") : duel.full.first == null ? "NESSUNO TORNA AL 100% DI GAS PRIMA DELLA CURVA DOPO" : duel.full.first === "pari" ? "INSIEME AL 100% DI GAS" : `${(duel.full.first === "A" ? IA : IB).last} TORNA PRIMA AL 100% DI GAS (${Math.round(Math.abs(duel.full.a - duel.full.b))} m prima)` }[cap];
+  const capText = { frenata: duel.brake.na ? tl("ghost.cap-brake-na", "FRENATA: freno non nei dati di questi giri") : gfCapBrake(duel, IA, IB),
+    apice: duel.vMin.faster === "pari" ? tl("ghost.cap-same-min", "STESSA VELOCITÀ MINIMA: {v} km/h", { v: duel.vMin.a }) : gfFaster(duel, IA, IB),
+    uscita: duel.full.na ? tl("ghost.cap-thr-na", "USCITA: gas non nei dati di questi giri") : duel.full.first == null ? tl("ghost.cap-nobody-full", "NESSUNO TORNA AL 100% DI GAS PRIMA DELLA CURVA DOPO") : duel.full.first === "pari" ? tl("ghost.cap-both-full", "INSIEME AL 100% DI GAS") : tl("ghost.cap-first-full", "{name} TORNA PRIMA AL 100% DI GAS ({m} m prima)", { name: (duel.full.first === "A" ? IA : IB).last, m: Math.round(Math.abs(duel.full.a - duel.full.b)) }) }[cap];
   const btn = (attrs, label, on, onClick) => <button className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ padding: "7px 10px", borderRadius: 9, background: on ? C.accent : "rgba(255,255,255,.07)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{label}</button>;
   return (
     <div data-ghost-stage="" style={{ marginTop: 10, borderRadius: 14, background: "#0B0B0E", border: `1px solid ${C.border}`, overflow: "hidden" }}>
       <div style={{ position: "relative" }}>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: "100%" }} role="img" aria-label={`Replay 2D della curva ${duel.n}: ${IA.code} e ${IB.code}`}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: "100%" }} role="img" aria-label={tl("ghost.replay-aria", "Replay 2D della curva {n}: {a} e {b}", { n: duel.n, a: IA.code, b: IB.code })}>
           <path d={path(A)} fill="none" stroke="#2E2E36" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round" />
           <path d={path(A)} fill="none" stroke="#3E3E48" strokeWidth="1.2" strokeDasharray="6 6" />
           {cb.el}{ca.el}
@@ -7487,7 +7501,7 @@ function GhostReplay({ A, B, IA, IB, duel }) {
         <div style={{ position: "absolute", left: 8, top: 8, display: "flex", flexDirection: "column", gap: 3 }}>
           {[[IA, ca.p], [IB, cb.p]].map(([I, p]) => <span key={I.code} data-ghost-chip="" style={{ padding: "2px 7px", borderRadius: 6, background: "rgba(0,0,0,.6)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: "#fff", borderLeft: `3px solid ${I.color}` }}>{I.code} {Math.round(p.v)} km/h</span>)}
         </div>
-        <span style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 6, background: "rgba(0,0,0,.6)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.gold }}>{Math.abs(gapM) < 0.5 ? "AFFIANCATI" : `${(gapM > 0 ? IA : IB).code} DAVANTI DI ${Math.abs(gapM).toFixed(1).replace(".", ",")} m`}</span>
+        <span style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 6, background: "rgba(0,0,0,.6)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.gold }}>{Math.abs(gapM) < 0.5 ? tl("ghost.replay-side", "AFFIANCATI") : tl("ghost.replay-ahead", "{code} DAVANTI DI {m} m", { code: (gapM > 0 ? IA : IB).code, m: gfN(Math.abs(gapM), 1) })}</span>
         {cap && <div data-ghost-caption="" style={{ position: "absolute", left: 8, right: 8, bottom: 8, padding: "6px 9px", borderRadius: 8, background: alpha(C.accent, .92), fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13, color: "#fff", textAlign: "center" }}>{capText}</div>}
       </div>
       <div style={{ display: "flex", justifyContent: "center", gap: 10, padding: "8px 8px 0" }}>
@@ -7495,11 +7509,11 @@ function GhostReplay({ A, B, IA, IB, duel }) {
         <Contagiri lap={B} d={cb.p.d} code={IB.code} color={IB.color} />
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 8 }}>
-        {btn({ "data-ghost-play": "" }, play ? "Pausa" : "Play", play, () => { setPlay(x => !x); setCap(null); })}
-        {btn({ "data-ghost-slow": "" }, "Rallenty", slow, () => setSlow(x => !x))}
-        {[["frenata", "Frenata"], ["apice", "Apice"], ["uscita", "Uscita"]].map(([kk, l]) => <React.Fragment key={kk}>{btn({ "data-ghost-freeze": kk }, <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="media-pause" size={11} color="#fff" sw={2.4} />{l}</span>, cap === kk, () => freeze(kk))}</React.Fragment>)}
+        {btn({ "data-ghost-play": "" }, play ? tl("ghost.replay-pause", "Pausa") : tl("ghost.replay-play", "Play"), play, () => { setPlay(x => !x); setCap(null); })}
+        {btn({ "data-ghost-slow": "" }, tl("ghost.replay-slow", "Rallenty"), slow, () => setSlow(x => !x))}
+        {[["frenata", tl("ghost.freeze-brake", "Frenata")], ["apice", tl("ghost.freeze-apex", "Apice")], ["uscita", tl("ghost.freeze-exit", "Uscita")]].map(([kk, l]) => <React.Fragment key={kk}>{btn({ "data-ghost-freeze": kk }, <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="media-pause" size={11} color="#fff" sw={2.4} />{l}</span>, cap === kk, () => freeze(kk))}</React.Fragment>)}
       </div>
-      <p style={{ margin: 0, padding: "0 10px 9px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.4 }}>Le due vetture entrano nella curva insieme: la distanza tra loro è solo quella guadagnata in questa curva. Posizioni da GPS (circa 4 al secondo, interpolate).</p>
+      <p style={{ margin: 0, padding: "0 10px 9px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.4 }}>{tl("ghost.replay-note", "Le due vetture entrano nella curva insieme: la distanza tra loro è solo quella guadagnata in questa curva. Posizioni da GPS (circa 4 al secondo, interpolate).")}</p>
     </div>
   );
 }
@@ -7509,10 +7523,6 @@ function GhostReplay({ A, B, IA, IB, duel }) {
 // Si disegnano solo i campioni veri della finestra (più uno per parte); marcia e freno a gradini (BtGhost.stepAt); un
 // canale che manca non si disegna e non diventa uno zero. Misure prese dalla finestra del telefono: il primo fotogramma
 // è già completo. Montata in un portale su document.body, così nessuna scheda animata la rinchiude.
-const gfEn = () => Lang.get() === "en";
-const gfM = v => Math.round(v).toLocaleString(gfEn() ? "en-US" : "it-IT");
-const gfS3 = v => (v >= 0 ? "+" : "−") + (gfEn() ? Math.abs(v).toFixed(3) : Math.abs(v).toFixed(3).replace(".", ","));
-const gfN = (v, k) => gfEn() ? v.toFixed(k) : v.toFixed(k).replace(".", ",");
 const GF_BG = "#0B0B0E", GF_MIN = 100;
 const gfRgb = h => { const s = String(h).replace("#", ""), f = s.length === 3 ? s.split("").map(c => c + c).join("") : s; return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16) || 0); };
 const gfHex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
@@ -7537,11 +7547,11 @@ const GF_ICONS = {
 };
 const GfIcon = ({ n }) => <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" {...GF_SW}>{GF_ICONS[n]}</svg>;
 // Canali discreti del giro: [chiave della corsia, canale, nome IT, nome EN].
-const GF_CH = [["thr", "thr", "gas", "throttle"], ["brk", "brk", "freno", "brake"], ["gear", "g", "marcia", "gear"]];
+const GF_CH = [["thr", "thr", () => tl("ghost.ch-thr", "gas")], ["brk", "brk", () => tl("ghost.ch-brk", "freno")], ["gear", "g", () => tl("ghost.ch-gear", "marcia")]];
 
 function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   useLang();
-  const en = gfEn(), [vw, vh] = useWinSize(), L = Math.round(BtGhost.end(A));
+  const [vw, vh] = useWinSize(), L = Math.round(BtGhost.end(A));
   const [rotOn, setRotOn] = useState(() => { try { return localStorage.getItem("bt-ghost-rotate") === "1"; } catch (e) { return false; } });
   const [win, setWinRaw] = useState(() => win0 ? gfClamp(win0[0], win0[1], L) : [0, L]);
   const [cur, setCur] = useState(cur0 == null ? null : Math.max(0, Math.min(L, Math.round(cur0))));
@@ -7564,7 +7574,7 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   // Canali: la corsia c'è se almeno un giro ha il dato; se lo ha uno solo, l'altro non si disegna e si dice.
   const chOf = key => [BtGhost.has(A, key), BtGhost.has(B, key)];
   const lanesK = ["speed", "delta", ...GF_CH.filter(([, k]) => chOf(k).some(Boolean)).map(([n]) => n)];
-  const missing = GF_CH.flatMap(([, k, it, enN]) => { const [a, b] = chOf(k), nm = en ? enN : it; return a && b ? [] : !a && !b ? [nm] : [`${nm} (${a ? IB.code : IA.code})`]; });
+  const missing = GF_CH.flatMap(([, k, name]) => { const [a, b] = chOf(k), nm = name(); return a && b ? [] : !a && !b ? [nm] : [`${nm} (${a ? IB.code : IA.code})`]; });
   // Misure (px) dalla finestra: barre fisse, corsie divise con minimi e pesi; la velocità è sempre la più grande.
   const pad = 6, gut = 36, topH = 48, winH = wide ? 0 : 48, miniH = wide ? 40 : 48, readH = wide ? 26 : 58, tickH = 14, gap = 3;
   const missH = (wide ? 15 : 28) + (missing.length ? 13 : 0) + 4, strip = !wide && SH >= 640 ? 44 : 0, hdr = wide ? 0 : 15;
@@ -7643,7 +7653,7 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   // Valori al cursore: continui interpolati tra due campioni veri, marcia e freno a gradini, "–" se il canale manca.
   const rv = Lp => cur == null ? null : { v: Math.round(BtGhost.at(Lp, "v", cur)), thr: BtGhost.has(Lp, "thr") ? Math.round(BtGhost.at(Lp, "thr", cur)) : null, g: BtGhost.stepAt(Lp, "g", cur), brk: BtGhost.stepAt(Lp, "brk", cur) };
   const RA = rv(A), RB = rv(B), dt = cur == null ? null : BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur);
-  const gearTxt = g => g == null ? "–" : en ? "gear " + g : g + "ª";
+  const gearTxt = g => g == null ? "–" : gfGear(g);
   const readLine = (I, r) => <span data-ghost-read={I === IA ? "A" : "B"} data-v={r.v} data-g={r.g == null ? "" : r.g} data-thr={r.thr == null ? "" : r.thr} data-brk={r.brk == null ? "" : r.brk} style={{ whiteSpace: "nowrap" }}><b style={{ color: I === IA ? IAc : IBc }}>{I.code}</b> {r.v} km/h · {gearTxt(r.g)} · {tl("ghost.full-thr", "gas")} {r.thr == null ? "–" : r.thr + "%"}{r.brk == null ? ` · ${tl("ghost.full-brk", "freno")} –` : r.brk >= .5 ? ` · ${tl("ghost.full-brk", "freno")}` : ""}</span>;
   const ctl = { className: "press gf-ctl", onPointerDown: stop };
   const btnS = (on, extra) => ({ minWidth: 44, height: 44, padding: "0 8px", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", background: on ? C.accent : "rgba(255,255,255,.06)", border: `${on ? 2 : 1}px solid ${on ? "#fff" : C.border}`, color: "#fff", fontFamily: F_HEAD, fontWeight: on ? 900 : 700, fontSize: 12.5, ...extra });
@@ -7662,7 +7672,6 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
   const laneAria = k => tl("ghost.full-lane-aria", "{name} di {a} e {b}, dato vero", { name: laneName[k], a: IA.code, b: IB.code });
   const realChip = tl("ghost.full-real", "DATO VERO");
   const txt = { fontFamily: F_BODY, fontSize: 9.5, fill: C.muted };
-  const cornerLbl = c => (c.detected ? (en ? "B" : "F") : "T") + c.n;
   // Etichette delle curve (bottoni da 44 px fuori dai grafici): diradate perché non si tocchino mai.
   const stripBtns = []; if (strip) { let last = -99; [...corners].sort((p, q) => p.d - q.d).forEach(c => { if (c.d < d0 || c.d > d1) return; const x = Math.max(0, Math.min(laneW - 44, X(c.d) - 22)); if (x >= last + 46) { stripBtns.push([c, x]); last = x; } }); }
   const ticksOf = (a, b, ph, steps) => { const st = steps.find(s => s * ph / (b - a) >= 16) || steps[steps.length - 1]; const out = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) out.push(v); return out; };
@@ -7688,7 +7697,7 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
           {k === "brk" && [[IA, hA, Math.floor(ph / 4)], [IB, hB, Math.floor(ph * 3 / 4)]].map(([I, ok, y]) => <text key={I.code} x={gut - 4} y={y + 3} textAnchor="end" {...txt} fontWeight="700" fill={ok ? C.text : C.dim}>{I.code}</text>)}
           <g clipPath={`url(#gfc-${k})`}>
             {k === "speed" && corners.filter(c => c.d >= d0 && c.d <= d1).map(c => <line key={c.n} data-ghost-cmark={c.n} x1={X(c.d)} x2={X(c.d)} y1="0" y2={ph} stroke="rgba(255,255,255,.12)" strokeDasharray="2 3" />)}
-            {k === "speed" && !strip && (() => { let lastX = -99; return corners.filter(c => c.d >= d0 && c.d <= d1).sort((p, q) => p.d - q.d).map(c => { const x = X(c.d); if (x - lastX < 18) return null; lastX = x; return <text key={c.n} data-ghost-clabel={c.n} x={x} y="10" textAnchor="middle" {...txt} fill={C.muted}>{cornerLbl(c)}</text>; }); })()}
+            {k === "speed" && !strip && (() => { let lastX = -99; return corners.filter(c => c.d >= d0 && c.d <= d1).sort((p, q) => p.d - q.d).map(c => { const x = X(c.d); if (x - lastX < 18) return null; lastX = x; return <text key={c.n} data-ghost-clabel={c.n} x={x} y="10" textAnchor="middle" {...txt} fill={C.muted}>{gfCorner(c)}</text>; }); })()}
             {k === "brk" ? <>
               {D.B && <path data-ghost-trace="B" data-n={D.B.n} d={D.B.d} fill={same ? "none" : alpha(IBc, .85)} stroke={IBc} strokeWidth="1" strokeDasharray={same ? "3 2" : undefined} />}
               {D.A && <path data-ghost-trace="A" data-n={D.A.n} d={D.A.d} fill={alpha(IAc, .85)} stroke={IAc} strokeWidth="1" />}
@@ -7719,7 +7728,7 @@ function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
         </div>
         {!wide && <div data-ghost-winbar="" style={{ height: winH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px`, overflowX: "auto", scrollbarWidth: "none" }}>{winBar}</div>}
         {strip > 0 && <div data-ghost-cstrip="" style={{ position: "relative", height: strip, flex: "0 0 auto", margin: `0 ${pad}px` }}>
-          {stripBtns.map(([c, x]) => <button key={c.n} {...ctl} data-ghost-full-corner={c.n} aria-label={tl("ghost.full-corner-aria", "Curva {n}", { n: cornerLbl(c) })} onClick={() => pickCorner(c)} style={btnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{cornerLbl(c)}</button>)}
+          {stripBtns.map(([c, x]) => <button key={c.n} {...ctl} data-ghost-full-corner={c.n} aria-label={tl("ghost.full-corner-aria", "Curva {n}", { n: gfCorner(c) })} onClick={() => pickCorner(c)} style={btnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{gfCorner(c)}</button>)}
         </div>}
         <div ref={lanesRef} data-ghost-lanes="" className="gf-lanes" tabIndex={0} aria-label={tl("ghost.full-lanes-aria", "Corsie della telemetria: tocca o scorri per il cursore, frecce 10 m, con Maiuscole 100 m")}
           onPointerDown={lanesDown} onPointerMove={lanesMove} onKeyDown={lanesKey}
@@ -7772,6 +7781,7 @@ function ghostForNow(races, now) {
 }
 // init (25/10): aperto da un link della chat, sulla sessione, i piloti e la curva del link.
 function GhostLapNow({ sessionId, init = null, onBack }) {
+  useLang();
   const list = ghostSessions();
   const [sid, setSid] = useState(init && init.s && BtRealData[init.s] ? init.s : sessionId && BtRealData[sessionId] ? sessionId : list[0][0]);
   const S = BtRealData[sid], codes = Object.keys(S.laps);
@@ -7790,7 +7800,7 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
   const corner = cn != null ? S.corners.find(c => c.n === cn) : null, duel = corner ? BtGhost.cornerDuel(A, B, corner) : null;
   const val = (Lp, k) => cur == null ? null : BtGhost.at(Lp, k, cur);
   // 26/12: marcia e freno a gradini (ultimo campione vero, mai una marcia inventata); canale assente = "–", mai 0.
-  const rdTail = Lp => { const g = BtGhost.stepAt(Lp, "g", cur), t = val(Lp, "thr"), k = BtGhost.stepAt(Lp, "brk", cur); return `${g == null ? "–" : g + "ª"}, gas ${t == null ? "–" : Math.round(t) + "%"}${k == null ? ", freno –" : k >= .5 ? ", freno" : ""}`; };
+  const rdTail = Lp => { const g = BtGhost.stepAt(Lp, "g", cur), t = val(Lp, "thr"), k = BtGhost.stepAt(Lp, "brk", cur); return `${g == null ? "–" : gfGear(g)}, ${tl("ghost.full-thr", "gas")} ${t == null ? "–" : Math.round(t) + "%"}${k == null ? `, ${tl("ghost.full-brk", "freno")} –` : k >= .5 ? `, ${tl("ghost.full-brk", "freno")}` : ""}`; };
   const [full, setFull] = useState(false), opener = useRef(null);
   const place = (list.find(([id]) => id === sid) || [sid, S.name])[1];
   const openFull = e => { opener.current = e.currentTarget; setFull(true); };
@@ -7800,36 +7810,38 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
       {codes.map(c => { const I = ghostInfo(c), on = c === sel; return <button key={c} className="press" {...{ ["data-ghost-" + side]: c }} aria-pressed={on ? "true" : "false"} disabled={c === other} onClick={() => { set(c); setReplay(false); }} style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 5, padding: "5px 8px", borderRadius: 9, background: on ? alpha(C.accentInk, .18) : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accentInk : C.border}`, opacity: c === other ? .35 : 1 }}><span style={{ width: 3, height: 12, borderRadius: 2, background: I.color }} /><b style={{ fontFamily: F_HEAD, fontSize: 11.5, color: C.text }}>{c}</b></button>; })}
     </div>
   );
-  const capBrake = !duel || duel.brake.na ? "" : duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`;
+  const capBrake = !duel || duel.brake.na ? "" : gfCapBrake(duel, IA, IB);
+  // In inglese il titolo è "{luogo} {anno} · Qualifying": il nome italiano del GP non si mostra.
+  const sName = gfEn() ? `${place} ${(/\d{4}/.exec(S.name) || [""])[0]} · ${tl("ghost.quali-name", "Qualifiche")}` : S.name;
   const row = (label, va, vb, fmt) => <div style={{ display: "grid", gridTemplateColumns: "1fr 72px 72px", gap: 6, padding: "5px 0", borderTop: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 12, color: C.muted }}><span>{label}</span><b style={{ textAlign: "right", color: C.text, fontFamily: F_HEAD }}>{va == null ? "–" : fmt(va)}</b><b style={{ textAlign: "right", color: C.text, fontFamily: F_HEAD }}>{vb == null ? "–" : fmt(vb)}</b></div>;
   return (
-    <div data-ghost="" className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="GHOST LAP · DATI VERI" sub={`${S.name}: due giri veloci sovrapposti, metro per metro.`} onBack={onBack} />
+    <div data-ghost="" data-scroll-key={gfEn() ? "ghost-lap" : undefined} className="scrollcol" style={{ height: "100%" }}>
+      <GameHeader title={tl("ghost.title", "GHOST LAP · DATI VERI")} sub={tl("ghost.sub", "{name}: due giri veloci sovrapposti, metro per metro.", { name: sName })} onBack={onBack} backLabel={tl("ghost.back", "Indietro")} />
       <div style={{ margin: "0 16px 12px", padding: 12, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>QUALIFICHE</div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>{list.map(([id, nm], i) => { const on = id === sid; return <button key={id} className="press" data-ghost-session={id} aria-pressed={on ? "true" : "false"} onClick={() => pickSession(id)} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 10px", borderRadius: 10, background: on ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{nm}{i === 0 && <span style={{ padding: "1px 5px", borderRadius: 5, background: on ? "rgba(0,0,0,.25)" : "rgba(231,179,76,.18)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: on ? "#fff" : C.gold }}>ULTIMA</span>}</button>; })}</div>
-        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>PILOTA A</div>{chips("a", a, setA, b)}
-        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>PILOTA B</div>{chips("b", b, setB, a)}
+        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>{tl("ghost.quali", "QUALIFICHE")}</div>
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>{list.map(([id, nm], i) => { const on = id === sid; return <button key={id} className="press" data-ghost-session={id} aria-pressed={on ? "true" : "false"} onClick={() => pickSession(id)} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 10px", borderRadius: 10, background: on ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{nm}{i === 0 && <span style={{ padding: "1px 5px", borderRadius: 5, background: on ? "rgba(0,0,0,.25)" : "rgba(231,179,76,.18)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: on ? "#fff" : C.gold }}>{tl("ghost.latest", "ULTIMA")}</span>}</button>; })}</div>
+        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>{tl("ghost.driver-a", "PILOTA A")}</div>{chips("a", a, setA, b)}
+        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>{tl("ghost.driver-b", "PILOTA B")}</div>{chips("b", b, setB, a)}
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
           <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text }}><span style={{ color: IA.color }}>■</span> {IA.code} {LiveSim.fmtLap(A.time)}</span>
           <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text }}><span style={{ color: IB.color }}>{same ? "▢" : "■"}</span> {IB.code} {LiveSim.fmtLap(B.time)}</span>
-          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: B.time >= A.time ? C.gold : TIMING.green }}>{fmtS3(B.time - A.time)} s</span>
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: B.time >= A.time ? C.gold : TIMING.green }}>{gfS3(B.time - A.time)} s</span>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4, fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{[0, 1, 2].map(i => <span key={i}>S{i + 1}: {IA.code} {A.sectors[i].toFixed(3)} · {IB.code} {B.sectors[i].toFixed(3)}</span>)}<span>Speed trap: {A.vst} / {B.vst} km/h</span></div>
       </div>
       <div style={{ margin: "0 16px 12px", padding: "10px 8px 8px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 0 2px 4px" }}>
-          <div style={{ flex: "1 1 0", minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>VELOCITÀ (km/h) LUNGO IL GIRO · TOCCA E SCORRI</div>
+          <div style={{ flex: "1 1 0", minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{tl("ghost.speed-title", "VELOCITÀ (km/h) LUNGO IL GIRO · TOCCA E SCORRI")}</div>
           <button className="press gf-ctl" data-ghost-expand="icon" aria-label={tl("ghost.expand-aria", "Telemetria a tutto schermo")} onClick={openFull} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, color: "#fff" }}><GfIcon n="max" /></button>
         </div>
-        <svg data-ghost-chart="speed" data-swipe-own="" viewBox={`0 0 ${W} 150`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }} role="img" aria-label={`Velocità di ${IA.code} e ${IB.code} lungo il giro`}>
+        <svg data-ghost-chart="speed" data-swipe-own="" viewBox={`0 0 ${W} 150`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }} role="img" aria-label={tl("ghost.speed-aria", "Velocità di {a} e {b} lungo il giro", { a: IA.code, b: IB.code })}>
           {[100, 200, 300].map(v => <g key={v}><line x1={padL} x2={W - padR} y1={YV(v)} y2={YV(v)} stroke="rgba(255,255,255,.07)" /><text x={padL - 4} y={YV(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8.5">{v}</text></g>)}
           {(() => { let lastX = -99; return S.corners.map(c => { const x = X(c.d), show = c.n === cn || x - lastX >= 9; if (show) lastX = x; return <g key={c.n}><line x1={x} x2={x} y1="138" y2="142" stroke={c.n === cn ? C.gold : "rgba(255,255,255,.25)"} />{show && <text x={x} y="149" textAnchor="middle" fill={c.n === cn ? C.gold : C.dim} fontFamily={F_BODY} fontSize="6.5">{c.n}</text>}</g>; }); })()}
           <polyline points={line(B, YV)} fill="none" stroke={IB.color} strokeWidth="1.8" strokeDasharray={same ? "4 3" : undefined} opacity=".95" />
           <polyline points={line(A, YV)} fill="none" stroke={IA.color} strokeWidth="1.8" />
           {cur != null && <g><line x1={X(cur)} x2={X(cur)} y1="8" y2="138" stroke="#fff" strokeWidth="1" opacity=".6" /><circle cx={X(cur)} cy={YV(val(A, "v"))} r="3.5" fill={IA.color} stroke="#fff" /><circle cx={X(cur)} cy={YV(val(B, "v"))} r="3.5" fill={IB.color} stroke="#fff" /></g>}
         </svg>
-        <div style={{ padding: "6px 4px 2px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>DISTACCO DI {IB.code} DA {IA.code} (sopra la riga {IB.code} è dietro)</div>
+        <div style={{ padding: "6px 4px 2px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{tl("ghost.delta-title", "DISTACCO DI {b} DA {a} (sopra la riga {b} è dietro)", { a: IA.code, b: IB.code })}</div>
         <svg data-ghost-chart="delta" data-swipe-own="" viewBox={`0 0 ${W} 80`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }}>
           <line x1={padL} x2={W - padR} y1={YD(0)} y2={YD(0)} stroke="rgba(255,255,255,.25)" />
           {[maxDt, -maxDt].map(v => <text key={v} x={padL - 4} y={YD(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8">{(v > 0 ? "+" : "−") + Math.abs(v).toFixed(2)}</text>)}
@@ -7837,8 +7849,8 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
           {cur != null && <line x1={X(cur)} x2={X(cur)} y1="4" y2="76" stroke="#fff" strokeWidth="1" opacity=".6" />}
         </svg>
         <div data-ghost-readout="" style={{ minHeight: 34, padding: "4px 4px 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, fontVariantNumeric: "tabular-nums" }}>
-          {cur == null ? <span style={{ color: C.dim }}>Tocca o scorri sul grafico per leggere i valori in quel punto.</span> : <>
-            <b style={{ color: C.text }}>{fmtMeters(cur)} m</b> · <span style={{ color: IA.color }}>{IA.code}</span> {Math.round(val(A, "v"))} km/h, {rdTail(A)} · <span style={{ color: IB.color }}>{IB.code}</span> {Math.round(val(B, "v"))} km/h, {rdTail(B)} · distacco <b style={{ color: C.text }}>{fmtS3(BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur))} s</b>
+          {cur == null ? <span style={{ color: C.dim }}>{tl("ghost.hint", "Tocca o scorri sul grafico per leggere i valori in quel punto.")}</span> : <>
+            <b style={{ color: C.text }}>{gfM(cur)} m</b> · <span style={{ color: IA.color }}>{IA.code}</span> {Math.round(val(A, "v"))} km/h, {rdTail(A)} · <span style={{ color: IB.color }}>{IB.code}</span> {Math.round(val(B, "v"))} km/h, {rdTail(B)} · {tl("ghost.full-gap", "distacco")} <b style={{ color: C.text }}>{gfS3(BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur))} s</b>
             <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 8 }}>
               <Contagiri lap={A} d={cur} code={IA.code} color={IA.color} />
               <Contagiri lap={B} d={cur} code={IB.code} color={IB.color} />
@@ -7849,31 +7861,31 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
         {full && <GhostFull A={A} B={B} IA={IA} IB={IB} place={place} corners={S.corners} win0={duel ? [duel.window[0] - 50, duel.window[1] + 50] : null} cur0={cur} onClose={closeFull} />}
       </div>
       <div style={{ margin: "0 16px 12px", padding: 12, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text, marginBottom: 6 }}>CURVA PER CURVA</div>
+        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text, marginBottom: 6 }}>{tl("ghost.corners-title", "CURVA PER CURVA")}</div>
         <div className="scrollrow" style={{ display: "flex", gap: 5, overflowX: "auto", scrollbarWidth: "none", marginBottom: 8 }}>
-          {S.corners.map(c => <button key={c.n} className="press" data-ghost-corner={c.n} aria-pressed={c.n === cn ? "true" : "false"} onClick={() => { setCn(c.n); setReplay(false); setCur(c.d); }} style={{ flex: "0 0 auto", minWidth: 34, padding: "6px 8px", borderRadius: 9, background: c.n === cn ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${c.n === cn ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{c.detected ? "F" : "T"}{c.n}</button>)}
+          {S.corners.map(c => <button key={c.n} className="press" data-ghost-corner={c.n} aria-pressed={c.n === cn ? "true" : "false"} onClick={() => { setCn(c.n); setReplay(false); setCur(c.d); }} style={{ flex: "0 0 auto", minWidth: 34, padding: "6px 8px", borderRadius: 9, background: c.n === cn ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${c.n === cn ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{gfCorner(c)}</button>)}
         </div>
-        {!duel ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Scegli una curva per vedere chi frena più tardi, la velocità minima e chi torna prima sul gas.</p> : (
+        {!duel ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>{tl("ghost.pick-corner", "Scegli una curva per vedere chi frena più tardi, la velocità minima e chi torna prima sul gas.")}</p> : (
           <div data-ghost-duel="">
-            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 13, color: C.gold, marginBottom: 4 }}>{corner.detected ? "FRENATA" : "CURVA"} {duel.n} · {fmtMeters(duel.d)} m dal via</div>
+            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 13, color: C.gold, marginBottom: 4 }}>{corner.detected ? tl("ghost.duel-brake", "FRENATA {n} · {m} m dal via", { n: duel.n, m: gfM(duel.d) }) : tl("ghost.duel-corner", "CURVA {n} · {m} m dal via", { n: duel.n, m: gfM(duel.d) })}</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 72px 72px", gap: 6, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5 }}><span /><span style={{ textAlign: "right", color: IA.color }}>{IA.code}</span><span style={{ textAlign: "right", color: IB.color }}>{IB.code}</span></div>
-            {row("Punto di frenata", duel.brake.a, duel.brake.b, v => fmtMeters(v) + " m")}
-            {row("Velocità alla frenata", duel.vBrake.a, duel.vBrake.b, v => v + " km/h")}
-            {row("Velocità minima (apice)", duel.vMin.a, duel.vMin.b, v => v + " km/h")}
-            {row("Gas al 100% da", duel.full.a, duel.full.b, v => fmtMeters(v) + " m")}
+            {row(tl("ghost.row-brake-point", "Punto di frenata"), duel.brake.a, duel.brake.b, v => gfM(v) + " m")}
+            {row(tl("ghost.row-brake-speed", "Velocità alla frenata"), duel.vBrake.a, duel.vBrake.b, v => v + " km/h")}
+            {row(tl("ghost.row-min-speed", "Velocità minima (apice)"), duel.vMin.a, duel.vMin.b, v => v + " km/h")}
+            {row(tl("ghost.row-full", "Gas al 100% da"), duel.full.a, duel.full.b, v => gfM(v) + " m")}
             <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 12.5, color: C.text }}>
               <span>{capBrake}</span>
-              {duel.vMin.faster && duel.vMin.faster !== "pari" && <span>{(duel.vMin.faster === "A" ? IA : IB).last} PASSA {Math.abs(duel.vMin.a - duel.vMin.b)} km/h PIÙ VELOCE A CENTRO CURVA</span>}
-              {duel.full.first && duel.full.first !== "pari" && <span>{(duel.full.first === "A" ? IA : IB).last} TORNA PRIMA AL 100% DI GAS</span>}
-              <span style={{ color: C.gold }}>{duel.gained.who === "pari" ? "IN QUESTA CURVA SONO PARI" : `${(duel.gained.who === "A" ? IA : IB).last} GUADAGNA ${duel.gained.s.toFixed(3).replace(".", ",")} s IN QUESTA CURVA`}</span>
+              {duel.vMin.faster && duel.vMin.faster !== "pari" && <span>{gfFaster(duel, IA, IB)}</span>}
+              {duel.full.first && duel.full.first !== "pari" && <span>{tl("ghost.duel-first-full", "{name} TORNA PRIMA AL 100% DI GAS", { name: (duel.full.first === "A" ? IA : IB).last })}</span>}
+              <span style={{ color: C.gold }}>{duel.gained.who === "pari" ? tl("ghost.duel-even", "IN QUESTA CURVA SONO PARI") : tl("ghost.duel-gain", "{name} GUADAGNA {s} s IN QUESTA CURVA", { name: (duel.gained.who === "A" ? IA : IB).last, s: gfN(duel.gained.s, 3) })}</span>
             </div>
-            <button className="press" data-ghost-replay="" onClick={() => setReplay(x => !x)} style={{ marginTop: 10, width: "100%", padding: "10px 0", borderRadius: 11, background: replay ? "rgba(255,255,255,.08)" : C.accent, border: `1px solid ${replay ? C.border : C.accent}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{replay ? "Chiudi il replay" : "GUARDA IL REPLAY 2D DELLA CURVA"}</button>
+            <button className="press" data-ghost-replay="" onClick={() => setReplay(x => !x)} style={{ marginTop: 10, width: "100%", padding: "10px 0", borderRadius: 11, background: replay ? "rgba(255,255,255,.08)" : C.accent, border: `1px solid ${replay ? C.border : C.accent}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{replay ? tl("ghost.replay-close", "Chiudi il replay") : tl("ghost.replay-open", "GUARDA IL REPLAY 2D DELLA CURVA")}</button>
             {replay && <GhostReplay key={a + b + duel.n} A={A} B={B} IA={IA} IB={IB} duel={duel} />}
-            <div style={{ marginTop: 10 }}><ShareChatBtn k={{ t: "ghost", s: sid, a: IA.code, b: IB.code, n: duel.n, ti: `${S.name} · curva ${duel.n}: ${IA.code} contro ${IB.code}`, su: ghostGain(duel, IA, IB) }} /></div>
+            <div style={{ marginTop: 10 }}><ShareChatBtn k={{ t: "ghost", s: sid, a: IA.code, b: IB.code, n: duel.n, ti: `${S.name} · curva ${duel.n}: ${IA.code} contro ${IB.code}`, su: ghostGain(duel, IA, IB) }} label={tl("ghost.share", "Invia in chat")} /></div>
           </div>
         )}
       </div>
-      <p style={{ margin: "0 18px 18px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>Dati veri: {S.source}.{S.cornersDetected ? " Su questa pista le curve sono ricavate dalle frenate del giro più veloce (F1, F2…): nei dati non ci sono ancora le curve ufficiali." : ""} Telemetria a circa 4 campioni al secondo: il punto di frenata ha qualche metro di incertezza. Distanze riportate alla lunghezza ufficiale della pista. Solo per l'anteprima: per l'app pubblica con pubblicità serve il permesso di Formula 1.</p>
+      <p style={{ margin: "0 18px 18px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>{tl("ghost.real-data", "Dati veri: {source}.", { source: gfSource(S.source) })}{S.cornersDetected ? " " + tl("ghost.detected-note", "Su questa pista le curve sono ricavate dalle frenate del giro più veloce (F1, F2…): nei dati non ci sono ancora le curve ufficiali.") : ""} {tl("ghost.footer", "Telemetria a circa 4 campioni al secondo: il punto di frenata ha qualche metro di incertezza. Distanze riportate alla lunghezza ufficiale della pista. Solo per l'anteprima: per l'app pubblica con pubblicità serve il permesso di Formula 1.")}</p>
     </div>
   );
 }
