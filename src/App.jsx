@@ -1,6 +1,7 @@
 // Sector 4 (la B&T App 2.0). Generato una volta da tools/port-2.0.js (anteprima 2.0, app-preview/index.html, versione 25);
 // da qui in avanti è il sorgente vero e si modifica a mano.
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, lazy, Suspense } from "react";
+import { createPortal } from "react-dom";   // 26/12: Ghost Lap a tutto schermo sopra a tutta l'app
 import "./App.css";
 import CIRCUITS from "./data/circuits.json";
 import CIRCUIT_INFO from "./data/circuit-info.json";
@@ -7411,13 +7412,15 @@ function Contagiri({ lap, d, code, color }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const r = lap && d != null ? BtContagiri.reading({ v: BtGhost.at(lap, "v", d), thr: BtGhost.at(lap, "thr", d), brk: BtGhost.at(lap, "brk", d), g: BtGhost.at(lap, "g", d) }) : null;
+  // 26/12: marcia e freno a gradini (l'ultimo campione vero); senza il canale niente arco e niente stato, mai uno zero.
+  const hasT = lap && BtGhost.has(lap, "thr"), hasB = lap && BtGhost.has(lap, "brk");
+  const r = lap && d != null ? BtContagiri.reading({ v: BtGhost.at(lap, "v", d), thr: hasT ? BtGhost.at(lap, "thr", d) : null, brk: BtGhost.stepAt(lap, "brk", d), g: BtGhost.stepAt(lap, "g", d) }) : null;
   if (!r) return null;
   const small = BtContagiri.compact(px), ped = BtContagiri.pedals(r), K = BtContagiri, R0 = 50, R1 = 39;
   return (
-    <div ref={box} data-contagiri={code} data-compact={small ? "" : undefined} data-brake={r.brake ? "on" : "off"} data-throttle={r.throttle.toFixed(2)} style={{ flex: "1 1 0", minWidth: 0, maxWidth: 190 }}>
+    <div ref={box} data-contagiri={code} data-compact={small ? "" : undefined} data-brake={hasB ? (r.brake ? "on" : "off") : undefined} data-throttle={hasT ? r.throttle.toFixed(2) : undefined} style={{ flex: "1 1 0", minWidth: 0, maxWidth: 190 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text }}><span aria-hidden="true" style={{ width: 3, height: 12, borderRadius: 2, background: color }} />{code}</div>
-      <svg viewBox="0 0 120 120" style={{ display: "block", width: "100%" }} role="img" aria-label={`${code}: ${r.v} km/h${r.gear ? ", marcia " + r.gear : ""}, gas ${Math.round(r.throttle * 100)}%${r.brake ? ", freno" : ""}`}>
+      <svg viewBox="0 0 120 120" style={{ display: "block", width: "100%" }} role="img" aria-label={`${code}: ${r.v} km/h${r.gear ? ", marcia " + r.gear : ""}${hasT ? `, gas ${Math.round(r.throttle * 100)}%` : ""}${r.brake ? ", freno" : ""}`}>
         <circle cx="60" cy="60" r="59" fill="#0B0B0E" stroke={alpha(color, .5)} strokeWidth="1" />
         <path d={K.arc(60, 60, R0, -135, 135)} fill="none" stroke="#1E1E23" strokeWidth="6" strokeLinecap="round" />
         {r.speed > 0 && <path data-contagiri-speed="" d={K.arc(60, 60, R0, -135, K.speedAngle(r.v))} fill="none" stroke={KMH_BLUE} strokeWidth="6" strokeLinecap="round" />}
@@ -7431,8 +7434,8 @@ function Contagiri({ lap, d, code, color }) {
         <text data-contagiri-v="" x="60" y={small ? 64 : 62} textAnchor="middle" fontSize={small ? 30 : 25} fontFamily={F_HEAD} fontWeight="900" fontStyle="italic" fill="#fff">{r.v}</text>
         <text x="60" y={small ? 76 : 72} textAnchor="middle" fontSize="7" fontFamily={F_HEAD} fontWeight="800" letterSpacing=".6" fill={C.dim}>KM/H</text>
         {r.gear != null && <text x="60" y={small ? 96 : 90} textAnchor="middle" fontSize={small ? 13 : 11} fontFamily={F_HEAD} fontWeight="900" fill={C.text}><tspan fontSize="6.5" fill={C.dim} fontWeight="800">MARCIA </tspan><tspan data-contagiri-gear="">{r.gear}</tspan></text>}
-        {!small && <text x="31" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.throttle > 0 ? THR_GREEN : C.dim}>GAS</text>}
-        {!small && <text x="89" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.brake ? BRK_RED : C.dim}>FRENO</text>}
+        {!small && hasT && <text x="31" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.throttle > 0 ? THR_GREEN : C.dim}>GAS</text>}
+        {!small && hasB && <text x="89" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.brake ? BRK_RED : C.dim}>FRENO</text>}
       </svg>
     </div>
   );
@@ -7469,9 +7472,9 @@ function GhostReplay({ A, B, IA, IB, duel }) {
     const target = kind === "frenata" ? (duel.brake.a != null ? duel.brake.a : duel.d - 100) : kind === "apice" ? duel.vMin.da : (duel.full.a != null ? duel.full.a : duel.d + 120);
     setPlay(false); setTau(Math.max(0, BtGhost.at(A, "t", target) - tA0)); setCap(kind);
   };
-  const capText = { frenata: duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`,
+  const capText = { frenata: duel.brake.na ? tl("ghost.cap-brake-na", "FRENATA: freno non nei dati di questi giri") : duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`,
     apice: duel.vMin.faster === "pari" ? `STESSA VELOCITÀ MINIMA: ${duel.vMin.a} km/h` : `${(duel.vMin.faster === "A" ? IA : IB).last} PASSA ${Math.abs(duel.vMin.a - duel.vMin.b)} km/h PIÙ VELOCE A CENTRO CURVA`,
-    uscita: duel.full.first == null ? "NESSUNO TORNA AL 100% DI GAS PRIMA DELLA CURVA DOPO" : duel.full.first === "pari" ? "INSIEME AL 100% DI GAS" : `${(duel.full.first === "A" ? IA : IB).last} TORNA PRIMA AL 100% DI GAS (${Math.round(Math.abs(duel.full.a - duel.full.b))} m prima)` }[cap];
+    uscita: duel.full.na ? tl("ghost.cap-thr-na", "USCITA: gas non nei dati di questi giri") : duel.full.first == null ? "NESSUNO TORNA AL 100% DI GAS PRIMA DELLA CURVA DOPO" : duel.full.first === "pari" ? "INSIEME AL 100% DI GAS" : `${(duel.full.first === "A" ? IA : IB).last} TORNA PRIMA AL 100% DI GAS (${Math.round(Math.abs(duel.full.a - duel.full.b))} m prima)` }[cap];
   const btn = (attrs, label, on, onClick) => <button className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ padding: "7px 10px", borderRadius: 9, background: on ? C.accent : "rgba(255,255,255,.07)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{label}</button>;
   return (
     <div data-ghost-stage="" style={{ marginTop: 10, borderRadius: 14, background: "#0B0B0E", border: `1px solid ${C.border}`, overflow: "hidden" }}>
@@ -7500,6 +7503,256 @@ function GhostReplay({ A, B, IA, IB, duel }) {
     </div>
   );
 }
+// 26/12 (Edoardo: "nel Ghost lap si può allargare e mettere molto più dettagliata la telemetria"): telemetria a tutto
+// schermo. Cinque corsie di dati veri sulla stessa distanza (velocità, distacco, gas, freno, marcia), un solo cursore,
+// finestra (giro, settori, zoom, spostamento, minimappa, curve), ruotabile in orizzontale come il Second Screen (+90°).
+// Si disegnano solo i campioni veri della finestra (più uno per parte); marcia e freno a gradini (BtGhost.stepAt); un
+// canale che manca non si disegna e non diventa uno zero. Misure prese dalla finestra del telefono: il primo fotogramma
+// è già completo. Montata in un portale su document.body, così nessuna scheda animata la rinchiude.
+const gfEn = () => Lang.get() === "en";
+const gfM = v => Math.round(v).toLocaleString(gfEn() ? "en-US" : "it-IT");
+const gfS3 = v => (v >= 0 ? "+" : "−") + (gfEn() ? Math.abs(v).toFixed(3) : Math.abs(v).toFixed(3).replace(".", ","));
+const gfN = (v, k) => gfEn() ? v.toFixed(k) : v.toFixed(k).replace(".", ",");
+const GF_BG = "#0B0B0E", GF_MIN = 100;
+const gfRgb = h => { const s = String(h).replace("#", ""), f = s.length === 3 ? s.split("").map(c => c + c).join("") : s; return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16) || 0); };
+const gfHex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+const gfLum = h => { const [r, g, b] = gfRgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const gfRatio = (a, b) => { const x = gfLum(a), y = gfLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+// Colore di scuderia sotto 3:1 sul fondo delle corsie (oggi solo Audi): la stessa tinta, schiarita, solo qui.
+const gfTint = h => { let c = gfRgb(h); for (let k = 0; k < 12 && gfRatio(gfHex(c), GF_BG) < 3; k++) c = c.map(v => Math.round(v + (255 - v) * 0.12)); return gfHex(c); };
+// Finestra in metri interi dentro il giro, larga almeno 100 m.
+const gfClamp = (a, b, L) => { const w = Math.max(GF_MIN, Math.min(L, Math.round(b - a))), s = Math.max(0, Math.min(L - w, Math.round(a))); return [s, s + w]; };
+function useWinSize() {
+  const get = () => [window.innerWidth, window.innerHeight], [s, set] = useState(get);
+  useEffect(() => { const h = () => set(get()); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
+  return s;
+}
+const GF_SW = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
+const GF_ICONS = {
+  max: <><polyline points="15,4 20,4 20,9" /><polyline points="9,20 4,20 4,15" /><line x1="20" y1="4" x2="14" y2="10" /><line x1="4" y1="20" x2="10" y2="14" /></>,
+  rot: <><rect x="4" y="7" width="16" height="10" rx="2" /><path d="M8 3h5a4 4 0 0 1 4 4" /><polyline points="15,5 17,7 19,5" /></>,
+  plus: <><circle cx="11" cy="11" r="6" /><line x1="20" y1="20" x2="15.5" y2="15.5" /><line x1="8" y1="11" x2="14" y2="11" /><line x1="11" y1="8" x2="11" y2="14" /></>,
+  minus: <><circle cx="11" cy="11" r="6" /><line x1="20" y1="20" x2="15.5" y2="15.5" /><line x1="8" y1="11" x2="14" y2="11" /></>,
+  prev: <polyline points="15,18 9,12 15,6" />, next: <polyline points="9,18 15,12 9,6" />, close: <><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></>,
+};
+const GfIcon = ({ n }) => <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" {...GF_SW}>{GF_ICONS[n]}</svg>;
+// Canali discreti del giro: [chiave della corsia, canale, nome IT, nome EN].
+const GF_CH = [["thr", "thr", "gas", "throttle"], ["brk", "brk", "freno", "brake"], ["gear", "g", "marcia", "gear"]];
+
+function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
+  useLang();
+  const en = gfEn(), [vw, vh] = useWinSize(), L = Math.round(BtGhost.end(A));
+  const [rotOn, setRotOn] = useState(() => { try { return localStorage.getItem("bt-ghost-rotate") === "1"; } catch (e) { return false; } });
+  const [win, setWinRaw] = useState(() => win0 ? gfClamp(win0[0], win0[1], L) : [0, L]);
+  const [cur, setCur] = useState(cur0 == null ? null : Math.max(0, Math.min(L, Math.round(cur0))));
+  const root = useRef(null), lanesRef = useRef(null), brushRef = useRef(null), closeRef = useRef(null), drag = useRef(null), curRef = useRef(cur);
+  curRef.current = cur;
+  const [d0, d1] = win, w = d1 - d0;
+  const setWin = (a, b) => { const [s, e] = gfClamp(a, b, L); setWinRaw([s, e]); setCur(c => c == null || (c >= s && c <= e) ? c : Math.round((s + e) / 2)); };
+  const close = () => onClose(curRef.current);
+  useBack(true, close);
+  useEffect(() => {
+    const app = document.getElementById("root"), el = root.current;
+    if (app) app.inert = true;   // dietro non si tocca e non si arriva col Tab
+    if (closeRef.current) closeRef.current.focus({ preventScroll: true });
+    const wheel = e => e.preventDefault();
+    if (el) el.addEventListener("wheel", wheel, { passive: false });
+    return () => { if (app) app.inert = false; if (el) el.removeEventListener("wheel", wheel); };
+  }, []);
+  const portrait = vh > vw, rot = portrait && rotOn, SW = rot ? vh : vw, SH = rot ? vw : vh, wide = SW > SH;
+  const IAc = gfTint(IA.color), IBc = gfTint(IB.color), same = IA.color === IB.color;
+  // Canali: la corsia c'è se almeno un giro ha il dato; se lo ha uno solo, l'altro non si disegna e si dice.
+  const chOf = key => [BtGhost.has(A, key), BtGhost.has(B, key)];
+  const lanesK = ["speed", "delta", ...GF_CH.filter(([, k]) => chOf(k).some(Boolean)).map(([n]) => n)];
+  const missing = GF_CH.flatMap(([, k, it, enN]) => { const [a, b] = chOf(k), nm = en ? enN : it; return a && b ? [] : !a && !b ? [nm] : [`${nm} (${a ? IB.code : IA.code})`]; });
+  // Misure (px) dalla finestra: barre fisse, corsie divise con minimi e pesi; la velocità è sempre la più grande.
+  const pad = 6, gut = 36, topH = 48, winH = wide ? 0 : 48, miniH = wide ? 40 : 48, readH = wide ? 26 : 58, tickH = 14, gap = 3;
+  const missH = (wide ? 15 : 28) + (missing.length ? 13 : 0) + 4, strip = !wide && SH >= 640 ? 44 : 0, hdr = wide ? 0 : 15;
+  const MIN = { speed: wide ? 70 : 80, delta: wide ? 24 : 32, thr: wide ? 24 : 32, brk: 32, gear: wide ? 24 : 32 }, WT = { speed: .45, delta: .15, thr: .15, brk: .07, gear: .18 };
+  const T = SH - topH - winH - miniH - readH - missH - tickH - strip - gap * (lanesK.length - 1);
+  const msum = lanesK.reduce((s, k) => s + MIN[k], 0), wsum = lanesK.reduce((s, k) => s + WT[k], 0), fix = lanesK.includes("brk") ? 32 : 0;
+  const hs = lanesK.map(k => Math.floor(T >= msum ? MIN[k] + (T - msum) * WT[k] / wsum : k === "brk" ? 32 : MIN[k] * Math.max(0, (T - fix) / (msum - fix))));
+  const laneW = SW - 2 * pad, plotW = laneW - gut - 4, X = d => gut + (d - d0) / w * plotW;
+  const sb = useMemo(() => { const s = BtGhost.sectorBounds(A); return s ? s.map(Math.round) : null; }, [A]);
+  const chipsW = [["lap", 0, L], ...(sb ? [["s1", 0, sb[0]], ["s2", sb[0], sb[1]], ["s3", sb[1], L]] : [])];
+  const cornerWin = c => { const du = BtGhost.cornerDuel(A, B, c); return [du.window[0] - 50, du.window[1] + 50]; };
+  const pickCorner = c => { const [a, b] = gfClamp(...cornerWin(c), L); setWinRaw([a, b]); setCur(Math.max(a, Math.min(b, Math.round(c.d)))); };
+  const cIn = cur != null && cur >= d0 && cur <= d1 ? cur : (d0 + d1) / 2;
+  const zoom = k => k === "in" ? setWin(cIn - w / 4, cIn + w / 4) : setWin(cIn - w, cIn + w);
+  const pan = k => k === "next" ? setWin(Math.min(d0 + w / 2, L - w), Math.min(d0 + w / 2, L - w) + w) : setWin(Math.max(d0 - w / 2, 0), Math.max(d0 - w / 2, 0) + w);
+  // Da un punto dello schermo alla frazione della corsia: con la vista ruotata la distanza corre lungo Y.
+  const frac = (e, el) => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, rot ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width)); };
+  const plotEl = () => lanesRef.current && lanesRef.current.querySelector("[data-ghost-plot]");
+  const scrub = e => { const p = plotEl(); if (p) setCur(Math.round(d0 + frac(e, p) * w)); };
+  const lanesDown = e => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {} drag.current = "lanes"; scrub(e); };
+  const lanesMove = e => { if (drag.current === "lanes") scrub(e); };
+  const lanesKey = e => {
+    const st = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!st) return;
+    e.preventDefault();
+    setCur(c => c == null ? Math.round((d0 + d1) / 2) : Math.max(d0, Math.min(d1, c + st * (e.shiftKey ? 100 : 10))));
+  };
+  const brushDown = e => {
+    const el = brushRef.current, f = frac(e, el), dd = f * L;
+    try { el.setPointerCapture(e.pointerId); } catch (x) {}
+    if (dd >= d0 && dd <= d1) drag.current = { f0: f, s0: d0 };
+    else { drag.current = { f0: f, s0: Math.max(0, Math.min(L - w, Math.round(dd - w / 2))) }; setWin(dd - w / 2, dd + w / 2); }
+  };
+  const brushMove = e => { const g = drag.current; if (!g || g === "lanes") return; const s = g.s0 + (frac(e, brushRef.current) - g.f0) * L; setWin(s, s + w); };
+  const brushKey = e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); pan(e.key === "ArrowRight" ? "next" : "prev"); } };
+  const up = () => { drag.current = null; };
+  const trap = e => {
+    if (e.key === "Escape") { e.preventDefault(); close(); return; }
+    if (e.key !== "Tab" || !root.current) return;
+    const f = [...root.current.querySelectorAll("button:not([disabled]), [tabindex='0']")];
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement), n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i < 0 || i === f.length - 1 ? 0 : i + 1);
+    e.preventDefault(); f[n].focus();
+  };
+  const stop = e => e.stopPropagation();
+  const toggleRot = () => { const v = !rotOn; setRotOn(v); try { localStorage.setItem("bt-ghost-rotate", v ? "1" : "0"); } catch (e) {} };
+  // Tracce: solo i campioni veri della finestra (più uno per parte); ridisegnate quando cambia la finestra, non col cursore.
+  const draw = useMemo(() => {
+    const out = {}, iw = Lp => BtGhost.windowIdx(Lp, d0, d1);
+    const poly = (Lp, key, Y, step) => { if (!BtGhost.has(Lp, key)) return null; const [i0, i1] = iw(Lp), pts = []; for (let i = i0; i <= i1; i++) { pts.push(X(Lp.d[i]).toFixed(1) + "," + Y(Lp[key][i]).toFixed(1)); if (step && i < i1) pts.push(X(Lp.d[i + 1]).toFixed(1) + "," + Y(Lp[key][i]).toFixed(1)); } return { n: i1 - i0 + 1, pts: pts.join(" ") }; };
+    let lo = Infinity, hi = -Infinity;
+    [A, B].forEach(Lp => { for (let i = 0; i < Lp.d.length; i++) if (Lp.d[i] >= d0 && Lp.d[i] <= d1) { lo = Math.min(lo, Lp.v[i]); hi = Math.max(hi, Lp.v[i]); } });
+    if (!isFinite(lo)) { lo = BtGhost.at(A, "v", d0); hi = lo; }
+    let ymin = Math.floor(lo / 20) * 20, ymax = Math.ceil(hi / 20) * 20;
+    if (ymax - ymin < 40) { ymax = ymin + 40; }
+    out.ymin = ymin; out.ymax = ymax;
+    lanesK.forEach((k, li) => {
+      const ph = hs[li] - hdr, Yr = (v, a, b) => ph - 3 - (v - a) / (b - a) * (ph - 6);
+      if (k === "speed") { const Y = v => Yr(v, ymin, ymax); out.speed = { ph, A: poly(A, "v", Y), B: poly(B, "v", Y), Y }; }
+      else if (k === "thr") { const Y = v => Yr(v, 0, 100); out.thr = { ph, A: poly(A, "thr", Y), B: poly(B, "thr", Y), Y }; }
+      else if (k === "gear") { const Y = v => Yr(v, 1, 8); out.gear = { ph, A: poly(A, "g", Y, true), B: poly(B, "g", Y, true), Y }; }
+      else if (k === "brk") {
+        const band = (Lp, y0, y1) => { if (!BtGhost.has(Lp, "brk")) return null; const [i0, i1] = iw(Lp); let s = "", on = null; for (let i = i0; i <= i1; i++) { const b = Lp.brk[i] >= .5; if (b && on == null) on = i; if ((!b || i === i1) && on != null) { const xa = X(Lp.d[on]), xb = X(Lp.d[i]); s += `M${xa.toFixed(1)},${y0}H${Math.max(xa + .8, xb).toFixed(1)}V${y1}H${xa.toFixed(1)}Z`; on = null; } } return { n: i1 - i0 + 1, d: s || "M0,0" }; };
+        out.brk = { ph, A: band(A, 3, Math.floor(ph / 2) - 1), B: band(B, Math.ceil(ph / 2) + 1, ph - 3) };
+      } else {
+        const ds = new Set(); [A, B].forEach(Lp => { const [i0, i1] = iw(Lp); for (let i = i0; i <= i1; i++) ds.add(Lp.d[i]); });
+        const all = [...ds].sort((p, q) => p - q), inn = all.filter(d => d >= d0 && d <= d1), before = all.filter(d => d < d0).pop(), after = all.find(d => d > d1);
+        const vs = [...(before != null ? [before] : []), ...inn, ...(after != null ? [after] : [])].map(d => [d, BtGhost.at(B, "t", d) - BtGhost.at(A, "t", d)]);
+        const mx = Math.max(0.05, ...vs.filter(([d]) => d >= d0 && d <= d1).map(([, v]) => Math.abs(v))), mid = ph / 2, Y = v => mid - v / mx * (mid - 4);
+        out.delta = { ph, mx, Y, n: vs.length, pts: vs.map(([d, v]) => X(d).toFixed(1) + "," + Y(v).toFixed(1)).join(" ") };
+      }
+    });
+    if (w <= 400) out.dots = [[A, IAc, "A"], [B, IBc, "B"]].flatMap(([Lp, col, who]) => Lp.d.map((d, i) => [d, i]).filter(([d]) => d >= d0 && d <= d1).map(([d, i]) => ({ who, col, x: X(d), y: out.speed.Y(Lp.v[i]) })));
+    return out;
+  }, [A, B, d0, d1, SW, SH, lanesK.join(), hs.join()]);
+  // Valori al cursore: continui interpolati tra due campioni veri, marcia e freno a gradini, "–" se il canale manca.
+  const rv = Lp => cur == null ? null : { v: Math.round(BtGhost.at(Lp, "v", cur)), thr: BtGhost.has(Lp, "thr") ? Math.round(BtGhost.at(Lp, "thr", cur)) : null, g: BtGhost.stepAt(Lp, "g", cur), brk: BtGhost.stepAt(Lp, "brk", cur) };
+  const RA = rv(A), RB = rv(B), dt = cur == null ? null : BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur);
+  const gearTxt = g => g == null ? "–" : en ? "gear " + g : g + "ª";
+  const readLine = (I, r) => <span data-ghost-read={I === IA ? "A" : "B"} data-v={r.v} data-g={r.g == null ? "" : r.g} data-thr={r.thr == null ? "" : r.thr} data-brk={r.brk == null ? "" : r.brk} style={{ whiteSpace: "nowrap" }}><b style={{ color: I === IA ? IAc : IBc }}>{I.code}</b> {r.v} km/h · {gearTxt(r.g)} · {tl("ghost.full-thr", "gas")} {r.thr == null ? "–" : r.thr + "%"}{r.brk == null ? ` · ${tl("ghost.full-brk", "freno")} –` : r.brk >= .5 ? ` · ${tl("ghost.full-brk", "freno")}` : ""}</span>;
+  const ctl = { className: "press gf-ctl", onPointerDown: stop };
+  const btnS = (on, extra) => ({ minWidth: 44, height: 44, padding: "0 8px", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", background: on ? C.accent : "rgba(255,255,255,.06)", border: `${on ? 2 : 1}px solid ${on ? "#fff" : C.border}`, color: "#fff", fontFamily: F_HEAD, fontWeight: on ? 900 : 700, fontSize: 12.5, ...extra });
+  const chipOn = (a, b) => Math.abs(a - d0) <= 1 && Math.abs(b - d1) <= 1;
+  const chipName = { lap: tl("ghost.full-win-lap", "GIRO"), s1: "S1", s2: "S2", s3: "S3" };
+  const winBar = <>
+    {chipsW.map(([k, a, b]) => <button key={k} {...ctl} data-ghost-win={k} aria-pressed={chipOn(a, b) ? "true" : "false"} onClick={() => setWin(a, b)} style={btnS(chipOn(a, b))}>{chipName[k]}</button>)}
+    <button {...ctl} data-ghost-zoom="out" aria-label={tl("ghost.full-zoom-out", "Riduci")} disabled={w >= L} onClick={() => zoom("out")} style={btnS(false)}><GfIcon n="minus" /></button>
+    <button {...ctl} data-ghost-zoom="in" aria-label={tl("ghost.full-zoom-in", "Ingrandisci")} disabled={w <= GF_MIN} onClick={() => zoom("in")} style={btnS(false)}><GfIcon n="plus" /></button>
+  </>;
+  const title = tl("ghost.full-title", "{a} vs {b} · {place}", { a: IA.code, b: IB.code, place });
+  const miss0 = tl("ghost.full-missing", "Non nei dati: giri motore, DRS, pressione del freno, sterzo, temperature delle gomme");
+  const missTxt = missing.length ? miss0 + ". " + tl("ghost.full-missing-more", "In questi giri manca anche: {list}.", { list: missing.join(", ") }) : miss0;
+  const laneName = { speed: tl("ghost.full-lane-speed", "VELOCITÀ"), delta: tl("ghost.full-lane-delta", "DISTACCO DI {b} DA {a}", { a: IA.code, b: IB.code }), thr: tl("ghost.full-lane-thr", "GAS"), brk: tl("ghost.full-lane-brk", "FRENO"), gear: tl("ghost.full-lane-gear", "MARCIA") };
+  const laneUnit = { speed: "km/h", delta: "s", thr: "%", brk: tl("ghost.full-unit-brk", "acceso/spento"), gear: tl("ghost.full-unit-gear", "marcia 1-8") };
+  const laneAria = k => tl("ghost.full-lane-aria", "{name} di {a} e {b}, dato vero", { name: laneName[k], a: IA.code, b: IB.code });
+  const realChip = tl("ghost.full-real", "DATO VERO");
+  const txt = { fontFamily: F_BODY, fontSize: 9.5, fill: C.muted };
+  const cornerLbl = c => (c.detected ? (en ? "B" : "F") : "T") + c.n;
+  // Etichette delle curve (bottoni da 44 px fuori dai grafici): diradate perché non si tocchino mai.
+  const stripBtns = []; if (strip) { let last = -99; [...corners].sort((p, q) => p.d - q.d).forEach(c => { if (c.d < d0 || c.d > d1) return; const x = Math.max(0, Math.min(laneW - 44, X(c.d) - 22)); if (x >= last + 46) { stripBtns.push([c, x]); last = x; } }); }
+  const ticksOf = (a, b, ph, steps) => { const st = steps.find(s => s * ph / (b - a) >= 16) || steps[steps.length - 1]; const out = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) out.push(v); return out; };
+  const distStep = [50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s / w * plotW >= 64) || 5000;
+  const distTicks = []; for (let v = Math.ceil(d0 / distStep) * distStep; v <= d1; v += distStep) distTicks.push(v);
+  const yLabel = (y, s, key) => <text key={key} x={gut - 4} y={Math.max(8, y + 3)} textAnchor="end" {...txt}>{s}</text>;
+  const lane = (k, li) => {
+    const D = draw[k], ph = D.ph, h = hs[li], [hA, hB] = k === "speed" || k === "delta" ? [true, true] : chOf(k === "gear" ? "g" : k);
+    const note = !hA || !hB ? " · " + tl("ghost.full-lane-na", "{code}: non nei dati", { code: (!hA ? IA : IB).code }) : "";
+    const trace = (who, Dd, col, dash) => Dd && <polyline data-ghost-trace={who} data-n={Dd.n} points={Dd.pts} fill="none" stroke={col} strokeWidth="1.6" strokeLinejoin="round" strokeDasharray={dash ? "5 3" : undefined} />;
+    return (
+      <div key={k} data-ghost-lane={k} data-lane-kind="real" role="img" aria-label={laneAria(k)} style={{ position: "relative", height: h, flex: "0 0 auto" }}>
+        <div data-ghost-lane-head="" style={{ position: wide ? "absolute" : "relative", left: wide ? gut + 4 : gut, top: 0, height: wide ? 14 : hdr, display: "flex", alignItems: "center", gap: 5, padding: wide ? "0 4px" : 0, borderRadius: 4, background: wide ? "rgba(11,11,14,.8)" : "transparent", zIndex: 1, pointerEvents: "none", whiteSpace: "nowrap", overflow: "hidden", maxWidth: plotW - 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, color: C.text }}>
+          <span>{laneName[k]} · {laneUnit[k]}{note}</span><span style={{ padding: "0 4px", borderRadius: 4, border: `1px solid ${alpha(C.gold, .6)}`, color: C.gold, fontSize: 8.5, letterSpacing: .4 }}>{realChip}</span>
+        </div>
+        <svg width={laneW} height={ph} style={{ display: "block" }} aria-hidden="true" {...(k === "speed" ? { "data-ymin": draw.ymin, "data-ymax": draw.ymax } : {})}>
+          <defs><clipPath id={"gfc-" + k}><rect x={gut} y="0" width={plotW} height={ph} /></clipPath></defs>
+          <rect data-ghost-plot="" x={gut} y="0" width={plotW} height={ph} fill={GF_BG} rx="3" />
+          {k === "speed" && ticksOf(draw.ymin, draw.ymax, ph, [20, 40, 60, 100, 200]).map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v)}</g>)}
+          {k === "thr" && [0, 100].map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v)}</g>)}
+          {k === "gear" && (ph < 44 ? [1, 8] : [2, 4, 6, 8]).map(v => <g key={v}><line x1={gut} x2={gut + plotW} y1={D.Y(v)} y2={D.Y(v)} stroke="rgba(255,255,255,.07)" />{yLabel(D.Y(v), v, "t" + v)}</g>)}
+          {k === "delta" && <><line data-ghost-zero="" x1={gut} x2={gut + plotW} y1={D.Y(0)} y2={D.Y(0)} stroke="rgba(255,255,255,.3)" />{yLabel(D.Y(0), "0", "z")}{ph >= 30 && [D.mx, -D.mx].map(v => yLabel(D.Y(v) + (v > 0 ? 4 : -2), (v > 0 ? "+" : "−") + gfN(Math.abs(v), 2), "m" + v))}</>}
+          {k === "brk" && [[IA, hA, Math.floor(ph / 4)], [IB, hB, Math.floor(ph * 3 / 4)]].map(([I, ok, y]) => <text key={I.code} x={gut - 4} y={y + 3} textAnchor="end" {...txt} fontWeight="700" fill={ok ? C.text : C.dim}>{I.code}</text>)}
+          <g clipPath={`url(#gfc-${k})`}>
+            {k === "speed" && corners.filter(c => c.d >= d0 && c.d <= d1).map(c => <line key={c.n} data-ghost-cmark={c.n} x1={X(c.d)} x2={X(c.d)} y1="0" y2={ph} stroke="rgba(255,255,255,.12)" strokeDasharray="2 3" />)}
+            {k === "speed" && !strip && (() => { let lastX = -99; return corners.filter(c => c.d >= d0 && c.d <= d1).sort((p, q) => p.d - q.d).map(c => { const x = X(c.d); if (x - lastX < 18) return null; lastX = x; return <text key={c.n} data-ghost-clabel={c.n} x={x} y="10" textAnchor="middle" {...txt} fill={C.muted}>{cornerLbl(c)}</text>; }); })()}
+            {k === "brk" ? <>
+              {D.B && <path data-ghost-trace="B" data-n={D.B.n} d={D.B.d} fill={same ? "none" : alpha(IBc, .85)} stroke={IBc} strokeWidth="1" strokeDasharray={same ? "3 2" : undefined} />}
+              {D.A && <path data-ghost-trace="A" data-n={D.A.n} d={D.A.d} fill={alpha(IAc, .85)} stroke={IAc} strokeWidth="1" />}
+            </> : k === "delta" ? <polyline data-ghost-trace="delta" data-n={D.n} points={D.pts} fill="none" stroke={C.gold} strokeWidth="1.6" strokeLinejoin="round" /> : <>{trace("B", D.B, IBc, same)}{trace("A", D.A, IAc, false)}</>}
+            {k === "speed" && draw.dots && draw.dots.map((p, i) => <path key={i} data-ghost-sample={p.who} d={`M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`} stroke={p.col} strokeWidth="3.4" strokeLinecap="round" />)}
+          </g>
+        </svg>
+        {cur != null && <div data-ghost-cursor="" data-d={cur} style={{ position: "absolute", left: X(cur) - 0.75, top: wide ? 0 : hdr, width: 1.5, height: ph, background: "#fff", pointerEvents: "none" }} />}
+      </div>
+    );
+  };
+  const MW = SW - 2 * pad - 2 * 44 - 2 * 4, MX = d => d / L * MW;
+  const mini = useMemo(() => { let s = "", vlo = Infinity, vhi = -Infinity; A.v.forEach(v => { vlo = Math.min(vlo, v); vhi = Math.max(vhi, v); }); for (let i = 0; i < A.d.length; i += 2) s += MX(A.d[i]).toFixed(1) + "," + (miniH - 6 - (A.v[i] - vlo) / (vhi - vlo) * (miniH - 16)).toFixed(1) + " "; return s; }, [A, MW, miniH]);
+  const miniCorners = (() => { let last = -99; return [...corners].sort((p, q) => p.d - q.d).filter(c => { const x = MX(c.d); if (x - last < 20) return false; last = x; return true; }); })();
+  const stage = { position: "absolute", left: 0, top: 0, width: SW, height: SH, display: "flex", flexDirection: "column", transform: rot ? `translate(${vw}px, 0) rotate(90deg)` : "none", transformOrigin: "0 0" };
+  return createPortal(
+    <div ref={root} data-ghost-full="" data-swipe-own="" className="gf-in" role="dialog" aria-modal="true" aria-label={tl("ghost.full-aria", "Telemetria a tutto schermo: {a} contro {b} · {place}", { a: IA.code, b: IB.code, place })} data-rotated={rot ? "on" : "off"} data-window={`${d0}-${d1}`}
+      onKeyDown={trap} onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onPointerDown={stop} onPointerMove={stop} onPointerUp={up} onPointerCancel={up} onMouseDown={stop}
+      style={{ position: "fixed", left: 0, top: 0, width: vw, height: vh, zIndex: 9500, background: C.bg, overflow: "hidden", touchAction: "none", overscrollBehavior: "contain" }}>
+      <div data-ghost-stage="" style={stage}>
+        <div data-ghost-full-top="" style={{ height: topH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px` }}>
+          <button {...ctl} ref={closeRef} data-ghost-full-close="" aria-label={tl("ghost.full-close", "Chiudi")} onClick={close} style={btnS(false, { padding: 0, width: 44 })}><GfIcon n="close" /></button>
+          <div data-ghost-full-title="" style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>
+            <span style={{ color: IAc }}>■</span> {IA.code} vs <span style={{ color: IBc }}>{same ? "▢" : "■"}</span> {IB.code} · {place}
+          </div>
+          {wide && <div style={{ display: "flex", gap: 4 }}>{winBar}</div>}
+          {portrait && <button {...ctl} data-ghost-rotate="" aria-label={tl("ghost.full-rotate", "Ruota in orizzontale")} aria-pressed={rotOn ? "true" : "false"} onClick={toggleRot} style={btnS(false, { padding: 0, width: 44, border: `${rotOn ? 2 : 1}px solid ${rotOn ? "#fff" : C.border}` })}><GfIcon n="rot" /></button>}
+        </div>
+        {!wide && <div data-ghost-winbar="" style={{ height: winH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px`, overflowX: "auto", scrollbarWidth: "none" }}>{winBar}</div>}
+        {strip > 0 && <div data-ghost-cstrip="" style={{ position: "relative", height: strip, flex: "0 0 auto", margin: `0 ${pad}px` }}>
+          {stripBtns.map(([c, x]) => <button key={c.n} {...ctl} data-ghost-full-corner={c.n} aria-label={tl("ghost.full-corner-aria", "Curva {n}", { n: cornerLbl(c) })} onClick={() => pickCorner(c)} style={btnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{cornerLbl(c)}</button>)}
+        </div>}
+        <div ref={lanesRef} data-ghost-lanes="" className="gf-lanes" tabIndex={0} aria-label={tl("ghost.full-lanes-aria", "Corsie della telemetria: tocca o scorri per il cursore, frecce 10 m, con Maiuscole 100 m")}
+          onPointerDown={lanesDown} onPointerMove={lanesMove} onKeyDown={lanesKey}
+          style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", gap, padding: `0 ${pad}px`, touchAction: "none", cursor: "crosshair", borderRadius: 6 }}>
+          {lanesK.map(lane)}
+          <svg width={laneW} height={tickH} style={{ display: "block", flex: "0 0 auto" }} aria-hidden="true">
+            {distTicks.map(v => <text key={v} data-ghost-dtick={v} x={Math.max(gut + 14, Math.min(gut + plotW - 14, X(v)))} y="10" textAnchor="middle" {...txt}>{gfM(v)}</text>)}
+          </svg>
+        </div>
+        <div style={{ height: miniH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `0 ${pad}px` }}>
+          <button {...ctl} data-ghost-pan="prev" aria-label={tl("ghost.full-pan-prev", "Sposta indietro")} disabled={d0 <= 0} onClick={() => pan("prev")} style={btnS(false, { padding: 0, width: 44 })}><GfIcon n="prev" /></button>
+          <div ref={brushRef} data-ghost-brush="" className="gf-brush" tabIndex={0} aria-label={tl("ghost.full-brush-aria", "Minimappa del giro: trascina la finestra, frecce per spostarla")} onPointerDown={brushDown} onPointerMove={brushMove} onKeyDown={brushKey}
+            style={{ position: "relative", width: MW, height: miniH - 4, borderRadius: 8, background: GF_BG, border: `1px solid ${C.border}`, touchAction: "none", overflow: "hidden" }}>
+            <svg width={MW} height={miniH - 4} style={{ position: "absolute", left: 0, top: 0 }} aria-hidden="true">
+              <polyline points={mini} fill="none" stroke={IAc} strokeWidth="1.2" opacity=".9" />
+              {miniCorners.map(c => <text key={c.n} x={MX(c.d)} y="9" textAnchor="middle" {...txt} fontSize="8">{c.n}</text>)}
+            </svg>
+            <div data-ghost-brush-window="" style={{ position: "absolute", top: 0, bottom: 0, left: MX(d0), width: Math.max(2, MX(d1) - MX(d0)), background: "rgba(255,255,255,.14)", borderLeft: "2px solid #fff", borderRight: "2px solid #fff", boxSizing: "border-box", pointerEvents: "none" }} />
+          </div>
+          <button {...ctl} data-ghost-pan="next" aria-label={tl("ghost.full-pan-next", "Sposta avanti")} disabled={d1 >= L} onClick={() => pan("next")} style={btnS(false, { padding: 0, width: 44 })}><GfIcon n="next" /></button>
+        </div>
+        <div data-ghost-full-readout="" role="status" aria-live="polite" data-d={cur == null ? "" : cur} data-dt={dt == null ? "" : dt.toFixed(3)}
+          style={{ height: readH, flex: "0 0 auto", padding: `2px ${pad + 4}px`, display: "flex", flexDirection: wide ? "row" : "column", gap: wide ? 10 : 0, alignItems: wide ? "center" : "flex-start", overflow: "hidden", fontFamily: F_BODY, fontSize: 11.5, lineHeight: "17px", color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+          {cur == null ? <span style={{ color: C.dim, whiteSpace: "normal" }}>{tl("ghost.full-hint", "Tocca o scorri sulle corsie per leggere i valori in quel punto.")}</span> : <>
+            <span><b style={{ color: C.text }}>{gfM(cur)} m</b> · {tl("ghost.full-gap", "distacco")} <b style={{ color: C.text }}>{gfS3(dt)} s</b></span>
+            {readLine(IA, RA)}{readLine(IB, RB)}
+          </>}
+        </div>
+        <div data-ghost-missing="" style={{ height: missH, flex: "0 0 auto", padding: `0 ${pad + 4}px`, overflow: "hidden", fontFamily: F_BODY, fontSize: 10, lineHeight: "13px", color: C.muted }}>{missTxt}</div>
+      </div>
+    </div>, document.body);
+}
+
 // Qualifiche con i dati veri, dalla più recente: il Ghost Lap si apre sempre sull'ultima.
 const GHOST_SESSIONS = [["sepang2026q", "Sepang"], ["baku2026q", "Baku"]];
 const ghostSessions = () => GHOST_SESSIONS.filter(([id]) => typeof BtRealData !== "undefined" && BtRealData && BtRealData[id]);
@@ -7536,12 +7789,18 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
   const scrub = e => { const r = e.currentTarget.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width * W; setCur(Math.max(0, Math.min(L, (fx - padL) / (W - padL - padR) * L))); };
   const corner = cn != null ? S.corners.find(c => c.n === cn) : null, duel = corner ? BtGhost.cornerDuel(A, B, corner) : null;
   const val = (Lp, k) => cur == null ? null : BtGhost.at(Lp, k, cur);
+  // 26/12: marcia e freno a gradini (ultimo campione vero, mai una marcia inventata); canale assente = "–", mai 0.
+  const rdTail = Lp => { const g = BtGhost.stepAt(Lp, "g", cur), t = val(Lp, "thr"), k = BtGhost.stepAt(Lp, "brk", cur); return `${g == null ? "–" : g + "ª"}, gas ${t == null ? "–" : Math.round(t) + "%"}${k == null ? ", freno –" : k >= .5 ? ", freno" : ""}`; };
+  const [full, setFull] = useState(false), opener = useRef(null);
+  const place = (list.find(([id]) => id === sid) || [sid, S.name])[1];
+  const openFull = e => { opener.current = e.currentTarget; setFull(true); };
+  const closeFull = c => { setFull(false); if (c != null) setCur(c); const o = opener.current; requestAnimationFrame(() => { if (o && o.isConnected) o.focus({ preventScroll: true }); }); };
   const chips = (side, sel, set, other) => (
     <div className="scrollrow" style={{ display: "flex", gap: 5, overflowX: "auto", scrollbarWidth: "none", marginBottom: 6 }}>
       {codes.map(c => { const I = ghostInfo(c), on = c === sel; return <button key={c} className="press" {...{ ["data-ghost-" + side]: c }} aria-pressed={on ? "true" : "false"} disabled={c === other} onClick={() => { set(c); setReplay(false); }} style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 5, padding: "5px 8px", borderRadius: 9, background: on ? alpha(C.accentInk, .18) : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accentInk : C.border}`, opacity: c === other ? .35 : 1 }}><span style={{ width: 3, height: 12, borderRadius: 2, background: I.color }} /><b style={{ fontFamily: F_HEAD, fontSize: 11.5, color: C.text }}>{c}</b></button>; })}
     </div>
   );
-  const capBrake = !duel ? "" : duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`;
+  const capBrake = !duel || duel.brake.na ? "" : duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`;
   const row = (label, va, vb, fmt) => <div style={{ display: "grid", gridTemplateColumns: "1fr 72px 72px", gap: 6, padding: "5px 0", borderTop: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 12, color: C.muted }}><span>{label}</span><b style={{ textAlign: "right", color: C.text, fontFamily: F_HEAD }}>{va == null ? "–" : fmt(va)}</b><b style={{ textAlign: "right", color: C.text, fontFamily: F_HEAD }}>{vb == null ? "–" : fmt(vb)}</b></div>;
   return (
     <div data-ghost="" className="scrollcol" style={{ height: "100%" }}>
@@ -7559,7 +7818,10 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4, fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{[0, 1, 2].map(i => <span key={i}>S{i + 1}: {IA.code} {A.sectors[i].toFixed(3)} · {IB.code} {B.sectors[i].toFixed(3)}</span>)}<span>Speed trap: {A.vst} / {B.vst} km/h</span></div>
       </div>
       <div style={{ margin: "0 16px 12px", padding: "10px 8px 8px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ padding: "0 4px 4px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>VELOCITÀ (km/h) LUNGO IL GIRO · TOCCA E SCORRI</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 0 2px 4px" }}>
+          <div style={{ flex: "1 1 0", minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>VELOCITÀ (km/h) LUNGO IL GIRO · TOCCA E SCORRI</div>
+          <button className="press gf-ctl" data-ghost-expand="icon" aria-label={tl("ghost.expand-aria", "Telemetria a tutto schermo")} onClick={openFull} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, color: "#fff" }}><GfIcon n="max" /></button>
+        </div>
         <svg data-ghost-chart="speed" data-swipe-own="" viewBox={`0 0 ${W} 150`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }} role="img" aria-label={`Velocità di ${IA.code} e ${IB.code} lungo il giro`}>
           {[100, 200, 300].map(v => <g key={v}><line x1={padL} x2={W - padR} y1={YV(v)} y2={YV(v)} stroke="rgba(255,255,255,.07)" /><text x={padL - 4} y={YV(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8.5">{v}</text></g>)}
           {(() => { let lastX = -99; return S.corners.map(c => { const x = X(c.d), show = c.n === cn || x - lastX >= 9; if (show) lastX = x; return <g key={c.n}><line x1={x} x2={x} y1="138" y2="142" stroke={c.n === cn ? C.gold : "rgba(255,255,255,.25)"} />{show && <text x={x} y="149" textAnchor="middle" fill={c.n === cn ? C.gold : C.dim} fontFamily={F_BODY} fontSize="6.5">{c.n}</text>}</g>; }); })()}
@@ -7576,13 +7838,15 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
         </svg>
         <div data-ghost-readout="" style={{ minHeight: 34, padding: "4px 4px 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, fontVariantNumeric: "tabular-nums" }}>
           {cur == null ? <span style={{ color: C.dim }}>Tocca o scorri sul grafico per leggere i valori in quel punto.</span> : <>
-            <b style={{ color: C.text }}>{fmtMeters(cur)} m</b> · <span style={{ color: IA.color }}>{IA.code}</span> {Math.round(val(A, "v"))} km/h, {Math.round(val(A, "g"))}ª, gas {Math.round(val(A, "thr"))}%{val(A, "brk") >= .5 ? ", freno" : ""} · <span style={{ color: IB.color }}>{IB.code}</span> {Math.round(val(B, "v"))} km/h, {Math.round(val(B, "g"))}ª, gas {Math.round(val(B, "thr"))}%{val(B, "brk") >= .5 ? ", freno" : ""} · distacco <b style={{ color: C.text }}>{fmtS3(BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur))} s</b>
+            <b style={{ color: C.text }}>{fmtMeters(cur)} m</b> · <span style={{ color: IA.color }}>{IA.code}</span> {Math.round(val(A, "v"))} km/h, {rdTail(A)} · <span style={{ color: IB.color }}>{IB.code}</span> {Math.round(val(B, "v"))} km/h, {rdTail(B)} · distacco <b style={{ color: C.text }}>{fmtS3(BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur))} s</b>
             <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 8 }}>
               <Contagiri lap={A} d={cur} code={IA.code} color={IA.color} />
               <Contagiri lap={B} d={cur} code={IB.code} color={IB.color} />
             </div>
           </>}
         </div>
+        <button className="press gf-ctl" data-ghost-expand="button" onClick={openFull} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", minHeight: 44, marginTop: 8, borderRadius: 11, background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}><GfIcon n="max" />{tl("ghost.expand", "APRI LA TELEMETRIA COMPLETA")}</button>
+        {full && <GhostFull A={A} B={B} IA={IA} IB={IB} place={place} corners={S.corners} win0={duel ? [duel.window[0] - 50, duel.window[1] + 50] : null} cur0={cur} onClose={closeFull} />}
       </div>
       <div style={{ margin: "0 16px 12px", padding: 12, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
         <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text, marginBottom: 6 }}>CURVA PER CURVA</div>
@@ -7896,7 +8160,7 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
         <span style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.muted }}>· in orizzontale</span>
       </button>}
       {onOpenGhost && !st && ghostForNow(races, nowMs()) && (() => { const [gid, gname] = ghostForNow(races, nowMs()), gc = Object.keys(BtRealData[gid].laps), surn = c => ghostInfo(c).name.split(" ").slice(-1)[0]; return (
-        <button className="press" data-ghost-open={gid} onClick={onOpenGhost} style={{ display: "block", width: "calc(100% - 32px)", margin: "0 16px 14px", padding: 14, borderRadius: 16, textAlign: "left", background: `linear-gradient(120deg, ${alpha(C.accentInk, .24)}, rgba(24,24,28,1) 62%)`, border: `1px solid ${alpha(C.accentInk, .45)}` }}>
+        <button className="press" data-ghost-open={gid} onClick={() => onOpenGhost(gid)} style={{ display: "block", width: "calc(100% - 32px)", margin: "0 16px 14px", padding: 14, borderRadius: 16, textAlign: "left", background: `linear-gradient(120deg, ${alpha(C.accentInk, .24)}, rgba(24,24,28,1) 62%)`, border: `1px solid ${alpha(C.accentInk, .45)}` }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ flexShrink: 0, whiteSpace: "nowrap", padding: "2px 7px", borderRadius: 6, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, color: "#fff" }}>DATI VERI</span><span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>GHOST LAP · QUALIFICHE DI {gname.toUpperCase()}</span></span>
           <span style={{ display: "block", marginTop: 5, fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.4 }}>Il giro più veloce di {surn(gc[0])} contro {gc.slice(1, 4).map(surn).join(", ")} e gli altri: velocità metro per metro, curva per curva e replay 2D.</span>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: C.gold }}>Apri il Ghost Lap <Icon name="chevron" size={12} color={C.gold} sw={2.6} /></span>
@@ -15085,7 +15349,7 @@ function App() {
       </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => openInstagram(ig && ig.handle)} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
-    else if (tab === "race") body = <RaceScreen pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
+    else if (tab === "race") body = <RaceScreen pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;

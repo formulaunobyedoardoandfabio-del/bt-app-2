@@ -611,7 +611,7 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
   if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
   if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOfficial} onBack={back} />;
   if (game === "aero") return <AeroCalc races={races} onBack={back} />;
-  if (game === "ghost") return <GhostLap onBack={back} />;
+  if (game === "ghost") return <GhostLap sessionId={(ghostForNow(races, nowMs()) || ghostSessions()[0] || [])[0]} onBack={back} />;   // 26/12: la sessione scritta sulla piastrella
   if (game === "guide") return <GuideTool races={races} onBack={back} />;
   if (game === "clash") return <ClashTool races={races} onBack={back} />;
   if (game === "setup") return <SetupScanner races={races} onBack={back} />;

@@ -504,3 +504,9 @@
 .del-sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.16), transparent); animation: delsweep 1.4s ease-in-out infinite; pointer-events: none; }
 .del-pop { animation: delpop .35s cubic-bezier(.34,1.56,.64,1) both; }
 @media (prefers-reduced-motion: reduce) { .del-lid, .del-paper, .del-sweep, .del-pop { animation: none; } .del-paper, .del-sweep { display: none; } }
+/* 26/12 Ghost Lap a tutto schermo: entra con una dissolvenza (solo opacity), ferma con "Rimuovi animazioni". */
+@keyframes gfin { from { opacity: 0; } to { opacity: 1; } }
+.gf-in { animation: gfin .2s ease-out both; }
+.gf-ctl:focus-visible, .gf-lanes:focus-visible, .gf-brush:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.gf-ctl:disabled { opacity: 1; color: #8E8E96; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .gf-in { animation: none; } }
