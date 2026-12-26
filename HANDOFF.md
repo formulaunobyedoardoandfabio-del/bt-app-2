@@ -2522,3 +2522,7 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   (prima copriva le frenate di RUS a T1-T3), velocità più alta (grafico 86 px a 740x360, 122 px a 915x412); lettura e titolo su una
   riga anche ruotata a 320x480; comandi spenti grigi; fasce del freno piene (Audi 3,13:1); asse della pagina "+0,88"; corsie e
   minimappa con role slider; "MARCIA · 1-8", "Braking zone B1", "THROTTLE". Verified: run164 casi a-k, m, n (il caso l è del job B).
+- 26/12 notte (correzioni B, 98f748a): vista più leggera col telefono lento (cursore e finestra in due depositi, grafici scritti da
+  un effetto con gli stessi elementi di prima: dump identico in 8 stati), focus mai su body ed Esc sempre, doppio tocco sulla X
+  preso da un velo di 350 ms; run164 (c)/(d) confronta ogni vertice e fascia coi dati veri. Verified: run164 14 casi uno per uno;
+  caso (l) a CPU x4 finestra p95 55-79 ms (prima 99-100), cursore 34-50; il margine 65/40 non regge sempre (macchina condivisa).

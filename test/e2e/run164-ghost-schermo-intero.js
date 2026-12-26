@@ -708,6 +708,8 @@ run({
     }
     // Correzione 7: due tocchi veloci sulla X chiudono la vista e lasciano aperta la pagina del Ghost Lap (il secondo tocco
     // non arriva al logo o al tasto indietro sotto); dopo 350 ms quel punto si tocca di nuovo.
+    // (pagina in cima: sotto la X c'è il tasto Indietro del Ghost Lap)
+    await p.$eval('[data-ghost]', e => { e.scrollTop = 0; }); await w(p, 150);
     await tapCentre(p, '[data-ghost-expand="icon"]'); await w(p, 300);
     {
       const [x, y] = await centre(p, '[data-ghost-full-close]');
