@@ -148,7 +148,7 @@ const STR = {
   "pit.rules2A": "Tap each wheel 4 times, in order: ",
   "pit.rules2B": "1 loosen\u00A0·\u00A02 remove the old tyre\u00A0·\u00A03 fit the new one\u00A0·\u00A04 tighten",
   "pit.rules3": "The wheels are independent: use two fingers!",
-  "pit.rules4": "Tap the same wheel again too fast and it's a mistake (+{e} s). Tap before the go and it's a false start (+{f} s).",
+  "pit.rules4": "Tap the same wheel again too fast and it's a mistake (+{e} s). Tap before GO and it's a false start (+{f} s).",
   // ── Messaggi degli account (src/services/account.js, MESSAGES) ──
   "acc.empty": "Fill in all the fields",
   "acc.empty-email": "Enter your email",
