@@ -2497,3 +2497,18 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
 - Ruote strette: cartellino su due righe senza "·"; regole con spazi fissi attorno ai "·"; in inglese "wait for GO".
 - Regole aperte: INIZIA spento, intestazione/comandi/pista `inert` (messo a mano: la pagina delle prove usa React 19, l'app 18), il gioco non scorre e poi torna dov'era.
 - Verified: `node test/build-test.js && node test/e2e/run163-pit-senza-scorrere.js && node test/unit/lang.test.js && node test/unit/logic.test.js` (10 casi verdi).
+
+## 26/12: Ghost Lap a tutto schermo (Sprint 2, in parte)
+- 26/12 ca3c8ca: regola inglese del Pit Stop allineata (before GO).
+- Base dello Sprint 2 (`$S2_BASE`): ca3c8ca. Contratto: `/home/claude/pge-workspace/sprint_2_contract_ratified.md` (G1-G34).
+- Fatto (2616d2f): vista `GhostFull` (App.jsx, prima di `GHOST_SESSIONS`) in un portale su `document.body`: 5 corsie di dati veri
+  (velocità, distacco, gas, freno, marcia) con un solo cursore, giro/S1-S3/zoom/spostamento, minimappa trascinabile, bottoni delle
+  curve da 44 px (in verticale da 640 px di altezza), rotazione +90° (`bt-ghost-rotate`), X/Esc/indietro (`useBack`), il cursore torna
+  alla pagina. Misure dalla finestra (niente misure dopo il primo disegno). Marcia e freno a gradini (`BtGhost.stepAt`) anche nella
+  pagina e nei contagiri; canali mancanti senza errori né zeri né frasi false (`BtGhost.has`, `cornerDuel` con `na`). Scheda della
+  Race e piastrella del Garage aprono la loro sessione. Prove: 4 casi nuovi in ghost.test.js, run164 casi (a) (c) (f) (i) (m).
+- Da fare (prossima sessione): run164 casi (b) (d) (e) (g) (h) (j) (k) (l) (n); tutti i testi già esistenti del Ghost Lap con `tl()`
+  e l'inglese (D2.8: pagina, replay, contagiri, numeri per lingua, titolo/sorgente in inglese, etichetta del tasto indietro, ShareChatBtn);
+  oggi l'inglese c'è solo nella vista nuova. Seguito (decisione Q-B): i chip della pagina (sessioni, piloti, curve, replay, indietro 36 px)
+  restano sotto i 44 px.
+- Verified: `node test/build-test.js && node test/e2e/run164-ghost-schermo-intero.js && node test/unit/ghost.test.js && JOBS=2 bash test/logs/run-some.sh run21 run22 run130-contagiri run74-chat-link run69-richieste run70-sistemazioni`
