@@ -2,6 +2,8 @@
 // vedere il risultato"): il Pit Stop sta tutto in una schermata. Intestazione compatta, una riga con semafori,
 // cronometro e tasto, la pista con la macchina che non si sposta mai; risultato sopra la macchina, regole in un foglio.
 // Contratto: /home/claude/pge-workspace/sprint_1_contract_ratified.md (C1-C26, casi a-h).
+// 26/12 (giro di correzioni 1): suggerimento mai sopra ruote o cartellini, cartellini dentro la ruota (casi a, b, g, i),
+// telefono girato con la pista alta 180 px e il gioco che scorre (C27, caso j).
 // Uso: node test/build-test.js && node test/e2e/run163-pit-senza-scorrere.js   (foto in $SHOTS, di serie /tmp/pge/pit)
 const fs = require('fs');
 const H = require('./helpers');
@@ -13,6 +15,10 @@ const shot = (p, name) => p.screenshot({ path: `${SHOTS}/${name}.png` });
 const EN_PREF = () => { try { localStorage.setItem('bt-lang-pref', 'en'); } catch (e) {} };
 const M7 = [[320, 568], [360, 480], [360, 540], [360, 640], [360, 740], [390, 844], [412, 915]];
 const F20 = [320, 360, 390, 412].flatMap(x => [480, 540, 640, 740, 844].map(y => [x, y]));
+// 26/12: misure dove la macchina è verticale e bassa (lì il suggerimento copriva i cartellini) e la più stretta (320x580).
+const EXTRA = [[360, 620], [360, 680], [320, 600], [390, 700]];
+const NARROW = [[320, 580], [320, 600], [360, 620], [360, 640]];
+const PIT_MIN = 180;   // altezza minima della pista quando il gioco scorre (PIT_MIN_STAGE in App.jsx)
 const WHEELS = ['fl', 'fr', 'rl', 'rr'];
 // Stessa regola di BtLogic.pitRating.
 const RATE_IT = t => (t < 2 ? 'DA RECORD!' : t < 2.5 ? 'OTTIMO PIT STOP' : t < 3.2 ? 'BUONO' : 'LENTO');
@@ -29,9 +35,10 @@ async function openPit(b, { width, height, en = false, reducedMotion } = {}) {
   await w(o.p, 800); await goTab(o.p, 'GARAGE'); await tapSel(o.p, '[data-game="pitstop"]'); await w(o.p, 500);
   return o;
 }
-async function openOffline(b) {
-  const o = await open(b, { width: 360, height: 480, seed: SEED_OFF });
-  await login(o.p); await w(o.p, 1200);
+async function openOffline(b, { width = 360, height = 480, en = false } = {}) {
+  const o = await open(b, { width, height, seed: SEED_OFF, init: en ? EN_PREF : undefined });
+  if (en) await loginEn(o.p); else await login(o.p);
+  await w(o.p, 1200);
   await o.p.evaluate(() => { window.firebase.__fake.offline = true; }); await o.ctx.setOffline(true); await w(o.p, 700);
   await tapSel(o.p, '[data-offline-game="pitstop"]'); await w(o.p, 600);
   return o;
@@ -85,6 +92,20 @@ const measure = p => p.evaluate(() => {
   o.rect.wheels = wheels.map(rr); o.inside.wheels = wheels.map(inside); o.unocc.wheels = wheels.map(unocc);
   o.chips = wheels.map(e => rr(e && e.querySelector('[data-pit-chip]')));
   o.chipText = wheels.map(e => e && e.querySelector('[data-pit-chip]') ? e.querySelector('[data-pit-chip]').innerText : '');
+  // 26/12: il testo del cartellino non esce dal suo riquadro (scrollWidth) e non è più piccolo di 10 px
+  o.chipFit = wheels.map(e => { const c = e && e.querySelector('[data-pit-chip]'); return c ? { over: c.scrollWidth - c.clientWidth, font: parseFloat(getComputedStyle(c).fontSize) } : null; });
+  // 26/12: righe del suggerimento come le disegna il browser (una Range per carattere, raggruppate per altezza)
+  if (els.hint) {
+    const lines = []; let cur = null, top = null;
+    const tw = document.createTreeWalker(els.hint, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) for (let i = 0; i < n.data.length; i++) {
+      const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1); const rc = rg.getClientRects()[0];
+      if (rc && rc.width > 0 && (top === null || Math.abs(rc.top - top) > 3)) { if (cur !== null) lines.push(cur); cur = ''; top = rc.top; }
+      if (cur !== null) cur += n.data[i];
+    }
+    if (cur !== null) lines.push(cur);
+    o.hintInfo = { lines: lines.map(t => t.trim()), over: els.hint.scrollWidth - els.hint.clientWidth };
+  }
   o.wheelAria = wheels.map(e => e && e.getAttribute('aria-label'));
   if (els.result) { o.result = { sh: els.result.scrollHeight, ch: els.result.clientHeight, text: els.result.innerText, pos: getComputedStyle(els.result).position, time: +els.result.querySelector('[data-pit-time]').getAttribute('data-pit-time') }; o.unocc.result = unocc(els.result); }
   let op = 1; for (let e = els.car; e && e !== els.stage; e = e.parentElement) op *= +getComputedStyle(e).opacity; o.carOpacity = op;
@@ -155,6 +176,34 @@ function resultChecks(m, tag, rate = RATE_IT, word = /secondi/) {
   if (Math.abs(cx(m.rect.result) - cx(m.rect.car)) > 4) bad.push(`${tag} C6 non centrato`);
   return bad;
 }
+// 26/12 (giro di correzioni 1): il suggerimento di READY non tocca nessun cartellino e nessuna ruota (area 0), resta
+// dentro la macchina, il testo non esce dal riquadro e nessuna riga comincia o finisce con "·". I cartellini stanno
+// dentro la loro ruota (larghezza <= ruota + 0,5 px) e dentro la macchina, testo intero e >= 10 px. Vale in ogni fase.
+function hintChipChecks(m, tag) {
+  const bad = [];
+  if (m.missing) return [`${tag}: gioco non trovato`];
+  const car = m.rect.car;
+  m.chips.forEach((c, i) => {
+    const wr = m.rect.wheels[i], k = WHEELS[i], f = m.chipFit[i];
+    if (!c || !wr) { bad.push(`${tag} cartellino ${k} mancante`); return; }
+    if (c.width > wr.width + 0.5) bad.push(`${tag} cartellino ${k} più largo della ruota ${c.width.toFixed(1)}>${wr.width.toFixed(1)} "${m.chipText[i]}"`);
+    if (!within(c, car)) bad.push(`${tag} cartellino ${k} esce dalla macchina ${JSON.stringify(c)}`);
+    if (f && f.over > 0) bad.push(`${tag} testo del cartellino ${k} esce di ${f.over}px "${m.chipText[i]}"`);
+    if (f && f.font < 10) bad.push(`${tag} cartellino ${k} a ${f.font}px`);
+  });
+  if (m.phase === 'ready') {
+    const h = m.rect.hint;
+    if (!h) bad.push(`${tag} C9 niente suggerimento`);
+    else {
+      m.chips.forEach((c, i) => { const a = c ? inter(h, c) : 0; if (a > 0) bad.push(`${tag} C9 suggerimento sopra il cartellino ${WHEELS[i]} (${a.toFixed(1)} px2)`); });
+      m.rect.wheels.forEach((wr, i) => { const a = wr ? inter(h, wr) : 0; if (a > 0) bad.push(`${tag} C9 suggerimento sopra la ruota ${WHEELS[i]} (${a.toFixed(1)} px2)`); });
+      if (!within(h, car)) bad.push(`${tag} C9 suggerimento fuori dalla macchina`);
+      if (m.hintInfo && m.hintInfo.over > 1) bad.push(`${tag} C9 testo del suggerimento esce di ${m.hintInfo.over}px`);
+      if (m.hintInfo) m.hintInfo.lines.forEach(t => { if (/^·/.test(t) || /·$/.test(t)) bad.push(`${tag} C21 riga del suggerimento con "·" al bordo: "${t}"`); });
+    }
+  }
+  return bad;
+}
 const report = (bad, extra) => { if (bad.length) throw new Error(bad.slice(0, 8).join(' | ') + (extra ? ' || ' + JSON.stringify(extra).slice(0, 1500) : '')); };
 
 // Una partita intera misurata fase per fase: READY, LIGHTS, GO, DONE (subito e dopo 4 s), dopo RIPROVA.
@@ -172,7 +221,7 @@ async function playMeasured(p, tag, bad, known, { shots = true } = {}) {
   const done = await measure(p); if (shots) await shot(p, `pit-${tag}-done`);
   await wheelScroll(p); const doneW = await measure(p);
   const all = { ready, lights, go, done };
-  for (const [k, m] of Object.entries(all)) { bad.push(...frameChecks(m, `${tag}/${k}`, { known })); bad.push(...sizeChecks(m, `${tag}/${k}`)); }
+  for (const [k, m] of Object.entries(all)) { bad.push(...frameChecks(m, `${tag}/${k}`, { known })); bad.push(...sizeChecks(m, `${tag}/${k}`)); bad.push(...hintChipChecks(m, `${tag}/${k}`)); }
   if (ready.phase !== 'ready' || lights.phase !== 'lights' || go.phase !== 'go' || done.phase !== 'done') bad.push(`${tag} fasi ${ready.phase}/${lights.phase}/${go.phase}/${done.phase}`);
   for (const m of [readyW, doneW]) if (m.S.some(v => v !== 0)) bad.push(`${tag} C1 la rotellina fa scorrere ${m.S.join(',')}`);
   bad.push(...resultChecks(done, `${tag}/done`));
@@ -240,20 +289,23 @@ run({
     report(bad);
   },
 
-  async '(b) senza rete a 360x480: stesso gioco senza scorrere'(b) {
+  async '(b) senza rete a 360x480 e 320x480, italiano e inglese: stesso gioco senza scorrere'(b) {
     const bad = [], known = [];
-    const { ctx, p, errs } = await openOffline(b);
-    const ms = {};
-    ms.ready = await measure(p); await shot(p, 'pit-offline-360x480-ready');
-    await tapSel(p, '[data-pit-start]'); await w(p, 200); ms.lights = await measure(p); await w(p, 1300); await shot(p, 'pit-offline-360x480-lights');
-    await waitGo(p); await tapsGo(p); ms.go = await measure(p); await shot(p, 'pit-offline-360x480-go');
-    await finish(p); await w(p, 4000); ms.done = await measure(p); await shot(p, 'pit-offline-360x480-done');
-    if (!ms.ready.A || ms.ready.A.bottom !== 480) bad.push('senza rete l\'area del gioco dovrebbe essere lo schermo: ' + JSON.stringify(ms.ready.A));
-    for (const [k, m] of Object.entries(ms)) bad.push(...frameChecks(m, 'offline/' + k, { known }));
-    bad.push(...resultChecks(ms.done, 'offline/done'));
-    if (ms.done.phase !== 'done') bad.push('offline: fase ' + ms.done.phase);
-    if (errs.length) bad.push('errori: ' + errs.join(' | '));
-    await ctx.close();
+    for (const [width, height, en] of [[360, 480, false], [320, 480, false], [360, 480, true], [320, 480, true]]) {
+      const name = `offline${en ? '-en' : ''}-${width}x${height}`;
+      const { ctx, p, errs } = await openOffline(b, { width, height, en });
+      const ms = {};
+      ms.ready = await measure(p); await shot(p, `pit-${name}-ready`);
+      await tapSel(p, '[data-pit-start]'); await w(p, 200); ms.lights = await measure(p); await w(p, 1300); await shot(p, `pit-${name}-lights`);
+      await waitGo(p); await tapsGo(p); ms.go = await measure(p); await shot(p, `pit-${name}-go`);
+      await finish(p); await w(p, 4000); ms.done = await measure(p); await shot(p, `pit-${name}-done`);
+      if (!ms.ready.A || ms.ready.A.bottom !== height) bad.push(`${name}: l'area del gioco dovrebbe essere lo schermo: ` + JSON.stringify(ms.ready.A));
+      for (const [k, m] of Object.entries(ms)) { bad.push(...frameChecks(m, `${name}/${k}`, { known })); bad.push(...hintChipChecks(m, `${name}/${k}`)); }
+      bad.push(...(en ? resultChecks(ms.done, `${name}/done`, RATE_EN, /seconds/) : resultChecks(ms.done, `${name}/done`)));
+      if (ms.done.phase !== 'done') bad.push(`${name}: fase ` + ms.done.phase);
+      if (errs.length) bad.push(`${name} errori: ` + errs.join(' | '));
+      await ctx.close();
+    }
     if (known.length) console.log('      KNOWN-RISK R2: ' + known.join(' | '));
     report(bad);
   },
@@ -438,15 +490,16 @@ run({
     report(bad);
   },
 
-  async '(g) griglia F20: 4 larghezze x 5 altezze, READY e DONE'(b) {
+  async '(g) griglia F20 (+ 360x620, 360x680, 320x600, 390x700): READY e DONE'(b) {
     const bad = [], known = [];
-    for (const [width, height] of F20) {
+    for (const [width, height] of [...F20, ...EXTRA]) {
       const tag = `grid-${width}x${height}`;
       const { ctx, p, errs } = await openPit(b, { width, height });
       const r = await measure(p); await shot(p, `pit-${tag}-ready`);
       await tapSel(p, '[data-pit-start]'); await waitGo(p); await tapsGo(p); await finish(p); await w(p, 4000);
       const d = await measure(p); await shot(p, `pit-${tag}-done`);
       bad.push(...frameChecks(r, tag + '/ready', { known }), ...frameChecks(d, tag + '/done', { known }), ...sizeChecks(r, tag + '/ready'), ...sizeChecks(d, tag + '/done'));
+      bad.push(...hintChipChecks(r, tag + '/ready'), ...hintChipChecks(d, tag + '/done'));
       if (!near(d.rect.car, r.rect.car)) bad.push(`${tag} C5 macchina si muove`);
       if (errs.length) bad.push(`${tag} errori: ${errs.join(' | ')}`);
       await ctx.close();
@@ -552,6 +605,99 @@ run({
       await ctx.close();
     }
     if (errs.length) bad.push('errori: ' + errs.join(' | '));
+    report(bad);
+  },
+
+  // 26/12 (giro di correzioni 1): la stessa prova del suggerimento e dei cartellini in inglese, a tutte le misure di M7,
+  // F20, le 4 in più e 320x580 (la ruota più stretta), più i cartellini di ogni passo (2, 3, 4, OK) dove le ruote sono strette.
+  async '(i) suggerimento e cartellini: mai sopra le ruote, in inglese a ogni misura, ogni passo nelle ruote strette'(b) {
+    const bad = [];
+    const sizes = [...F20, ...M7, ...EXTRA, [320, 580]].filter((s, i, all) => all.findIndex(x => x[0] === s[0] && x[1] === s[1]) === i);
+    for (const [width, height] of sizes) {
+      const tag = `en-${width}x${height}`;
+      const { ctx, p, errs } = await openPit(b, { width, height, en: true });
+      const m = await measure(p);
+      if (m.startText !== 'START') bad.push(`${tag} non in inglese: ${m.startText}`);
+      bad.push(...hintChipChecks(m, tag + '/ready'));
+      if (errs.length) bad.push(`${tag} errori: ${errs.join(' | ')}`);
+      await ctx.close();
+    }
+    for (const en of [true, false]) for (const [width, height] of NARROW) {
+      const tag = `${en ? 'en' : 'it'}-passi-${width}x${height}`;
+      const { ctx, p, errs } = await openPit(b, { width, height, en });
+      await tapSel(p, '[data-pit-start]'); await waitGo(p);
+      for (let r = 0; r < 4; r++) {
+        for (const k of WHEELS) { await tapSel(p, `[data-pit-wheel="${k}"]`); await w(p, r === 0 ? 150 : 120); }
+        bad.push(...hintChipChecks(await measure(p), `${tag}/passo${r + 2}`));
+        if (r === 0 && en && width === 320 && height === 580) await shot(p, `pit-${tag}-go`);
+      }
+      if (errs.length) bad.push(`${tag} errori: ${errs.join(' | ')}`);
+      await ctx.close();
+    }
+    report(bad);
+  },
+
+  // C27 (emendamento A1): telefono girato. La pista resta alta 180 px (ruote >= 44 px, risultato dentro la pista) e solo
+  // allora il gioco scorre; RIPROVA resta scoperto e ogni riga del risultato si raggiunge scorrendo il gioco.
+  async '(j) telefono girato 640x360 e 740x360: pista alta 180 px, il gioco scorre, RIPROVA scoperto'(b) {
+    const bad = [];
+    // Porta in vista ogni riga del risultato scorrendo solo il gioco; controlla RIPROVA a scorrimento 0.
+    const land = p => p.evaluate(() => {
+      const root = document.querySelector('[data-pit-phase]'), st = root.querySelector('[data-pit-start]');
+      const R = root.parentElement.getBoundingClientRect(), nav = document.querySelector('[data-nav-swipe]');
+      const A = { top: Math.max(0, R.top), bottom: Math.min(innerHeight, R.bottom, nav ? nav.getBoundingClientRect().top : Infinity) };
+      const others = () => { let s = window.scrollY + document.documentElement.scrollTop; for (let e = root.parentElement; e; e = e.parentElement) s += e.scrollTop; return s; };
+      root.scrollTop = 0;
+      const sr = st.getBoundingClientRect(), hit = document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2);
+      const out = { oy: getComputedStyle(root).overflowY, sh: root.scrollHeight, ch: root.clientHeight, startHit: !!(hit && hit.closest('[data-pit-start]')), startIn: sr.top >= A.top - 0.5 && sr.bottom <= A.bottom + 0.5, lines: [] };
+      const res = root.querySelector('[data-pit-result]');
+      if (res) for (const line of res.children) {
+        let r = line.getBoundingClientRect();
+        if (r.bottom > A.bottom) root.scrollTop += r.bottom - A.bottom + 1;
+        if (r.top < A.top) root.scrollTop -= A.top - r.top + 1;
+        r = line.getBoundingClientRect();
+        const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        out.lines.push({ text: line.innerText.slice(0, 40), inA: r.top >= A.top - 0.5 && r.bottom <= A.bottom + 0.5, hit: !!(h && res.contains(h)), st: root.scrollTop, others: others() });
+      }
+      root.scrollTop = 0;
+      return out;
+    });
+    const doneChecks = (d, L, ready, tag) => {
+      bad.push(...resultChecks(d, tag), ...hintChipChecks(d, tag));
+      if (d.rect.result && d.rect.result.height > d.rect.stage.height) bad.push(`${tag} risultato più alto della pista ${d.rect.result.height}>${d.rect.stage.height}`);
+      if (!L.startHit || !L.startIn) bad.push(`${tag} RIPROVA coperto o fuori: hit ${L.startHit} dentro ${L.startIn}`);
+      if (!L.lines.length) bad.push(`${tag} nessuna riga del risultato`);
+      L.lines.forEach(x => { if (!x.inA || !x.hit || x.others !== 0) bad.push(`${tag} riga non raggiungibile "${x.text}" ${JSON.stringify(x)}`); });
+      d.rect.wheels.forEach((r, i) => { if (!near(r, ready.rect.wheels[i])) bad.push(`${tag} ruota ${WHEELS[i]} si muove`); });
+      if (!near(d.rect.car, ready.rect.car)) bad.push(`${tag} macchina si muove`);
+    };
+    for (const [width, height] of [[640, 360], [740, 360]]) {
+      const tag = `land-${width}x${height}`;
+      const { ctx, p, errs } = await openPit(b, { width, height });
+      const r = await measure(p); const Lr = await land(p); await shot(p, `pit-${tag}-ready`);
+      if (!(r.rect.stage.height >= PIT_MIN - 0.5)) bad.push(`${tag} pista bassa ${r.rect.stage.height}`);
+      r.rect.wheels.forEach((x, i) => { if (!big(x)) bad.push(`${tag} C16 ruota ${WHEELS[i]} ${x.width}x${x.height}`); });
+      for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) if (inter(r.rect.wheels[i], r.rect.wheels[j]) > 0) bad.push(`${tag} C16 ruote sovrapposte ${WHEELS[i]}/${WHEELS[j]}`);
+      if (r.sw > r.iw) bad.push(`${tag} C2 larghezza ${r.sw}>${r.iw}`);
+      if (Lr.oy !== 'auto' || !(Lr.sh > Lr.ch)) bad.push(`${tag} il gioco non scorre: ${Lr.oy} ${Lr.sh}/${Lr.ch}`);
+      if (!Lr.startHit || !Lr.startIn) bad.push(`${tag} INIZIA coperto o fuori`);
+      bad.push(...hintChipChecks(r, tag + '/ready'));
+      await tapSel(p, '[data-pit-start]'); await waitGo(p); await tapsGo(p); await finish(p); await w(p, 4000);
+      const d = await measure(p); const Ld = await land(p); await shot(p, `pit-${tag}-done`);
+      if (d.phase !== 'done') bad.push(`${tag} fase ${d.phase}`);
+      else doneChecks(d, Ld, r, tag + '/done');
+      await p.evaluate(() => { const e = document.querySelector('[data-pit-phase]'); e.scrollTop = e.scrollHeight; });
+      await shot(p, `pit-${tag}-done-scrolled`);
+      await p.evaluate(() => { document.querySelector('[data-pit-phase]').scrollTop = 0; });
+      // seconda partita con partenza anticipata: il riquadro più alto
+      await tapSel(p, '[data-pit-start]'); await w(p, 100); await tapSel(p, '[data-pit-wheel="rr"]'); await w(p, 100);
+      await waitGo(p); await tapsGo(p); await finish(p); await w(p, 4000);
+      const f = await measure(p); const Lf = await land(p); await shot(p, `pit-${tag}-falsestart`);
+      if (f.phase !== 'done') bad.push(`${tag} partenza anticipata: fase ${f.phase}`);
+      else { doneChecks(f, Lf, r, tag + '/partenza'); if (!/Partenza anticipata/.test(f.result.text)) bad.push(`${tag} manca la penalità: ${f.result.text}`); }
+      if (errs.length) bad.push(`${tag} errori: ${errs.join(' | ')}`);
+      await ctx.close();
+    }
     report(bad);
   },
 });

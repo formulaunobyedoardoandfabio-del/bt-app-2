@@ -116,7 +116,7 @@ const STR = {
   "pit.liveWait": "Wait for the start",
   "pit.liveGo": "Go!",
   "pit.liveDone": "Finished: {t} seconds, {r}",
-  "pit.hint": "Tap each wheel 4 times: loosen · remove · fit · tighten",
+  "pit.hint": "Tap each wheel 4 times: loosen\u00A0·\u00A0remove\u00A0·\u00A0fit\u00A0·\u00A0tighten",
   "pit.wheel.fl": "Front left wheel",
   "pit.wheel.fr": "Front right wheel",
   "pit.wheel.rl": "Rear left wheel",

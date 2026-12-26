@@ -52,7 +52,8 @@
   .scrollcol::-webkit-scrollbar-thumb{ background:rgba(255,255,255,.12); border-radius:6px; }
   .press{ transition:opacity .12s ease, transform .12s ease; }
   .press:active{ opacity:.7; transform:scale(.98); }
-  /* 20/12: Pit Stop, risultato e foglio delle regole compaiono in dissolvenza; la macchina si scurisce sotto il risultato. */
+  /* 20/12: Pit Stop, risultato e foglio delle regole compaiono in dissolvenza (partono trasparenti e 8 px più in basso,
+     al fotogramma dopo vanno al loro posto: PitResult e PitRules); la macchina si scurisce sotto il risultato. */
   .pit-fade{ transition:opacity .2s ease-out, transform .2s ease-out; }
   .pit-car{ transition:opacity .2s ease-out; }
   @media (prefers-reduced-motion:reduce){ .pit-fade, .pit-car{ transition:none; animation:none; } }
