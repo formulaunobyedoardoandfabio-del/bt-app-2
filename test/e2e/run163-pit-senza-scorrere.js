@@ -190,6 +190,8 @@ function hintChipChecks(m, tag) {
     if (!within(c, car)) bad.push(`${tag} cartellino ${k} esce dalla macchina ${JSON.stringify(c)}`);
     if (f && f.over > 0) bad.push(`${tag} testo del cartellino ${k} esce di ${f.over}px "${m.chipText[i]}"`);
     if (f && f.font < 10) bad.push(`${tag} cartellino ${k} a ${f.font}px`);
+    const t = m.chipText[i], narrow = car.width * (m.orient === 'h' ? .24 : .27) < 76;
+    if (t !== 'OK' && !(narrow ? /^\d\n[^·\n]+$/ : /^\d · [^·\n]+$/).test(t)) bad.push(`${tag} cartellino ${k} ${narrow ? 'stretto' : 'largo'} ${JSON.stringify(t)}`);
   });
   if (m.phase === 'ready') {
     const h = m.rect.hint;
@@ -234,7 +236,9 @@ async function playMeasured(p, tag, bad, known, { shots = true } = {}) {
   // C14 / C21 etichette del tasto, C23 parte del tasto
   if (ready.startText !== 'INIZIA' || lights.startText !== 'ASPETTA IL VIA' || go.startText !== 'VIA!' || done.startText !== 'RIPROVA') bad.push(`${tag} C14 etichette ${ready.startText}/${lights.startText}/${go.startText}/${done.startText}`);
   if (!/Obiettivo: sotto i 2,0 s/.test(ready.rootText)) bad.push(`${tag} C14 obiettivo`);
-  if (!ready.chipText.every(t => t === '1 · SVITA')) bad.push(`${tag} C14 cartellini ${ready.chipText.join(',')}`);
+  // 26/12: ruota sotto i 76 px = numero e parola su due righe, senza "·"
+  const chip1 = ready.rect.car.width * (ready.orient === 'h' ? .24 : .27) < 76 ? '1\nSVITA' : '1 · SVITA';
+  if (!ready.chipText.every(t => t === chip1)) bad.push(`${tag} C14 cartellini ${ready.chipText.join(',')}`);
   // RIPROVA
   await tapSel(p, '[data-pit-start]'); await w(p, 200);
   const again = await measure(p);
@@ -418,6 +422,49 @@ run({
       if (errs.length) bad.push(`${tag} errori: ${errs.join(' | ')}`);
       await ctx.close();
     }
+    // 26/12: a foglio aperto INIZIA è spento, il resto è inerte, il gioco non scorre (640x360 è il caso in cui potrebbe);
+    // nessuna riga delle regole o dei cartellini comincia o finisce con "·".
+    const lines = p => p.evaluate(() => [...document.querySelectorAll('[data-pit-chip], [data-pit-rules] p, #pit-rules-title')].flatMap(el => {
+      const out = []; let cur = '', top = null;
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) for (let i = 0; i < n.data.length; i++) {
+        const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1); const rc = rg.getClientRects()[0];
+        if (rc && rc.width > 0) { if (top !== null && Math.abs(rc.top - top) > 6) { out.push(cur); cur = ''; } top = rc.top; }
+        cur += n.data[i];
+      }
+      out.push(cur);
+      return out.map(t => t.trim()).filter(Boolean);
+    }));
+    const dots = async (p, tag) => (await lines(p)).forEach(t => { if (/^·|·$/.test(t)) bad.push(`${tag} riga con "·" al bordo: "${t}"`); });
+    const state = p => p.evaluate(() => {
+      const root = document.querySelector('[data-pit-phase]');
+      return { st: root.scrollTop, sh: root.scrollHeight, ch: root.clientHeight, disabled: root.querySelector('[data-pit-start]').disabled,
+        inert: ['head', 'controls', 'stage'].map(k => root.querySelector(`[data-pit-${k}]`).hasAttribute('inert')) };
+    });
+    for (const en of [false, true]) for (const [width, height] of [[360, 640], [320, 480], [640, 360]]) {
+      const tag = `modale-${en ? 'en' : 'it'}-${width}x${height}`;
+      const { ctx, p, errs } = await openPit(b, { width, height, en });
+      await dots(p, tag + '/ready');
+      const prev = await p.evaluate(() => { const e = document.querySelector('[data-pit-phase]'); e.scrollTop = 30; return e.scrollTop; });
+      if (height === 360 && !prev) bad.push(`${tag} il gioco doveva scorrere`);
+      await p.evaluate(() => document.querySelector('[data-pit-help]').click()); await w(p, 400);
+      await dots(p, tag + '/regole');
+      const open1 = await state(p);
+      if (!open1.disabled || !open1.inert.every(Boolean) || open1.st !== 0) bad.push(`${tag} aperto ${JSON.stringify(open1)}`);
+      await p.evaluate(() => { document.querySelector('[data-pit-phase]').scrollTop = 500; }); await w(p, 150);
+      const bySet = (await state(p)).st;
+      const c = await p.evaluate(() => { const r = document.querySelector('[data-pit-phase]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + 20]; });
+      await p.mouse.move(c[0], c[1]); await p.mouse.wheel(0, 400); await w(p, 250);
+      const byWheel = (await state(p)).st;
+      if (bySet !== 0 || byWheel !== 0) bad.push(`${tag} il gioco scorre col foglio aperto: ${bySet}/${byWheel}`);
+      await p.evaluate(() => document.querySelector('[data-pit-rules-close]').click()); await w(p, 250);
+      const closed = await state(p);
+      if (closed.disabled || closed.inert.some(Boolean) || closed.st !== prev) bad.push(`${tag} chiuso ${JSON.stringify(closed)} prima ${prev}`);
+      await p.evaluate(() => document.querySelector('[data-pit-start]').click()); await waitGo(p); await tapsGo(p);
+      await dots(p, tag + '/passo2');
+      if (errs.length) bad.push(`${tag} errori: ${errs.join(' | ')}`);
+      await ctx.close();
+    }
     report(bad);
   },
 
@@ -441,14 +488,14 @@ run({
     if (!ready.wheelAria.every(a => /wheel: Loosen$/.test(a))) bad.push('C23 aria ruote ' + ready.wheelAria.join(','));
     await tapSel(p, '[data-pit-help]'); await w(p, 300); deny(await texts(), 'regole'); await shot(p, 'pit-en-rules');
     const rules = await p.evaluate(() => { const d = document.querySelector('[data-pit-rules]'); return d ? d.innerText : ''; });
-    if (!/HOW TO PLAY/.test(rules) || !/two fingers/.test(rules) || !/\+0\.2 s/.test(rules)) bad.push('C13 regole ' + rules.slice(0, 120));
+    if (!/HOW TO PLAY/.test(rules) || !/wait for GO/.test(rules) || !/two fingers/.test(rules) || !/\+0\.2 s/.test(rules)) bad.push('C13 regole ' + rules.slice(0, 120));
     await p.keyboard.press('Escape'); await w(p, 300);
     await tapSel(p, '[data-pit-start]'); await w(p, 200); const l = await measure(p); deny(await texts(), 'LIGHTS'); await w(p, 1300); await shot(p, 'pit-en-lights');
     await waitGo(p); await tapsGo(p); const g = await measure(p); deny(await texts(), 'GO'); await shot(p, 'pit-en-go');
     await finish(p); await w(p, 4000); const d = await measure(p); deny(await texts(), 'DONE'); await shot(p, 'pit-en-done');
     for (const [k, m] of Object.entries({ ready, l, g, d })) bad.push(...sizeChecks(m, 'en/' + k));
     if (l.startText !== 'WAIT FOR GO' || g.startText !== 'GO!' || d.startText !== 'RETRY') bad.push(`C13 tasto ${l.startText}/${g.startText}/${d.startText}`);
-    if (l.live.text !== 'Wait for the start' || g.live.text !== 'Go!' || !/^Finished: \d+\.\d\d seconds, /.test(d.live.text)) bad.push(`C23 live ${l.live.text}/${g.live.text}/${d.live.text}`);
+    if (l.live.text !== 'Wait for GO' || g.live.text !== 'Go!' || !/^Finished: \d+\.\d\d seconds, /.test(d.live.text)) bad.push(`C23 live ${l.live.text}/${g.live.text}/${d.live.text}`);
     bad.push(...resultChecks(d, 'en/done', RATE_EN, /seconds/));
     if (!/\d\.\d\d/.test(d.rootText) || /\d,\d/.test(d.rootText)) bad.push('C13 decimali ' + d.rootText.replace(/\n/g, ' ').slice(0, 160));
     await tapSel(p, '[data-pit-help]'); await w(p, 300); deny(await texts(), 'regole in DONE'); await tapSel(p, '[data-pit-rules-close]'); await w(p, 200);

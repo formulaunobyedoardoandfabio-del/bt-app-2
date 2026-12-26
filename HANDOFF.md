@@ -2492,3 +2492,8 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
 - run163: 10 casi (prima 8). Nuovi controlli in (a), (b), (g): suggerimento contro ogni cartellino e ruota (area 0), cartellini dentro la ruota e la macchina, testo intero e >= 10 px, righe senza "·" al bordo. (b) anche senza rete a 320x480 e in inglese; (g) anche 360x620, 360x680, 320x600, 390x700; (i) nuovo: le stesse prove in inglese a tutte le misure e i cartellini di ogni passo sulle ruote strette; (j) nuovo: telefono girato. Contro il commit vecchio 5172764 (costruito in un clone) (b) e (j) falliscono.
 - Edoardo non deve configurare niente. Da provare sul telefono: girarlo di lato nel Pit Stop (in orizzontale per vedere le ruote di sotto bisogna scorrere un po').
 - Verified: `node test/build-test.js && node test/e2e/run163-pit-senza-scorrere.js && JOBS=2 bash test/logs/run-some.sh run20 run85-duolingo run113-offline run94-garage-griglia run53-avvio run55-filtri run65-race && node test/unit/lang.test.js && node test/unit/logic.test.js`
+
+## 26/12: Pit Stop, rifiniture
+- Ruote strette: cartellino su due righe senza "·"; regole con spazi fissi attorno ai "·"; in inglese "wait for GO".
+- Regole aperte: INIZIA spento, intestazione/comandi/pista `inert` (messo a mano: la pagina delle prove usa React 19, l'app 18), il gioco non scorre e poi torna dov'era.
+- Verified: `node test/build-test.js && node test/e2e/run163-pit-senza-scorrere.js && node test/unit/lang.test.js && node test/unit/logic.test.js` (10 casi verdi).
