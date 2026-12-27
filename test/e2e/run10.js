@@ -117,7 +117,7 @@ const tests = {
     const { ctx, p } = await open(b); await login(p);
     await tapSel(p, saveBtn(HADJAR)); await w(p);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p);
-    await tapText(p, 'Elimina account'); await w(p); await p.fill('#delPw', 'x'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 600);   // Task 7: la password conferma l'eliminazione
+    await tapText(p, 'Elimina account'); await w(p); await p.fill('#delPw', 'x'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 600);   // Task 7: la password conferma l'eliminazione
     // Task 7: l'account è eliminato davvero, quindi si rientra con un account nuovo con la stessa email.
     await tapText(p, 'REGISTRATI', { exact: true }); await w(p, 300);
     await p.fill('#regName', 'Tester'); await p.fill('#authEmail', 'a@b.it'); await p.fill('#authPw', 'abcdef12'); await p.fill('#regPw2', 'abcdef12');

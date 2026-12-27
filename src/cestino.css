@@ -1,0 +1,39 @@
+/* 27/12, designs "Sector 4: Cestino animato" e "Banner cookie che si trasforma": tempi e curve dei design, solo
+   transform e opacity (nei design il foglio usava clip-path e filter: qui una sagoma che compare e un velo scuro). */
+
+/* ── Eliminazione dell'account: la pagina finisce nel cestino ── */
+@keyframes dt-crumple { 0% { transform: none; } 45% { transform: scale(.72) rotate(-5deg); } 100% { transform: scale(.3) rotate(20deg); } }
+@keyframes dt-sheet { 0%, 50% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes dt-paper { 0%, 35% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes dt-dim { 0% { opacity: 0; } 45% { opacity: .15; } 100% { opacity: .3; } }
+@keyframes dt-creases { from { opacity: 0; } to { opacity: .9; } }
+@keyframes dt-wobble { 0% { transform: scale(1) rotate(0); } 30% { transform: translateY(-18px) scale(1.04) rotate(40deg); } 60% { transform: translateY(0) scale(.96, 1.04) rotate(80deg); } 100% { transform: translateY(-6px) rotate(110deg); } }
+@keyframes dt-drop { 0% { transform: translateY(-6px) rotate(110deg) scale(1); } 35% { transform: translateY(-70px) rotate(200deg) scale(.8); } 100% { transform: translateY(var(--dy)) rotate(420deg) scale(.22); opacity: .9; } }
+@keyframes dt-rise { 0% { transform: translateY(var(--dy)) rotate(420deg) scale(.22); } 60% { transform: translateY(-50px) rotate(160deg) scale(.9); } 100% { transform: translateY(0) rotate(110deg) scale(1); } }
+@keyframes cst-lid { 0%, 100% { transform: none; } 40%, 70% { transform: translateY(-5px) rotate(-28deg); } }
+@keyframes cst-thud { 0%, 100% { transform: none; } 50% { transform: scale(1.18); } 75% { transform: scale(.94); } }
+@keyframes cst-fade { from { opacity: 0; transform: translateY(8px); } }
+@keyframes cst-binin { from { transform: translateY(120px); } }
+@keyframes cst-quick { from { opacity: 0; } }
+
+/* ── Notizie: scorri a destra per nascondere ── */
+@keyframes nh-crumple { 0% { transform: none; opacity: 1; } 50% { transform: scale(.6, .8) rotate(-6deg); opacity: 1; } 100% { transform: scale(.16, .7) rotate(24deg); opacity: 0; } }
+@keyframes nh-drop { 0% { transform: translateY(0) rotate(0) scale(1); } 30% { transform: translateY(-40px) rotate(160deg) scale(1.05); } 100% { transform: translateY(var(--dy)) rotate(460deg) scale(.4); } }
+@keyframes nh-rise { 0% { transform: translateY(var(--dy)) rotate(460deg) scale(.4); } 70% { transform: translateY(-30px) rotate(120deg) scale(1.05); } 100% { transform: none; } }
+
+/* ── Banner cookie: il riquadro diventa una pillola; il biscotto rotola dentro e prende tre morsi ── */
+@keyframes ck-roll { from { transform: translateX(-40px) rotate(-200deg); opacity: 0; } }
+@keyframes ck-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ck-up { from { transform: translateY(calc(100% + 60px)); } }
+@keyframes ck-crumb { 0% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(var(--x), var(--y)); opacity: 0; } }
+@keyframes ck-out { 0% { transform: none; opacity: 1; } 100% { transform: scale(.52, .32); opacity: 0; } }
+@keyframes ck-pill { from { transform: scale(1.9, 3.1); } }
+@keyframes ck-chk { from { transform: scale(.3); opacity: 0; } }
+@keyframes ck-leave { to { transform: translateY(16px); opacity: 0; } }
+.ck-bite { transform-box: fill-box; transform-origin: center; transform: scale(0); transition: transform .12s ease-out; }
+.ck-bite.on { transform: scale(1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cst-anim { animation: none !important; transition: none !important; }
+  .cst-soft { animation: cst-quick .15s ease-out both !important; }
+}
