@@ -82,7 +82,7 @@ t('motivo sopra il Login, categoria, mesi e giorni nella lingua di adesso', () =
 t('ogni testo tradotto nell\'app (tl, X, Lang.tx) ha il suo inglese e lo stesso numero di segnaposto', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../src/App.jsx'), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');   // senza le righe di commento
   const used = new Map();
-  for (const m of src.matchAll(/\b(?:tl|X)\("([A-Za-z0-9.-]+)", ("(?:[^"\\]|\\.)*"|`[^`]*`)/g)) used.set(m[1], m[2]);
+  for (const m of src.matchAll(/\b(?:tl|X)\("([A-Za-z0-9._-]+)", ("(?:[^"\\]|\\.)*"|`[^`]*`)/g)) used.set(m[1], m[2]);
   assert.ok(used.size >= 85, 'trovati pochi testi tradotti: ' + used.size);
   const missing = [...used.keys()].filter(k => EN.STR[k] == null);
   assert.deepStrictEqual(missing, [], 'senza inglese: ' + missing.join(', '));

@@ -93,7 +93,7 @@ run({
     for (const s of ['Name', 'Email', 'Password', 'Confirm password', 'About you', 'Date of birth', '· needed to confirm you\'re at least 14', 'How many years have you followed F1?', 'YEARS', 'What kind of fan are you?', 'I live and breathe F1!', 'If it goes Vroom, it\'s cool', 'Total rookie', 'A new sport to follow', 'CREATE ACCOUNT']) assert(t.includes(s), 'manca "' + s + '": ' + t.slice(0, 900));
     assert(!/Conferma password|Su di te|Data di nascita|Vivo e respiro|CREA ACCOUNT/.test(t), 'italiano rimasto: ' + t);
     const ph = await p.evaluate(() => ({ name: document.querySelector('#regName').placeholder, mail: document.querySelector('#authEmail').placeholder, pw: document.querySelector('#authPw').placeholder, pw2: document.querySelector('#regPw2').placeholder, birth: document.querySelector('#regBirth').placeholder, odo: document.querySelector('[data-follow-label]').textContent }));
-    assert(ph.name === 'What they call you in the garage' && ph.mail === 'name@example.com' && ph.pw === 'At least 6 characters' && ph.pw2 === 'The password again' && ph.birth === 'DD/MM/YYYY', 'segnaposto: ' + JSON.stringify(ph));
+    assert(ph.name === 'What they call you in the garage' && ph.mail === 'name@example.com' && ph.pw === 'At least 8 characters, letters and numbers' && ph.pw2 === 'The password again' && ph.birth === 'DD/MM/YYYY', 'segnaposto: ' + JSON.stringify(ph));
     assert(/^\d+ years?$/.test(ph.odo), 'anni da tifoso: ' + ph.odo);
     // forza della password
     await p.fill('#authPw', 'abc');
@@ -102,7 +102,8 @@ run({
     const good = await p.evaluate(() => document.querySelector('[data-pw-strength]').textContent.replace(/\s+/g, ' '));
     await p.fill('#authPw', 'Abcdefgh1234!');
     const strong = await p.evaluate(() => document.querySelector('[data-pw-strength]').textContent.replace(/\s+/g, ' '));
-    assert(/Password: Weak: at least 8 characters, with letters and numbers/.test(weak) && /Password: Good/.test(good) && /Password: Strong/.test(strong), 'forza: ' + [weak, good, strong].join(' | '));
+    // 27/12: 4 barre e 5 parole (Too short, Weak, Fair, Good, Strong) con la regola a destra
+    assert(/Too short/.test(weak) && /8\+ characters, letters and numbers/.test(weak) && /Fair/.test(good) && /Strong/.test(strong), 'forza: ' + [weak, good, strong].join(' | '));
     // occhio e conferma diversa
     const eye = await p.evaluate(() => { const e = document.querySelector('[data-pw-eye]'); return { label: e.getAttribute('aria-label'), text: e.textContent.trim() }; });
     assert(eye.label === 'Show the password' && eye.text === 'SHOW', 'occhio: ' + JSON.stringify(eye));

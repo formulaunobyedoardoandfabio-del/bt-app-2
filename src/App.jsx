@@ -45,7 +45,7 @@ import F1 from "./data/f1-2026";
 import AppData from "./services/appdata";
 import Compat from "./services/compat";
 import EnzoBrain from "./logic/enzo-brain";
-import { createAccount, createDeleteServer, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from "./services/account";
+import { createAccount, createDeleteServer, MESSAGES as ACCOUNT_MSG, messageOf, pwScore } from "./services/account";
 import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
 import { createLettera } from "./services/lettera";
@@ -86,6 +86,7 @@ import TerminalRun from "./logic/terminal-run";
 const { createTerminal } = TerminalRun;
 import AutoNews from "./logic/auto-news";
 import Lang from "./logic/lang";   // 20/12: lingua it/en (Login, pagina articolo, Notizie)
+import Motion from "./logic/motion";   // 27/12: molle delle animazioni (barre della password, spina della rete)
 import NewsI18n from "./logic/news-i18n";
 import { createNewsTranslate } from "./services/news-translate";   // 20/12: notizie in inglese (api/news-translate.js)
 import FantaPrices from "./logic/fanta-prices";
@@ -1490,6 +1491,123 @@ function useNetOnline() {
   return on;
 }
 
+// Spina della rete (27/12, disegno "Plug to connect" di designbookmark.com/motion; Edoardo: "quando torna la rete").
+// Senza rete (useNetOnline) in basso una pillola con la spina staccata e "Senza rete"; quando la rete torna la spina si
+// infila da sola con le molle del disegno (tirata con la piccola rincorsa, colpo sulla presa, cavo che si assesta), il
+// led diventa verde, la scritta scorre a "Di nuovo online" e dopo 2,5 s la pillola se ne va. Non si tocca
+// (pointer-events: none): non copre mai un tasto in modo da bloccarlo. Solo transform e opacity: spina, presa, rebbi e
+// lampo si muovono con l'attributo transform; i cavi sono una curva fissa piegata con una matrix (estremi e pancia),
+// con lo spessore fisso (non-scaling-stroke). Con "Rimuovi animazioni" niente colpi né rimbalzi: arriva e basta.
+const PLUG_BG = "#26262c";
+function NetPlug({ bottom }) {
+  const online = useNetOnline();
+  const [phase, setPhase] = useState(online ? null : "off");   // null: niente pillola; "off": senza rete; "on": rete tornata
+  useEffect(() => { setPhase(p => (online ? (p ? "on" : null) : "off")); }, [online]);
+  if (!phase) return null;
+  return <PlugPill connected={phase === "on"} bottom={bottom} onGone={() => setPhase(p => (p === "on" ? null : p))} />;
+}
+function PlugPill({ connected, bottom, onGone }) {
+  const R = useRef({}), goneRef = useRef(onGone);
+  goneRef.current = onGone;
+  const [said, setSaid] = useState(false);   // il testo per il lettore dello schermo (role status)
+  const ref = k => el => { R.current[k] = el; };
+  const m = useMotion(() => {
+    const RM = Motion.reduced(), P = Motion.PRESETS, mk = (x, p) => Motion.make(x, P[p][0], P[p][1]);
+    const pull = mk(0, "settle"), force = mk(0, "pop"), slack = mk(0, "trail"), arm = mk(0, "soft"), label = mk(0, "settle"), press = mk(1, "settle"), O = mk(0, "fade");
+    const springs = [pull, force, slack, arm, label, press, O];
+    let conn = false, goal = false, wind = 0, burst = 1, leave = null, gone = false;
+    const unit = n => Motion.clamp(n, 0, 1), smooth = t => unit(t) ** 2 * (3 - 2 * unit(t)), f = n => n.toFixed(2);
+    function latch(v) {
+      if (conn === v) return;
+      conn = v; label.t = +v;
+      if (!RM) { force.v = v ? 99 : -46; slack.v = v ? -84 : 118; press.v = v ? 1.05 : .7; if (v) burst = 0; }
+      if (R.current.root) R.current.root.setAttribute("data-net-plug", v ? "on" : "off");
+      setSaid(v);
+      if (v) leave = Motion.after(2.5, () => { leave = null; O.t = 0; if (R.current.root) R.current.root.setAttribute("data-net-plug", "leaving"); });
+    }
+    // un cavo da (x0, y0) a (x1, y1) con la pancia sag: la curva fissa (da 0,0 a 1,0) passa per una matrix
+    const cable = (el, x0, y0, x1, y1, sag) => { if (el) el.setAttribute("transform", `matrix(${f(x1 - x0)} ${f(y1 - y0)} 0 ${f(Math.abs(sag) < .01 ? .01 : sag)} ${f(x0)} ${f(y0)})`); };
+    return {
+      springs,
+      set(v) {
+        goal = v; wind = !RM && v && pull.x < .26 ? .135 : 0;
+        Motion.tune(pull, P.settle[0], P.settle[1]);
+        pull.t = wind ? -.19 : +v;
+        if (!v) { latch(false); if (leave) Motion.cancel(leave); leave = null; O.t = 1; gone = false; }
+        Motion.wake();
+      },
+      stop() { if (leave) Motion.cancel(leave); },
+      frame(dt) {
+        if (wind > 0) { wind -= dt; if (wind <= 0) pull.t = 1; }
+        if (pull.x > .956 && goal) latch(true);
+        if (!goal && pull.x < .69) latch(false);
+        burst += dt;
+        arm.t = unit(pull.x);
+        springs.forEach(s => Motion.step(s, dt));
+      },
+      busy: () => wind > 0 || burst < .42 || !springs.every(Motion.settled),
+      render() {
+        const el = R.current;
+        if (!el.root) return;
+        const p = Motion.clamp(pull.x, -.23, 1.18), q = unit(p), a = arm.x;
+        const xr = 82 - 21 * q + force.x + 3 * (p - q), yr = 32 + slack.x * .18;
+        const xl = xr - 43 * (1 - Math.min(1, p)), yl = yr + 3 * (1 - q) + slack.x * .52;
+        const tilt = (q - 1) * 9 + slack.x * .65;
+        el.jack.setAttribute("transform", `translate(${f(xl)} ${f(yl)}) rotate(${f(tilt)})`);
+        el.socket.setAttribute("transform", `translate(${f(xr)} ${f(yr)}) rotate(${f((1 - a) * 6)})`);
+        const pin = unit((1 - q) * 43 / 13);
+        el.pins.setAttribute("transform", `translate(-3 0) scale(${((3 + 13 * pin) / 16).toFixed(3)} 1) translate(3 0)`);
+        el.notches.style.opacity = smooth((pin - .56) * 5).toFixed(3);
+        cable(el.cableL, -6, 32, xl - 26, yl - tilt * .44, 12 * (1 - a) + slack.x);
+        cable(el.cableR, xr + 25, yr + 2.4 * (1 - a), 115, 32, 6 * (1 - a) + slack.x);
+        const t = unit(burst / .42);
+        el.flash.style.opacity = (1 - smooth((t - .25) / .75)).toFixed(3);
+        el.flash.setAttribute("transform", `translate(${f(xr)} ${f(yr)}) scale(${(.67 + .76 * (1 - (1 - t) ** 3)).toFixed(3)})`);
+        el.led.style.opacity = unit(label.x).toFixed(3);
+        el.off.style.transform = `translateY(${f(-105 * label.x)}%)`;
+        el.on.style.transform = `translateY(${f(105 * (1 - label.x))}%)`;
+        const o = unit(O.x);
+        el.root.style.opacity = o.toFixed(3);
+        el.root.style.transform = `translate(-50%, ${f((1 - o) * 16)}px) scale(${press.x.toFixed(4)})`;
+        if (!gone && O.t === 0 && O.x < .02) { gone = true; goneRef.current(); }
+      },
+    };
+  });
+  useEffect(() => { m.set(connected); }, [connected]);
+  const wire = { fill: "none", stroke: C.dim, strokeWidth: 3.6, strokeLinecap: "round", vectorEffect: "non-scaling-stroke" };
+  return (
+    <div ref={ref("root")} data-net-plug="off" role="status" aria-live="polite"
+      style={{ position: "absolute", left: "50%", bottom, zIndex: 790, pointerEvents: "none", width: "max-content", display: "flex", alignItems: "center", gap: 6, height: 56, padding: "0 18px 0 6px", boxSizing: "border-box", borderRadius: 999, background: PLUG_BG, border: "1px solid rgba(255,255,255,.12)", boxShadow: "0 10px 24px -8px rgba(0,0,0,.6)", whiteSpace: "nowrap", opacity: 0, transform: "translate(-50%, 16px)" }}>
+      <svg viewBox="0 0 120 64" width="96" height="51" aria-hidden="true" style={{ display: "block", flexShrink: 0, overflow: "visible" }}>
+        <path ref={ref("cableL")} d="M0 0C.3 1 .7 1 1 0" {...wire} />
+        <path ref={ref("cableR")} d="M0 0Q.4 1.4 1 0" {...wire} />
+        <g ref={ref("socket")}>
+          <rect x="22" y="-5" width="8" height="10" rx="3" fill={C.muted} />
+          <path d="M1-12h12q11 0 11 11v2q0 11-11 11H1q-2 0-2-2v-20q0-2 2-2" fill={C.text} />
+          <rect x="2" y="-12" width="3" height="24" rx="1" fill="#000" opacity=".14" />
+          <circle cx="13" r="2.6" fill={C.dim} />
+          <circle ref={ref("led")} data-net-led="" cx="13" r="2.6" fill={C.green} style={{ opacity: 0 }} />
+        </g>
+        <g ref={ref("jack")}>
+          <rect ref={ref("pins")} x="-3" y="-7" width="16" height="14" rx="2.8" fill={C.muted} />
+          <path ref={ref("notches")} d="M5-3h3m-3 6h3" stroke={PLUG_BG} strokeWidth="2" strokeLinecap="round" />
+          <rect x="-30" y="-5" width="8" height="10" rx="3" fill={C.muted} />
+          <path d="M-2-12h-11q-11 0-11 11v2q0 11 11 11h11q2 0 2-2v-20q0-2-2-2" fill={C.text} />
+          <rect x="-6" y="-12" width="3" height="24" rx="1" fill="#000" opacity=".14" />
+        </g>
+        <g ref={ref("flash")} stroke={C.green} strokeWidth="2.3" strokeLinecap="round" style={{ opacity: 0 }}>
+          {[0, 32, -32, 148, 180, 212].map(r => <path key={r} d="M0 0V-6" transform={`rotate(${r}) translate(0 -17)`} />)}
+        </g>
+      </svg>
+      <span aria-hidden="true" style={{ display: "grid", overflow: "hidden", height: 24, lineHeight: "24px", fontFamily: F_HEAD, fontWeight: 800, fontSize: 15, letterSpacing: .2 }}>
+        <span ref={ref("off")} style={{ gridArea: "1 / 1", color: C.gold }}>{tl("net.offline", "Senza rete")}</span>
+        <span ref={ref("on")} style={{ gridArea: "1 / 1", color: C.green, transform: "translateY(105%)" }}>{tl("net.back_online", "Di nuovo online")}</span>
+      </span>
+      <span data-net-said="" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{said ? tl("net.back_online", "Di nuovo online") : tl("net.offline", "Senza rete")}</span>
+    </div>
+  );
+}
+
 // Il casco del profilo (G15), disegnato da noi (niente caschi veri dei piloti): profilo verso destra, il disegno nei due
 // colori, il numero sul fianco, la visiera (che si alza con visorOpen) e la finitura. Senza colore di base vale quello dei
 // tasti. spec: valori come cleanHelmet (src/logic/helmet.js).
@@ -2234,32 +2352,91 @@ function AbortLights() {
   );
 }
 
-// Robustezza della password in registrazione (18/10): 3 tacche; serve almeno "buona" (8 caratteri, lettere e numeri).
-const PW_LEVELS = [null, ["Debole: almeno 8 caratteri, con lettere e numeri", "#FF5A5F"], ["Buona", "#E7B34C"], ["Forte", "#3DDC84"]];
-function PwMeter({ level }) {
-  const lv = PW_LEVELS[level] ? level : 1, [label, color] = PW_LEVELS[lv];
+// Molle (27/12, src/logic/motion.js): il componente ({ springs, frame?, render, busy?, stop? }) si registra al montaggio
+// e si toglie allo smontaggio, coi suoi timer. render scrive direttamente nel DOM (refs): niente stato React a ogni frame.
+function useMotion(make) {
+  const ref = useRef(null);
+  if (!ref.current) ref.current = make();
+  useEffect(() => { const c = ref.current, off = Motion.register(c); return () => { off(); if (c.stop) c.stop(); }; }, []);
+  return ref.current;
+}
+
+// Robustezza della password in registrazione (27/12, disegno "Password strength" di designbookmark.com/motion): 4 barre
+// che si riempiono una dopo l'altra (ognuna con la sua molla 260 24, 60 ms dopo quella prima) e hanno tutte lo stesso
+// colore, dal rosso al verde dell'app; sotto la parola che sale (molla 300 24) e a destra la regola. Il punteggio viene
+// dalla regola vera (pwScore in src/services/account.js: almeno 8 caratteri, con lettere e numeri; da "Discreta" in su
+// la password va bene). Solo transform e opacity: la barra piena è larga quanto la tacca e cresce con scaleX da sinistra.
+const PW_COLORS = ["#FF5A5F", "#FF8A1F", "#FFD21F", C.green];
+function PwMeter({ pw, id }) {
+  const lvl = pw ? pwScore(pw) : -1;   // -1: campo vuoto (barre vuote, nessuna parola)
+  const words = [tl("pw.too_short", "Troppo corta"), tl("pw.weak", "Debole"), tl("pw.fair", "Discreta"), tl("pw.good", "Buona"), tl("pw.strong", "Forte")];
+  const barRefs = useRef([]), wordRef = useRef(null), seen = useRef(null);
+  const m = useMotion(() => {
+    const bars = [0, 1, 2, 3].map(() => Motion.make(0, 260, 24)), word = Motion.make(1, 300, 24);
+    let lv = -1, timers = [];
+    const later = (sec, f) => { const t = Motion.after(sec, () => { timers = timers.filter(x => x !== t); f(); }); timers.push(t); };
+    const render = () => {
+      const col = PW_COLORS[Motion.clamp(lv - 1, 0, 3)], k = Motion.clamp(word.x, 0, 1);
+      bars.forEach((s, i) => { const el = barRefs.current[i]; if (el) { el.style.transform = `scaleX(${Motion.clamp(s.x, 0, 1.05).toFixed(4)})`; el.style.background = col; } });
+      const w = wordRef.current;
+      if (w) { w.style.opacity = k.toFixed(3); w.style.transform = `translateY(${((1 - k) * 6).toFixed(2)}px)`; w.style.color = lv > 0 ? col : C.muted; }
+    };
+    return {
+      springs: [...bars, word], render, stop: () => timers.forEach(Motion.cancel),
+      set(n, first) {
+        lv = n;
+        const full = Math.max(0, n);
+        bars.forEach((s, i) => later(i * .06, () => { s.t = i < full ? 1 : 0; }));
+        if (!first) { word.x = 0; word.v = 0; word.t = 1; }
+        render();
+      },
+    };
+  });
+  // prima del disegno: la parola nuova parte già trasparente, senza un frame a piena opacità
+  useLayoutEffect(() => { if (seen.current !== lvl) { m.set(lvl, seen.current == null); seen.current = lvl; } }, [lvl]);
   return (
-    <div data-pw-strength={level} style={{ marginTop: 7 }}>
-      <div style={{ display: "flex", gap: 4 }}>{[1, 2, 3].map(i => <span key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= level ? color : "rgba(255,255,255,.1)" }} />)}</div>
-      <span style={{ display: "block", marginTop: 5, fontFamily: F_BODY, fontSize: 11.5, color: level >= 2 ? C.muted : color }}>{tl("pw.prefix", "Password: ")}{tl(["", "pw.weak", "pw.good", "pw.strong"][lv], label)}</span>
+    <div className="pwm" data-pw-strength={Math.max(0, lvl)}>
+      <div className="pwm-bars" aria-hidden="true">{[0, 1, 2, 3].map(i => <i key={i}><b ref={el => { barRefs.current[i] = el; }} data-pw-bar={i} /></i>)}</div>
+      <div className="pwm-foot">
+        <span id={id} ref={wordRef} className="pwm-word" data-pw-word="" aria-live="polite">{lvl >= 0 ? words[lvl] : ""}</span>
+        <span className="pwm-rule">{tl("pw.rule_hint", "8+ caratteri, lettere e numeri")}</span>
+      </div>
     </div>
   );
 }
 
 // Mostra/nascondi la password (31/10 sera): etichetta MOSTRA / NASCONDI con l'occhio; la password si legge con le cifre del tabellone.
+// 27/12 (disegno "Password strength"): la barra dell'occhio si disegna (password nascosta) o si ritira (password in
+// chiaro) con una molla 300 24, e la pupilla si rimpicciolisce da nascosta. Il tasto è alto 44 px (margini negativi:
+// l'aspetto e lo spazio occupato restano quelli della pillola di 28 px).
 const PW_SHOWN = { fontFamily: F_HEAD, fontWeight: 800, letterSpacing: 2, color: C.gold, fontVariantNumeric: "tabular-nums" };
 function PwEye({ on, onToggle }) {
   const ink = on ? C.gold : C.muted;
+  const slashRef = useRef(null), pupilRef = useRef(null);
+  const m = useMotion(() => {
+    const e = Motion.make(on ? 1 : 0, 300, 24);
+    return {
+      springs: [e], e,
+      render() {
+        const k = Motion.clamp(e.x, 0, 1);
+        if (slashRef.current) { slashRef.current.setAttribute("transform", `scale(${(1 - k).toFixed(4)} 1)`); slashRef.current.style.opacity = Motion.clamp((1 - k) * 8, 0, 1).toFixed(3); }
+        if (pupilRef.current) pupilRef.current.setAttribute("transform", `translate(8 8) scale(${(.5 + .5 * k).toFixed(4)}) translate(-8 -8)`);
+      },
+    };
+  });
+  useEffect(() => { m.e.t = on ? 1 : 0; Motion.wake(); }, [on]);
   return (
     <button type="button" className="press" data-pw-eye={on ? "open" : "closed"} aria-pressed={on ? "true" : "false"} aria-label={on ? tl("pw.hideAria", "Nascondi la password") : tl("pw.showAria", "Mostra la password")}
       onClick={() => { fx.play("tick"); fx.buzz("select"); onToggle(!on); }}
-      style={{ display: "flex", alignItems: "center", gap: 5, height: 28, minWidth: 44, padding: "0 8px", flexShrink: 0, borderRadius: 8, background: on ? alpha(C.gold, .12) : "rgba(255,255,255,.04)", border: `1px solid ${on ? alpha(C.gold, .55) : C.border}`, transition: "background-color .18s, border-color .18s" }}>
-      <svg viewBox="0 0 16 16" width={15} height={15} aria-hidden="true" style={{ display: "block" }}>
-        <path d="M1.2 8 C3.6 3.8 12.4 3.8 14.8 8 C12.4 12.2 3.6 12.2 1.2 8 Z" fill="none" stroke={ink} strokeWidth="1.5" strokeLinejoin="round" />
-        <circle cx="8" cy="8" r="2.2" fill={ink} />
-        {!on && <path d="M2.5 13.5 L13.5 2.5" stroke={ink} strokeWidth="1.5" strokeLinecap="round" />}
-      </svg>
-      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 10, letterSpacing: .6, color: ink }}>{on ? tl("pw.hide", "NASCONDI") : tl("pw.show", "MOSTRA")}</span>
+      style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 44, minWidth: 44, margin: "-8px 0", padding: 0, flexShrink: 0, background: "none", border: "none" }}>
+      <span style={{ display: "flex", alignItems: "center", gap: 5, height: 28, minWidth: 44, padding: "0 8px", boxSizing: "border-box", borderRadius: 8, background: on ? alpha(C.gold, .12) : "rgba(255,255,255,.04)", border: `1px solid ${on ? alpha(C.gold, .55) : C.border}`, transition: "background-color .18s, border-color .18s" }}>
+        <svg viewBox="0 0 16 16" width={15} height={15} aria-hidden="true" style={{ display: "block", overflow: "visible" }}>
+          <path d="M1.2 8 C3.6 3.8 12.4 3.8 14.8 8 C12.4 12.2 3.6 12.2 1.2 8 Z" fill="none" stroke={ink} strokeWidth="1.5" strokeLinejoin="round" />
+          <circle ref={pupilRef} data-pw-pupil="" cx="8" cy="8" r="2.2" fill={ink} />
+          <g transform="translate(2.5 13.5) rotate(-45)"><path ref={slashRef} data-pw-slash="" d="M0 0H15.556" stroke={ink} strokeWidth="1.5" strokeLinecap="round" /></g>
+        </svg>
+        <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 10, letterSpacing: .6, color: ink }}>{on ? tl("pw.hide", "NASCONDI") : tl("pw.show", "MOSTRA")}</span>
+      </span>
     </button>
   );
 }
@@ -2555,12 +2732,12 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
             <div className="f">
               <label htmlFor="authPw">{tl("login.pw", "Password")}</label>
               <div className="box" data-vanish-count={vanish}>
-                <input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} autoComplete={isLogin ? "current-password" : "new-password"} placeholder={isLogin ? tl("login.pwPhLogin", "La tua password") : tl("login.pwPhReg", "Almeno 6 caratteri")} value={pw} onChange={e => typePw(e.target.value)}
+                <input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} autoComplete={isLogin ? "current-password" : "new-password"} placeholder={isLogin ? tl("login.pwPhLogin", "La tua password") : tl("login.pwPhReg", "Almeno 8 caratteri, lettere e numeri")} value={pw} onChange={e => typePw(e.target.value)} aria-describedby={isLogin ? undefined : "authPwStrength"}
                   style={{ ...(showPw ? PW_SHOWN : null), ...(vanishing ? { WebkitTextFillColor: "transparent" } : null), paddingRight: 52 }} />
                 <span className="eye"><PwEye on={showPw} onToggle={setShowPw} /></span>
                 {vanishing && <VanishCanvas key={vanish} input={pwRef} text={showPw ? pw : "•".repeat(pw.length)} onDone={() => setVanishing(false)} />}
               </div>
-              {!isLogin && pw && <PwMeter level={pwStrength(pw)} />}
+              {!isLogin && <PwMeter pw={pw} id="authPwStrength" />}
             </div>
             {!isLogin && (
               <div className="f">
@@ -2637,6 +2814,13 @@ const LOGIN_CSS = `
 .btl .f input:focus{border-color:#6B6B75}
 .btl .f input[aria-invalid=true]{border-color:#FF1801}
 .btl .f .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex}
+.btl .pwm{margin-top:5px}
+.btl .pwm-bars{display:flex;gap:6px}
+.btl .pwm-bars i{position:relative;flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.btl .pwm-bars b{position:absolute;inset:0;border-radius:3px;transform-origin:0 50%;transform:scaleX(0);will-change:transform}
+.btl .pwm-foot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:8px;min-height:16px;font-size:12px;line-height:16px}
+.btl .pwm-word{font-weight:700;will-change:transform,opacity}
+.btl .pwm-rule{margin-left:auto;font-weight:600;color:#9C9CA1;text-align:right}
 .btl .kerb-err{margin:6px 2px 0;font-size:13px;font-weight:600;color:#ff6b6b}.btl .kerb-err b{font-weight:800}
 .btl .about{margin:2px 0 16px;padding:16px;border-radius:18px;background:#111113;border:1px solid #232329}
 .btl .about .ah{font-weight:800;font-size:15px;color:#fff;margin-bottom:14px}
@@ -7226,7 +7410,7 @@ function OfflineScreen({ news = [], saved = [], standings = null, races = [], pi
   const card = { margin: "0 16px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" };
   const trying = tryState === "trying";
   return (
-    <div data-offline-mode="" className="scrollcol" style={{ height: "100%", overflowY: "auto", overscrollBehavior: "contain", paddingBottom: 24 }}>
+    <div data-offline-mode="" className="scrollcol" style={{ height: "100%", overflowY: "auto", overscrollBehavior: "contain", paddingBottom: 96 }}>
       <div style={{ padding: "18px 16px 4px" }}>
         <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={C.gold} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" /><path d="M12 20h.01" /><path d="M3 3l18 18" /></svg>
         <h1 style={{ margin: "8px 0 0", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 24, color: C.text }}>SENZA RETE</h1>
@@ -15753,6 +15937,8 @@ function App() {
         {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
         {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}
+        {/* 27/12: spina della rete (senza rete e quando torna), dove compaiono gli avvisi; non si tocca */}
+        <NetPlug bottom={showBottomNav ? 104 + (adH > 0 ? adH + AD_GAP : 0) : "calc(24px + env(safe-area-inset-bottom, 0px))"} />
         {notice && !ssOpen && <LiveNotice n={notice} onClose={nextNotice} />}
         {trophyNotice && <TrophyNotice n={trophyNotice} />}
         {dropN && view !== "notifiche" && <DropNotice key={dropN.id} n={dropN} onClose={() => setDropN(null)} onOpen={() => { setDropN(null); setView("notifiche"); }} />}

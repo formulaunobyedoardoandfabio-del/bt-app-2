@@ -54,6 +54,16 @@ const pwStrength = pw => {
   if (!strongPw(s)) return 1;
   return (s.length >= 12 || /[^a-z0-9]/i.test(s)) && /[a-z]/.test(s) && /[A-Z]/.test(s) ? 3 : 2;
 };
+// 27/12 (4 barre animate della registrazione): 0..4 dalla stessa regola (strongPw). 0 Troppo corta (meno di 8
+// caratteri), 1 Debole (8 o più ma senza lettere e numeri), 2 Discreta (la regola e basta), 3 Buona (più un extra),
+// 4 Forte (due extra o più tra: maiuscole e minuscole, un simbolo, 12 caratteri o più).
+const pwScore = pw => {
+  const s = String(pw || "");
+  if (s.length < 8) return 0;
+  if (!strongPw(s)) return 1;
+  const extra = [/[a-z]/.test(s) && /[A-Z]/.test(s), /[^a-z0-9]/i.test(s), s.length >= 12].filter(Boolean).length;
+  return Math.min(4, 2 + extra);
+};
 const LAST_KEY = "bt-last-account", LOGOUT_KEY = "bt-logout-pending";
 const PASS_NONE = "bt-f1pass-none", PASS_DROP = "bt-f1pass-drop";   // 25/11 F1 Pass (keepPass più sotto)
 // 14/11 (avvio lento): profilo dell'ultima volta sul telefono (nome, "su di te", Premium di una volta; mai i dati
@@ -673,4 +683,4 @@ function createAccount({
   };
 }
 
-module.exports = { MIN_AGE, MESSAGES, messageOf, normEmail, createAccount, createDeleteServer, DELETE_API, pwStrength, strongPw };
+module.exports = { MIN_AGE, MESSAGES, messageOf, normEmail, createAccount, createDeleteServer, DELETE_API, pwStrength, pwScore, strongPw };
