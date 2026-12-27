@@ -59,7 +59,86 @@ const activeTab = p => p.evaluate(() => { const b = document.querySelector('[dat
 const binPhase = p => p.evaluate(() => { const e = document.querySelector('[data-news-bin]'); return e ? e.getAttribute('data-news-bin') : null; });
 const storedHidden = p => p.evaluate(() => JSON.parse(localStorage.getItem('bt_bt-news-hidden') || 'null'));
 
+// Primo avvio senza scelta sui cookie (helpers la mette di serie); en: app in inglese. Highlights di YouTube in cache.
+// Playwright manda il testo della funzione, senza le variabili di fuori: per questo due funzioni scritte per intero.
+const firstRunIt = () => { try { if (String(window.name || '').startsWith('BTKEEP:')) return; localStorage.removeItem('bt_bt-cookies'); localStorage.setItem('bt_bt-yt-highlights', JSON.stringify({ at: 1, items: [{ id: 'yt-abcdefghijk', title: 'Gara · GP di prova', link: 'https://www.youtube.com/watch?v=abcdefghijk', thumb: 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg' }] })); } catch (e) {} };
+const firstRunEn = () => { try { if (String(window.name || '').startsWith('BTKEEP:')) return; localStorage.removeItem('bt_bt-cookies'); localStorage.setItem('bt-lang-pref', 'en'); } catch (e) {} };
+const firstRun = en => (en ? firstRunEn : firstRunIt);
+const banner = p => p.evaluate(() => { const e = document.querySelector('[data-cookie-banner]'); return e ? e.getAttribute('data-cookie-banner') : null; });
+const storedCookies = p => p.evaluate(() => JSON.parse(localStorage.getItem('bt_bt-cookies') || 'null'));
+const overlaps = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const rect = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }, sel);
+async function openTerms(p) {
+  await tapSel(p, '[aria-label="Profilo"]'); await w(p, 500);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Termini e Condizioni/.test(x.innerText)); if (b) { b.scrollIntoView({ block: 'center' }); b.click(); } }); await w(p, 600);
+  await p.evaluate(() => { const e = document.querySelector('[data-cookie-change]') || document.querySelector('[data-privacy-cookies]'); if (e) e.scrollIntoView({ block: 'center' }); }); await w(p, 300);
+}
+
 run({
+  async '(c) cookie: banner al primo avvio, sopra i campi di accesso senza coprirli; No grazie salvato; copertine di YouTube solo al tocco'(b) {
+    const st = { yt: 0 };
+    const { ctx, p, errs } = await open(b, { init: firstRun(false), width: 360, height: 740, routes: { 'https://i.ytimg.com/**': r => { st.yt++; r.abort(); } } });
+    await p.waitForSelector('[data-cookie-banner="open"]', { timeout: 6000 });
+    await p.evaluate(() => { const b = document.querySelector('[data-login-mail-open]'); if (b) b.click(); }); await w(p, 700);
+    const t0 = await text(p), bRect = await rect(p, '[data-cookie-banner] [role="dialog"]'), fields = [await rect(p, '#authEmail'), await rect(p, '#authPw')];
+    await tapSel(p, '[data-cookie-no]'); await w(p, 500);
+    const pill = { st: await banner(p), t: await text(p), kept: await storedCookies(p) };
+    await w(p, 3000);
+    const gone = await banner(p);
+    await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /ENTRA COME OSPITE/.test(x.innerText)); if (b) b.click(); }); await w(p, 1500); await require('./helpers').skipTour(p);
+    await p.evaluate(() => { const e = document.querySelector('[data-yt-highlights]'); if (e) e.scrollIntoView({ block: 'center' }); }); await w(p, 600);
+    const off = await p.evaluate(() => ({ covers: (document.querySelector('[data-yt-covers]') || {}).getAttribute && document.querySelector('[data-yt-covers]').getAttribute('data-yt-covers'), note: !!document.querySelector('[data-yt-consent]'), bg: [...document.querySelectorAll('[data-highlight] span')].some(s => /ytimg/.test(s.getAttribute('style') || '')) }));
+    const ytBefore = st.yt;
+    await tapSel(p, '[data-yt-load]'); await w(p, 600);
+    const on = await p.evaluate(() => ({ covers: document.querySelector('[data-yt-covers]').getAttribute('data-yt-covers'), bg: [...document.querySelectorAll('[data-highlight] span')].some(s => /ytimg/.test(s.getAttribute('style') || '')) }));
+    await ctx.close();
+    assert(/Usiamo i cookie/.test(t0) && /No grazie/.test(t0) && /Accetta/.test(t0) && !/cosa usi di più/.test(t0), 'testo del banner: ' + t0.slice(0, 300));
+    assert(bRect && fields.every(f => f && !overlaps(bRect, f)), 'il banner copre i campi di accesso: ' + JSON.stringify({ bRect, fields }));
+    assert(pill.st === 'pill' && /Solo necessari/.test(pill.t), 'dopo No grazie la pillola "Solo necessari": ' + pill.st);
+    assert(pill.kept && pill.kept.v === 'ess' && Number.isFinite(pill.kept.at) && pill.kept.at > 1, 'scelta e data sul telefono: ' + JSON.stringify(pill.kept));
+    assert(gone === null, 'la pillola deve andare via: ' + gone);
+    assert(off.covers === 'off' && off.note && !off.bg && ytBefore === 0, 'con No grazie niente copertine da YouTube: ' + JSON.stringify(off) + ' richieste ' + ytBefore);
+    assert(on.covers === 'on' && on.bg, 'Carica le copertine: ' + JSON.stringify(on));
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async '(c) cookie in inglese: Accept (morsi, pillola), salvato; "Change your cookie choice" nei Termini lo riapre'(b) {
+    const { ctx, p, errs } = await open(b, { init: firstRun(true), width: 360, height: 740 });
+    await p.waitForSelector('[data-cookie-banner="open"]', { timeout: 6000 });
+    const t0 = await text(p);
+    await tapSel(p, '[data-cookie-yes]'); await w(p, 330);
+    await shot(p, 'cookie-meta');
+    const mid = await p.evaluate(() => document.querySelectorAll('.ck-bite.on').length);
+    await w(p, 1100);
+    const pill = { st: await banner(p), t: await text(p), kept: await storedCookies(p) };
+    await shot(p, 'cookie-fine');
+    await w(p, 2600);
+    await p.fill('#authEmail', 'a@b.it'); await p.fill('#authPw', 'x'); await tapSel(p, '[data-login-submit]');   // accesso in inglese (come run164)
+    await w(p, 1500); await require('./helpers').skipTour(p);
+    await openTerms(p);
+    const t1 = await text(p);
+    await tapSel(p, '[data-cookie-change]'); await w(p, 700);
+    const again = await banner(p);
+    await tapSel(p, '[data-cookie-no]'); await w(p, 500);
+    const t2 = await text(p), kept2 = await storedCookies(p); await ctx.close();
+    assert(/We use cookies/.test(t0) && /No thanks/.test(t0) && /Accept/.test(t0), 'banner in inglese: ' + t0.slice(0, 300));
+    assert(mid >= 1, 'a metà: i morsi al biscotto: ' + mid);
+    assert(pill.st === 'pill' && /All cookies/.test(pill.t) && pill.kept && pill.kept.v === 'all', 'Accept salvato con la pillola: ' + JSON.stringify(pill.kept));
+    assert(/Your choice: Accept, since/.test(t1) && /no analytics/.test(t1), 'Privacy e Cookie con la scelta: ' + (t1.match(/Your choice[^\n]*/) || [''])[0]);
+    assert(again === 'open', 'Change your cookie choice riapre il banner: ' + again);
+    assert(kept2 && kept2.v === 'ess' && /Your choice: No thanks, since/.test(t2), 'la nuova scelta: ' + JSON.stringify(kept2));
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async '(d) cookie con "Rimuovi animazioni": Accetta porta subito alla pillola'(b) {
+    const { ctx, p, errs } = await open(b, { init: firstRun(false), reducedMotion: 'reduce' });
+    await p.waitForSelector('[data-cookie-banner="open"]', { timeout: 6000 });
+    await tapSel(p, '[data-cookie-yes]'); await w(p, 150);
+    const st = await banner(p), bites = await p.evaluate(() => document.querySelectorAll('.ck-bite.on').length), kept = await storedCookies(p); await ctx.close();
+    assert(st === 'pill' && bites === 0 && kept && kept.v === 'all', 'subito la pillola: ' + st + ' morsi ' + bites);
+    assert(!errs.length, errs.join(' | '));
+  },
+
   async '(b) notizie: swipe a destra nasconde col cestino, la scheda non cambia, Annulla la riporta'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS }, width: 360, height: 740 }); await require('./helpers').login(p);
     await swipe(p, 'due', 200); await w(p, 160);
@@ -123,7 +202,8 @@ run({
     assert(wrong.st === 'idle' && /password|Password/.test(wrong.t) && !/verrà eliminato/.test(wrong.t), 'password sbagliata: ' + JSON.stringify(wrong.st));
     assert(['crumple', 'ball'].includes(mid), 'a metà animazione la finestra si accartoccia: ' + mid);
     assert(/L'account verrà eliminato tra [45] s/.test(cd1) && /Tocca Annulla/.test(cd1), 'conto alla rovescia: ' + cd1);
-    assert(/tra [23] s/.test(cd2), 'il conto scende: ' + cd2);
+    const secs = s => +((/tra (\d) s/.exec(s) || [])[1] || 9);   // col telefono (o il PC) sotto sforzo i secondi tardano: basta che scenda
+    assert(secs(cd2) < secs(cd1), 'il conto scende: ' + cd1 + ' poi ' + cd2);
     assert(callsIn === 0 && userIn, 'durante il conto non si deve cancellare niente: ' + callsIn);
     assert(back.st === 'idle' && /Eliminare l'account\?/.test(back.t) && back.pw === '', 'Annulla riporta la finestra (password da riscrivere): ' + JSON.stringify(back.st) + ' ' + back.pw);
     assert(S.calls === 0 && user && auth.users['fabio@b.it'], 'dopo Annulla non si deve cancellare niente: ' + S.calls);

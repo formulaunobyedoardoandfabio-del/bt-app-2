@@ -657,7 +657,7 @@ const Billing = createBilling({ plugin: () => (isNativeApp() ? capPlugin("Native
 // 14/11 (Prompt 1, minori): meno di 18 anni secondo "Su di te" → annunci non personalizzati (src/services/ads.js).
 // Con solo l'anno di nascita, chi compie 18 anni quest'anno conta ancora come minore (prudenza). Ospite: età non nota.
 let adsMinor = false;
-const Ads = createAds({ plugin: adMobPlugin, test: () => ADMOB_TEST || adsTestForAdmin, now: nowMs, onBanner: h => adBannerBus.set(h), minor: () => adsMinor });
+const Ads = createAds({ plugin: adMobPlugin, test: () => ADMOB_TEST || adsTestForAdmin, now: nowMs, onBanner: h => adBannerBus.set(h), minor: () => adsMinor, npa: () => !consentAll() });   // 27/12: senza "Accetta" ai cookie, annunci non personalizzati
 // Una finestra aperta sopra l'app (role="dialog", aria-modal o un livello a tutto schermo): il banner nativo, disegnato
 // da Android sopra la pagina, coprirebbe i suoi tasti. Solo nell'APK (on).
 const overlayOpen = () => [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], [style*="inset: 0"]')]
@@ -3325,6 +3325,19 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
 // copia foto né testi. Prima di toccarli non si carica niente da Instagram o X; toccandoli, loro ricevono l'indirizzo e
 // i dati del telefono (lo dice la privacy). "Mostra sempre i post dei social" lo ricorda (SOCIAL_AUTO_KEY).
 const SOCIAL_AUTO_KEY = "bt-social-auto";
+// 27/12 (banner dei cookie, CookieBanner): la scelta { v: "all" | "ess", at } sul telefono (bt-cookies). Senza "Accetta"
+// (No grazie o nessuna scelta) le parti di altri non partono da sole: copertine di YouTube solo al tocco, post dei
+// social solo al tocco, annunci AdMob non personalizzati (Ads, npa).
+const COOKIE_KEY = "bt-cookies";
+const cleanCookies = v => (v && (v.v === "all" || v.v === "ess") && Number.isFinite(v.at) ? { v: v.v, at: v.at } : null);
+const Consent = (() => {
+  let cur = cleanCookies(local.get(COOKIE_KEY));
+  const subs = new Set();
+  return { get: () => cur, set: c => { cur = c; local.set(COOKIE_KEY, c); subs.forEach(f => f()); }, sub: f => { subs.add(f); return () => subs.delete(f); } };
+})();
+const consentAll = () => { const c = Consent.get(); return !!c && c.v === "all"; };
+const useConsent = () => useSyncExternalStore(Consent.sub, Consent.get, Consent.get);
+let ytCoversTapped = false;   // "Carica le copertine" toccato: valgono per questa apertura dell'app
 const NET_NAME = { instagram: "Instagram", x: "X" };
 let xWidgets = null;   // widgets.js di X si carica una volta sola
 const loadXWidgets = () => xWidgets || (xWidgets = new Promise((res, rej) => {
@@ -3344,7 +3357,7 @@ const NetMark = ({ net, size = 28 }) => (
 
 function SocialEmbed({ url, account, auto = false }) {
   const s = parseSocial(url);
-  const [on, setOn] = useState(() => auto || !!local.get(SOCIAL_AUTO_KEY));
+  const [on, setOn] = useState(() => (auto || !!local.get(SOCIAL_AUTO_KEY)) && consentAll());   // 27/12: da soli solo con "Accetta"
   const [st, setSt] = useState("idle");          // idle | loading | ok | fail
   const [h, setH] = useState(640);
   const box = useRef(null), frame = useRef(null);
@@ -6461,14 +6474,22 @@ function ytThumb(link) {
   const m = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/.exec(link || "");
   return m ? "https://i.ytimg.com/vi/" + m[1] + "/hqdefault.jpg" : null;
 }
+// 27/12 (banner dei cookie): le copertine che arrivano da YouTube (i.ytimg.com) si caricano da sole solo con "Accetta";
+// altrimenti al loro posto il colore e, sotto, "Carica le copertine".
+const fromYouTube = u => /^https?:\/\/([a-z0-9-]+\.)*(ytimg|youtube)\.com\//i.test(u || "");
 function HighlightsStrip({ items: all }) {
+  const consent = useConsent();
+  const [tapped, setTapped] = useState(ytCoversTapped);
   const items = (all || []).filter(h => h && h.link);   // solo i video con un link vero
   if (!items.length) return null;
-  return (
-    <div data-highlights="" className="scrollrow" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
+  const ytOk = (!!consent && consent.v === "all") || tapped;
+  const cover = h => { const u = h.thumb || ytThumb(h.link); return u && (ytOk || !fromYouTube(u)) ? u : null; };
+  const held = !ytOk && items.some(h => fromYouTube(h.thumb || ytThumb(h.link)));
+  return (<>
+    <div data-highlights="" data-yt-covers={held ? "off" : "on"} className="scrollrow" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
       {items.map((h, i) => (
         <button key={h.id} className="press" data-highlight={h.id} onClick={() => window.open(h.link, "_blank")} style={{ flex: "0 0 132px", borderRadius: 12, overflow: "hidden", background: C.bg, border: `1px solid ${C.border}`, textAlign: "left" }}>
-          <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", height: 74, background: (h.thumb || ytThumb(h.link)) ? `center / cover no-repeat url(${h.thumb || ytThumb(h.link)})` : `linear-gradient(155deg, ${HL_BG[i % HL_BG.length]} 0%, #0f0f12 70%)` }}>
+          <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", height: 74, background: cover(h) ? `center / cover no-repeat url(${cover(h)})` : `linear-gradient(155deg, ${HL_BG[i % HL_BG.length]} 0%, #0f0f12 70%)` }}>
             <span style={{ width: 30, height: 30, borderRadius: "50%", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={14} color="#fff" /></span>
             {h.dur && <span style={{ position: "absolute", right: 5, bottom: 5, padding: "1px 5px", borderRadius: 5, background: "rgba(0,0,0,.7)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: "#fff" }}>{h.dur}</span>}
           </span>
@@ -6477,7 +6498,13 @@ function HighlightsStrip({ items: all }) {
       ))}
       {!items.length && <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Nessun video per ora.</span>}
     </div>
-  );
+    {held && (
+      <div data-yt-consent="" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
+        <span style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>{consent ? tl("cookie.ytNote", "Copertine di YouTube spente: hai detto No grazie ai cookie.") : tl("cookie.ytNoteWait", "Copertine di YouTube spente finché non scegli sui cookie.")}</span>
+        <button type="button" className="press" data-yt-load="" onClick={() => { ytCoversTapped = true; setTapped(true); }} style={{ flexShrink: 0, minHeight: 44, padding: "0 12px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.text }}>{tl("cookie.ytLoad", "Carica le copertine")}</button>
+      </div>
+    )}
+  </>);
 }
 function AdminHighlightsTab({ items = [], setItems, onToast }) {
   const empty = { title: "", dur: "", link: "", thumb: null };
@@ -10847,9 +10874,76 @@ const priceNum = s => { const m = /(\d+(?:[.,]\d{1,2})?)/.exec(String(s || "").r
 const moneyOf = (n, like) => { const cur = String(like || "€").replace(/[\d.,\s]/g, "") || "€"; return (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(".", ",")) + " " + cur; };
 // 8/11: il foglio del Premium (PremiumModal, SeasonGrid) è diventato la pagina src/premium/Premium.jsx (nuovo design).
 
+// 27/12 (design "Banner cookie che si trasforma", Edoardo: "per i termini e condizioni", sul sito e nell'app): al primo
+// avvio, finché non si sceglie. Il biscotto rotola dentro; "Accetta" gli dà tre morsi (briciole), poi il riquadro diventa
+// la pillola con la spunta ("Tutti i cookie" o "Solo necessari"), che dopo un attimo scende via; toccandola si riapre.
+// Nel design il riquadro cambiava larghezza e altezza: qui si rimpicciolisce (scale) mentre la pillola si stringe al suo
+// posto, solo transform e opacità. top: in cima (nella schermata di accesso, per non coprire i campi).
+function CookieBanner({ top = false, onChoose, onGone }) {
+  const [mode, setMode] = useState("open");   // open | pill | leave
+  const [bites, setBites] = useState(0);
+  const [choice, setChoice] = useState(null);
+  const tt = useRef([]);
+  useEffect(() => () => tt.current.forEach(clearTimeout), []);
+  const at = (ms, fn) => tt.current.push(setTimeout(fn, ms));
+  const RM = prefersReduced();
+  const toPill = v => { setChoice(v); setBites(0); setMode("pill"); at(RM ? 1800 : 2600, () => setMode("leave")); at(RM ? 1900 : 2900, onGone); };
+  const pick = v => {
+    if (mode !== "open" || bites) return;
+    onChoose(v); fx.buzz("select");
+    if (v === "ess" || RM) { toPill(v); return; }
+    setBites(1); at(260, () => setBites(2)); at(520, () => setBites(3)); at(1050, () => toPill(v));
+  };
+  const reopen = () => { tt.current.forEach(clearTimeout); tt.current = []; setBites(0); setMode("open"); };
+  const pillText = choice === "all" ? tl("cookie.pillAll", "Tutti i cookie") : tl("cookie.pillEss", "Solo necessari");
+  const bite = [[46, 10], [46, 10], [50, 26], [42, 44]][bites];
+  const btn = { minHeight: 44, borderRadius: 999, border: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 14 };
+  const pos = top ? { top: "calc(env(safe-area-inset-top, 0px) + 10px)" } : { bottom: "calc(env(safe-area-inset-bottom, 0px) + 28px)" };
+  return (
+    <div data-cookie-banner={mode} className="cst-anim" style={{ position: "absolute", left: 0, right: 0, ...pos, zIndex: 1000, display: "flex", justifyContent: "center", padding: "0 12px", pointerEvents: "none", animation: mode === "leave" ? "ck-leave .3s ease-in both" : top ? "none" : "ck-up .45s cubic-bezier(.32,.72,0,1) both" }}>
+      <div style={{ position: "relative", width: "100%", maxWidth: 342, display: "flex", justifyContent: "center", alignItems: top ? "flex-start" : "flex-end" }}>
+        {(mode === "open" || !RM) && mode !== "leave" && (
+          <div role="dialog" aria-label={tl("cookie.title", "Usiamo i cookie")} aria-hidden={mode !== "open" ? "true" : undefined} className="cst-anim"
+            style={{ position: mode === "open" ? "relative" : "absolute", [top ? "top" : "bottom"]: 0, width: "100%", boxSizing: "border-box", padding: 16, borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", transformOrigin: top ? "50% 0" : "50% 100%", pointerEvents: mode === "open" ? "auto" : "none", animation: mode === "pill" ? "ck-out .45s cubic-bezier(.32,.72,0,1) forwards" : "none" }}>
+            <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+              <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52" className="cst-anim" style={{ flex: "none", overflow: "visible", animation: "ck-roll .6s cubic-bezier(.22,1,.36,1) both" }}>
+                <defs><mask id="ck-bites"><rect width="52" height="52" fill="#fff" />
+                  <circle className={"ck-bite" + (bites >= 1 ? " on" : "")} cx="46" cy="10" r="9" fill="#000" />
+                  <circle className={"ck-bite" + (bites >= 2 ? " on" : "")} cx="50" cy="26" r="8" fill="#000" />
+                  <circle className={"ck-bite" + (bites >= 3 ? " on" : "")} cx="42" cy="44" r="9" fill="#000" />
+                </mask></defs>
+                <g mask="url(#ck-bites)">
+                  <circle cx="26" cy="26" r="24" fill="#E9A93A" /><circle cx="26" cy="26" r="24" fill="none" stroke="#C78522" strokeWidth="2" />
+                  {[[17, 16, 3], [31, 13, 2.4], [22, 29, 3.2], [35, 30, 2.6], [14, 36, 2.2], [28, 41, 2.6]].map(([x, y, r]) => <circle key={x + "-" + y} cx={x} cy={y} r={r} fill="#5a3412" />)}
+                </g>
+                {bites > 0 && <g key={bites}>{[[10, -12, 1.6], [16, -2, 1.2], [12, 10, 2], [4, -16, 1.2], [18, 14, 1.5]].map(([x, y, r], i) => <circle key={i} className="cst-anim" cx={bite[0]} cy={bite[1]} r={r} fill={i === 2 ? "#C78522" : "#E9A93A"} style={{ "--x": x + "px", "--y": y + "px", animation: "ck-crumb .7s ease-out forwards" }} />)}</g>}
+              </svg>
+              <div className="cst-anim" style={{ minWidth: 0, animation: "ck-in .35s .15s both" }}>
+                <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 15.5, color: C.text }}>{tl("cookie.title", "Usiamo i cookie")}</div>
+                <div style={{ marginTop: 3, fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.muted }}>{tl("cookie.body", "Quelli necessari ti tengono collegato e ricordano le tue scelte. Con Accetta permetti anche gli annunci personalizzati nell'app e le copertine dei video di YouTube.")}</div>
+              </div>
+            </div>
+            <div className="cst-anim" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginTop: 14, animation: "ck-in .35s .22s both" }}>
+              <button type="button" className="press" data-cookie-no="" onClick={() => pick("ess")} style={{ ...btn, background: "rgba(255,255,255,.14)", color: "#fff" }}>{tl("cookie.no", "No grazie")}</button>
+              <button type="button" className="press" data-cookie-yes="" onClick={() => pick("all")} style={{ ...btn, background: "#fff", color: "#000" }}>{tl("cookie.yes", "Accetta")}</button>
+            </div>
+          </div>
+        )}
+        {(mode === "pill" || mode === "leave") && (
+          <button type="button" className="press cst-anim" data-cookie-pill={choice} onClick={reopen} aria-label={pillText + ", " + tl("cookie.pillAria", "tocca per cambiare la scelta sui cookie")}
+            style={{ position: "relative", pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 20px", borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text, whiteSpace: "nowrap", transformOrigin: top ? "50% 0" : "50% 100%", animation: "ck-pill .45s cubic-bezier(.32,.72,0,1) both" }}>
+            <svg className="cst-anim" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ animation: "ck-chk .4s .35s both" }}><path d="M5 12l5 5 9-10" /></svg>
+            <span className="cst-anim" style={{ animation: "ck-in .3s .25s both" }}>{pillText}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Termini e Condizioni come nell'app di oggi (TermsModal): al primo avvio, prima dell'accesso, il tasto resta spento
 // ("Scorri per continuare…") finché non si arriva in fondo; dal Profilo si rileggono e si chiudono con CHIUDI.
-function TermsSheet({ review, onAccept, onClose }) {
+function TermsSheet({ review, onAccept, onClose, cookies = null, onCookies = null }) {
   const [scrolled, setScrolled] = useState(!!review);
   const bodyRef = useRef(null);
   const atEnd = el => el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
@@ -10892,6 +10986,16 @@ function TermsSheet({ review, onAccept, onClose }) {
               <h3 style={{ fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: C.accentInk, margin: "4px 0 6px" }}>{h}</h3>
               {b !== null ? <p style={pStyle}>{b}</p> : (
                 <p style={pStyle}>Raccogliamo solo i dati necessari al funzionamento del servizio (email, nome, "Su di te" cioè data o anno di nascita, da quanti anni segui la F1 e che tifoso sei, messaggi in chat, segnalazioni, feedback con la tua email, preferenze) e li conserviamo su Firebase (Google). Per mandarti le notifiche sul telefono usiamo Firebase Cloud Messaging (Google), che dà al telefono un codice per riceverle: le spegni da Profilo → Personalizza l'app o dalle impostazioni del telefono. Le domande libere che fai a Enzo (quelle a cui non sa rispondere da solo) vengono mandate a servizi di intelligenza artificiale (Groq, Cloudflare, Google, OpenAI) senza il tuo nome né la tua email, e non le salviamo. Per alcune domande ("chi era...", "cos'è...") Enzo può cercare su Wikipedia in italiano: il soggetto della domanda viene mandato a Wikipedia (Wikimedia Foundation) senza il tuo nome né la tua email. Non vendiamo i dati a terzi. Puoi eliminare l'account e i tuoi dati in qualsiasi momento da Profilo → Elimina account. Tutti i dettagli sono nella <button className="press" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy" style={{ font: "inherit", color: C.accentInk, textDecoration: "underline", padding: 0 }}>Privacy Policy</button>.</p>
+              )}
+              {b === null && (
+                // 27/12 (banner dei cookie): cosa resta sul telefono e quali parti di altri ci sono, con la scelta fatta.
+                <div data-privacy-cookies="">
+                  <p style={pStyle}>{tl("priv.cookies1", "Cookie e dati sul telefono. L'app non usa strumenti di statistica. Sul telefono (o nel browser, sul sito) salviamo solo quello che serve: l'accesso al tuo account (Firebase Authentication di Google), le tue preferenze e una copia dei contenuti per usarli anche senza rete. Questa parte resta sempre attiva.")}</p>
+                  <p style={pStyle}>{tl("priv.cookies2", "Con Accetta permetti anche due parti di altri: gli annunci personalizzati di Google AdMob (solo nell'app) e le copertine dei video di YouTube negli Highlights. Con No grazie gli annunci restano ma sono chiesti non personalizzati (per chi ha meno di 18 anni lo sono sempre) e le copertine di YouTube si caricano solo se tocchi Carica le copertine. I post di Instagram e X si caricano solo quando li tocchi.")}</p>
+                  <p style={pStyle}>{tl("priv.cookies3", "Altri servizi che l'app contatta quando usi quella parte: le mappe di Mapbox (solo quando apri una mappa), le foto di Wikimedia Commons, i dati delle sessioni di OpenF1, le classifiche di Jolpica, il carattere della Lettera a Babbo Natale da Google Fonts e Trackside di I Built Things (solo se lo apri). Sul sito i pagamenti si fanno sulla pagina di Stripe, con i cookie di Stripe.")}</p>
+                  <p data-cookie-choice={cookies ? cookies.v : "none"} style={{ ...pStyle, color: C.text }}>{cookies ? tl(cookies.v === "all" ? "priv.choiceAll" : "priv.choiceEss", cookies.v === "all" ? "La tua scelta: Accetta, dal {d}." : "La tua scelta: No grazie, dal {d}.", { d: new Date(cookies.at).toLocaleDateString(Lang.get() === "en" ? "en-GB" : "it-IT") }) : tl("priv.choiceNone", "Non hai ancora scelto sui cookie.")}</p>
+                  {onCookies && <button type="button" className="press" data-cookie-change="" onClick={onCookies} style={{ display: "inline-flex", alignItems: "center", minHeight: 44, padding: "0 16px", margin: "0 0 14px", borderRadius: 12, background: "rgba(255,255,255,.08)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: C.text }}>{tl("priv.change", "Cambia la scelta sui cookie")}</button>}
+                </div>
               )}
               {b2 && <p style={pStyle}>{b2}</p>}
             </div>
@@ -12663,6 +12767,10 @@ function App() {
   const chats = CHAT_ROOMS.map(r => ({ ...r, messages: chatMsgs[r.id] || [] }));
   const [termsAccepted, setTermsAccepted] = useState(() => !!local.get(TERMS_KEY));   // al primo avvio no: Termini prima di tutto
   const [termsOpen, setTermsOpen] = useState(false);         // rilettura dal profilo
+  // 27/12: banner dei cookie (CookieBanner) al primo avvio finché non si sceglie; "Cambia la scelta sui cookie" lo riapre.
+  const cookieNow = useConsent();
+  const [cookieBanner, setCookieBanner] = useState(() => !Consent.get());
+  const chooseCookies = v => Consent.set({ v, at: nowMs() });
   const acceptTerms = () => { local.set(TERMS_KEY, { ts: Date.now() }); setTermsAccepted(true); setTermsOpen(false); };
   const [splash, setSplash] = useState(true);                // avvio: logo e "Caricamento…"
   const [sharedReady, setSharedReady] = useState(false);     // prima lettura dei contenuti di Firebase finita (anche senza rete)
@@ -14617,7 +14725,8 @@ function App() {
     <div id="phone-shell">
       <div className="shell-in">
         {content}
-        {!termsAccepted && <TermsSheet onAccept={acceptTerms} />}
+        {!termsAccepted && <TermsSheet onAccept={acceptTerms} cookies={cookieNow} />}
+        {cookieBanner && termsAccepted && !splash && <CookieBanner top={(!authed || loginHold) && !guest} onChoose={chooseCookies} onGone={() => setCookieBanner(false)} />}
       </div>
       {splash && <SplashScreen holiday={holiday} ready={(sharedReady || bootCache.complete) && account !== undefined} onDone={() => setSplash(false)} />}
     </div>
@@ -15826,7 +15935,7 @@ function App() {
         {flash && <FlashSpot key={flash.n} sel={flash.sel} accent={C.accent} onDone={() => setFlash(null)} />}
         {duoOn && <DuoGuide steps={NOVITA_DUO} accent={C.accent} useBack={useBack} onGo={tourGo} onDone={duoDone} />}
         {tourOn && (guest || !!account) && <AppGuide steps={APP_TOUR} where={view + ":" + tab} useBack={useBack} onGo={tourGo} onDone={tourDone} onRegister={guest ? () => { tourDone(); setLoginReason(null); setLoginMode("register"); setLoginOpen(true); } : null} />}
-        {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} />}
+        {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} onCookies={() => setCookieBanner(true)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
         {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}
         {binFx && <NewsBinFx fx={binFx} bottom={binBottom} onUndo={unhideLast} />}

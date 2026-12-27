@@ -66,6 +66,11 @@ t('14/11 minori: banner, interstitial e video premio chiedono annunci non person
   assert.ok(q.calls.some(c => c.startsWith('showBanner:')) && !q.calls.some(c => c.includes('"npa"')), q.calls.join(' '));
   const C = createAds({ plugin: () => fakeAdMob(), test: true, minor: () => { throw new Error('rotto'); } });
   assert.strictEqual(C.isMinor(), true, 'controllo rotto → prudenza');
+  // 27/12: "No grazie" ai cookie (npa) → anche per un adulto ogni richiesta chiede annunci non personalizzati
+  const r = fakeAdMob();
+  const D = createAds({ plugin: () => r, test: true, minor: () => false, npa: () => true });
+  D.setBanner('home'); await settle();
+  assert.ok(r.calls.some(c => c.startsWith('showBanner:') && c.includes('"npa":true')), 'No grazie: banner con npa ' + r.calls.join(' '));
 });
 
 t('pubblicità: prima il consenso (UE), poi il banner; con il modulo di Google se serve', async () => {

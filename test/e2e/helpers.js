@@ -101,6 +101,9 @@ function patchLoginFill(p) {
       // Non dopo un ricarico che ha perso il localStorage (window.name = BTKEEP:...): lo rimette lo script di open(), che
       // guarda se il localStorage è vuoto; scrivere qui prima lo farebbe credere pieno e la sessione andrebbe persa.
       await c.addInitScript(() => { try { if (!String(window.name || '').startsWith('BTKEEP:') && !localStorage.getItem('bt-lang-pref')) localStorage.setItem('bt-lang-pref', 'it'); } catch (e) {} });
+      // 27/12: il banner dei cookie compare al primo avvio; di serie il telefono delle prove ha già scelto "Accetta"
+      // (come prima del banner). run168 lo toglie col suo `init` per provare il primo avvio.
+      await c.addInitScript(() => { try { if (!String(window.name || '').startsWith('BTKEEP:') && !localStorage.getItem('bt_bt-cookies')) localStorage.setItem('bt_bt-cookies', JSON.stringify({ v: 'all', at: 1 })); } catch (e) {} });
       c.newPage = async function (...x) { const pg = await np.apply(this, x); patchLoginFill(pg); return pg; };
       return c;
     };
