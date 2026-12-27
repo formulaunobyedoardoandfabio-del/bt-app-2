@@ -107,7 +107,7 @@ run({
     await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 400);
     const ask = await text(p);
     await p.fill('#delPw', 'abcdef12');
-    await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 1200);
+    await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 1200);
     const after = await text(p), user = await doc(p, 'users/fabio@b.it'), auth = await authState(p);
     await login(p, { email: 'fabio@b.it', pw: 'abcdef12' });
     const again = await text(p); await ctx.close();

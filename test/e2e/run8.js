@@ -126,7 +126,7 @@ const tests = {
     await tapText(p, 'Elimina account'); await w(p);
     const t1 = await text(p);
     assert(/Eliminare l'account\?/.test(t1), 'nessuna richiesta di conferma');
-    await p.fill('#delPw', 'x'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 600);   // Task 7: la password conferma l'eliminazione
+    await p.fill('#delPw', 'x'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 600);   // Task 7: la password conferma l'eliminazione
     const t2 = await text(p);
     assert(/ENTRA COME OSPITE/.test(t2), 'dopo l\'eliminazione non torna alla schermata di accesso');
     await tapText(p, 'ENTRA COME OSPITE'); await w(p, 700);   // i Termini restano accettati su questo telefono, come oggi

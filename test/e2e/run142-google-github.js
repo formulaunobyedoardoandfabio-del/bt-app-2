@@ -33,7 +33,7 @@ run({
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 600);
     await tapText(p, 'Elimina account'); await w(p, 300);
     assert(await p.$('[data-del-social="google.com"]') && !(await p.$('#delPw')), 'chiede la password a un account Google');
-    await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 1200);
+    await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 1200);
     const gone = await p.evaluate(() => window.firebase.__fake.doc('users/gio@gmail.com'));
     await ctx.close();
     assert(gone === undefined || gone === null, 'profilo non eliminato');

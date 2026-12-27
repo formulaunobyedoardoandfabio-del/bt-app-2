@@ -3,7 +3,7 @@
 // Il backend è intercettato da Playwright (routes['**/api/generateArticle']).
 // Uso: node test/build-test.js && node test/e2e/run34-admin.js [filtro]
 const zlib = require('zlib');
-const { open, w, text, norm, inner, count, has, tapText, tapSel, goTab, login, openAdmin, assert, run } = require('./helpers');
+const { open, w, text, norm, inner, count, has, tapText, tapSel, goTab, login, openAdmin, assert, run, fillBody } = require('./helpers');
 
 const FIX = __dirname + '/fixtures/';
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -112,7 +112,7 @@ run({
     await p.fill('#adTitle', 'Foto su Firebase'); await p.setInputFiles('#adImg', FIX + 'panorama.png');
     await loaded(p, 'img[alt="Anteprima immagine"]').catch(() => {});
     const preview = await has(p, 'img[alt="Anteprima immagine"]');
-    await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 800);
+    await fillBody(p, 'Testo della notizia.'); await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 800);
     const n = ((await doc(p, 'shared/bt-news')) || { __arr: [] }).__arr.find(x => x.title === 'Foto su Firebase');
     const img = n && /^fsimg:/.test(n.image) ? await doc(p, 'shared/img-' + n.image.slice(6)) : null;
     await reloadApp(p);

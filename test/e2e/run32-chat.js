@@ -178,7 +178,7 @@ run({
     await goTab(p, 'HOME').catch(() => {});
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
     await tapText(p, 'Elimina account'); await w(p, 300);
-    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 1500);
+    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 1500);
     const room = await doc(p, 'shared/bt-chat-generale'); await ctx.close();
     assert(room && !room.__arr.some(m => m.txt === 'Messaggio di Fabio'), 'il messaggio dell\'account eliminato è ancora in chat');
     assert(!errs.length, errs.join(' | '));

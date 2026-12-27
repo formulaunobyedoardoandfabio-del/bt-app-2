@@ -1,6 +1,6 @@
 // Tappa 3, Task 7 (G11): swipe sulle notizie dell'elenco. A destra si salva (la pistola pneumatica che avvita il dado),
 // a sinistra si nasconde (il fumo del bloccaggio); le nascoste stanno nei dati dell'account e si rimettono dal fondo
-// dell'elenco ("Notizie nascoste: N · Mostra").
+// dell'elenco ("Mostra le notizie nascoste (N)"; 27/12: a sinistra si salva, a destra si nasconde).
 // Uso: node test/build-test.js && node test/e2e/run56-swipe.js [filtro]
 const { open, w, text, tapText, login, assert, run } = require('./helpers');
 
@@ -19,12 +19,12 @@ const fxOf = (p, id) => p.evaluate(k => { const e = document.querySelector(`[dat
 const listed = p => p.evaluate(() => [...document.querySelectorAll('[data-news-item]')].map(e => e.getAttribute('data-news-item')).join(','));
 
 run({
-  async 'swipe a destra: notizia salvata con la pistola che avvita il dado (data-swipe-fx="gun")'(b) {
+  async 'swipe a sinistra: notizia salvata con la pistola che avvita il dado (data-swipe-fx="gun")'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
-    await swipe(p, 'due', 40, 500);   // corto e lento: niente
+    await swipe(p, 'due', -40, 500);   // corto e lento: niente
     await w(p, 200);
     const short = { fx: await fxOf(p, 'due'), view: await p.evaluate(() => !!document.querySelector('[data-news-item]')) };
-    await swipe(p, 'due', 200);
+    await swipe(p, 'due', -200);
     await w(p, 120);
     const fx = await fxOf(p, 'due');
     await w(p, 1500);
@@ -40,27 +40,27 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'swipe a sinistra: notizia nascosta col fumo (data-swipe-fx="smoke"), "Notizie nascoste: 1 · Mostra" la rimette'(b) {
+  async 'swipe a destra: la notizia si accartoccia (data-swipe-fx="crumple") e si nasconde, "Mostra le notizie nascoste (1)" la rimette'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
     const before = await listed(p);
-    await swipe(p, 'tre', -200);
+    await swipe(p, 'tre', 200);
     await w(p, 120);
     const fx = await fxOf(p, 'tre');
     await w(p, 1200);
     const after = await listed(p), t = await text(p);
-    await tapText(p, 'Mostra'); await w(p, 400);
+    await tapText(p, 'Mostra le notizie nascoste'); await w(p, 400);
     const back = await listed(p), t2 = await text(p);
     await ctx.close();
-    assert(fx === 'smoke', 'manca il fumo del bloccaggio: ' + fx);
+    assert(fx === 'crumple', 'la notizia non si accartoccia: ' + fx);
     assert(!after.split(',').includes('tre') && before.split(',').includes('tre'), 'la notizia non è nascosta: ' + after);
-    assert(/Notizie nascoste: 1 · Mostra/.test(t), 'manca "Notizie nascoste: 1 · Mostra"');
-    assert(back === before && !/Notizie nascoste/.test(t2), 'Mostra non la rimette: ' + back);
+    assert(/Mostra le notizie nascoste \(1\)/.test(t), 'manca "Mostra le notizie nascoste (1)"');
+    assert(back === before && !/notizie nascoste/.test(t2), 'Mostra non la rimette: ' + back);
     assert(!errs.length, errs.join(' | '));
   },
 
   async "nascoste salvate nell'account"(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
-    await swipe(p, 'quattro', -220);
+    await swipe(p, 'quattro', 220);
     await w(p, 1800);   // i dati dell'account si salvano dopo 800 ms
     const user = await p.evaluate(() => window.firebase.__fake.doc('users/a@b.it'));
     await p.reload(); await w(p, 600);
@@ -69,7 +69,7 @@ run({
     const after = await listed(p), t = await text(p);
     await ctx.close();
     assert(user && user.app2 && JSON.stringify(user.app2.hidden) === JSON.stringify(['quattro']), 'users/a@b.it.app2.hidden: ' + JSON.stringify(user && user.app2 && user.app2.hidden));
-    assert(!after.split(',').includes('quattro') && /Notizie nascoste: 1 · Mostra/.test(t), 'dopo il riavvio la notizia è tornata: ' + after);
+    assert(!after.split(',').includes('quattro') && /Mostra le notizie nascoste \(1\)/.test(t), 'dopo il riavvio la notizia è tornata: ' + after);
     assert(!errs.length, errs.join(' | '));
   },
 });
