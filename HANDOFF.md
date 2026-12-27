@@ -2526,3 +2526,4 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   un effetto con gli stessi elementi di prima: dump identico in 8 stati), focus mai su body ed Esc sempre, doppio tocco sulla X
   preso da un velo di 350 ms; run164 (c)/(d) confronta ogni vertice e fascia coi dati veri. Verified: run164 14 casi uno per uno;
   caso (l) a CPU x4 finestra p95 55-79 ms (prima 99-100), cursore 34-50; il margine 65/40 non regge sempre (macchina condivisa).
+- 27/12: per pubblicare una notizia servono almeno 1000 caratteri (la bozza si salva anche corta); Natale finisce il 25/12 e "Sempre" su una festa a date scade da solo; "Rivedi" nella scheda pilota non torna più in cima (prova run169).

@@ -9854,16 +9854,18 @@ function AdminHolidaysTab({ cfg, onSave, active }) {
   const chip = (on, label, attrs, onClick) => <button className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ padding: "7px 10px", borderRadius: 10, background: on ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{label}</button>;
   return (
     <div data-admin-holidays="" style={{ padding: "0 16px 20px" }}>
-      <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 12px" }}>Adesso: <b style={{ color: C.text }}>{active ? HOL[active].name : "nessun tema"}</b>. Di serie i temi seguono le date (Halloween 30 ott – 1 nov, Black Friday dal venerdì al lunedì dopo il quarto giovedì di novembre, Natale 1 – 26 dic, Befana 5 – 6 gen, Monza nel weekend del GP d'Italia). Con Black Friday, Natale, Befana e Monza c'è lo sconto del Premium se nel negozio c'è l'offerta con lo stesso nome. Gli utenti possono spegnerli dal Profilo.</p>
+      <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 12px" }}>Adesso: <b style={{ color: C.text }}>{active ? HOL[active].name : "nessun tema"}</b>. Di serie i temi seguono le date (Halloween 30 ott – 1 nov, Black Friday dal venerdì al lunedì dopo il quarto giovedì di novembre, Natale 1 – 25 dic, Befana 5 – 6 gen, Monza nel weekend del GP d'Italia). Con Black Friday, Natale, Befana e Monza c'è lo sconto del Premium se nel negozio c'è l'offerta con lo stesso nome. Gli utenti possono spegnerli dal Profilo.</p>
       {BtHolidays.IDS.map(id => (
         <div key={id} data-admin-holiday={id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 0", borderTop: `1px solid ${C.divider}` }}>
           <HolidayMark id={id} size={20} />
           <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text }}>{HOL[id].name}</span>
-          {chip(!c.off.includes(id) && c.force !== id, "Date", { "data-hol-mode": "auto" }, () => set({ force: c.force === id ? null : c.force, off: c.off.filter(x => x !== id) }))}
-          {chip(c.force === id, "Sempre", { "data-hol-mode": "force" }, () => set({ force: id, off: c.off.filter(x => x !== id) }))}
-          {chip(c.off.includes(id), "Spento", { "data-hol-mode": "off" }, () => set({ force: c.force === id ? null : c.force, off: [...c.off.filter(x => x !== id), id] }))}
+          {chip(!c.off.includes(id) && c.force !== id, "Date", { "data-hol-mode": "auto" }, () => set({ force: c.force === id ? null : c.force, forceAt: c.forceAt, off: c.off.filter(x => x !== id) }))}
+          {chip(c.force === id, "Sempre", { "data-hol-mode": "force" }, () => set({ force: id, forceAt: nowMs(), off: c.off.filter(x => x !== id) }))}
+          {chip(c.off.includes(id), "Spento", { "data-hol-mode": "off" }, () => set({ force: c.force === id ? null : c.force, forceAt: c.forceAt, off: [...c.off.filter(x => x !== id), id] }))}
         </div>
       ))}
+      {/* 27/12: "Sempre" su Halloween, Natale o Befana scade da solo a fine festa (src/logic/holidays.js, forceLive). */}
+      {c.force && !BtHolidays.forceLive(c, nowMs()) && <p data-hol-expired={c.force} style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.5, margin: "10px 0 0" }}>"Sempre" su {HOL[c.force].name} è scaduto con la fine della festa: valgono di nuovo le date. Tocca "Sempre" per riaccenderlo.</p>}
     </div>
   );
 }
@@ -9930,6 +9932,10 @@ function ImagePicker({ id, value, onChange, label = "Allega immagine", changeLab
   );
 }
 
+// 27/12 (Edoardo: "metti nel admin l'obbligo di scrivere minimo mille caratteri"): conta i caratteri veri del contenuto
+// (lettere accentate ed emoji valgono uno), senza gli spazi all'inizio e alla fine.
+const NEWS_MIN_CHARS = 1000;
+const newsChars = s => Array.from(String(s || "").trim()).length;
 function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
   const empty = { title: "", summary: "", cat: "NEWS", author: "Team B&T", image: "", body: "", published: true, premium: false, social: "" };
   const [f, setF] = useState(empty);
@@ -9966,6 +9972,8 @@ function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
   const publish = () => {
     if (!f.title.trim()) { setError("Scrivi almeno un titolo."); return; }
     if (!f.cat.trim()) { setError("Scegli o scrivi una categoria."); return; }
+    const n = newsChars(f.body);
+    if (f.published && n < NEWS_MIN_CHARS) { setError(`Per pubblicare servono almeno ${NEWS_MIN_CHARS} caratteri nel contenuto: ora sono ${n}. Puoi salvarla come bozza.`); return; }
     const body = f.body.trim() || f.summary.trim() || "Articolo pubblicato dalla redazione B&T.";
     const opts = pollOpts.map(o => o.trim()).filter(Boolean);
     if (pollOn && (!pollQ.trim() || opts.length < 2)) { setError("Per il sondaggio servono la domanda e almeno 2 risposte."); return; }
@@ -10012,7 +10020,9 @@ function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
           </div>
         )}
         <label style={aLabel} htmlFor="adText">CONTENUTO</label>
-        <textarea id="adText" value={f.body} onChange={e => set("body", e.target.value)} rows={5} placeholder="Scrivi l'articolo…" style={{ ...aInput, resize: "vertical", lineHeight: 1.5, marginBottom: 12 }} />
+        <textarea id="adText" value={f.body} onChange={e => set("body", e.target.value)} rows={5} placeholder="Scrivi l'articolo…" aria-describedby="adTextCount" style={{ ...aInput, resize: "vertical", lineHeight: 1.5, marginBottom: 6 }} />
+        {/* 27/12 (Edoardo): per pubblicare una notizia servono almeno 1000 caratteri; la bozza si salva anche più corta. */}
+        <p id="adTextCount" data-news-count={newsChars(f.body)} style={{ margin: "0 2px 12px", fontFamily: F_BODY, fontSize: 11.5, fontWeight: 700, color: newsChars(f.body) >= NEWS_MIN_CHARS ? C.green : C.muted }}>{newsChars(f.body)} / {NEWS_MIN_CHARS} caratteri{newsChars(f.body) >= NEWS_MIN_CHARS ? "" : " per pubblicare"}</p>
         {/* 7/11: un post ufficiale si mostra col widget di Instagram o di X (niente copie di foto o testi). */}
         <label style={aLabel} htmlFor="adSocial">POST UFFICIALE (FACOLTATIVO)</label>
         <input id="adSocial" value={f.social} onChange={e => set("social", e.target.value)} placeholder="Link di un post di Instagram o di X" inputMode="url" style={{ ...aInput, marginBottom: 12 }} />
@@ -10068,7 +10078,7 @@ function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
             </div>
             <div style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12.5, color: C.text, lineHeight: 1.3 }}>{a.title}</div>
           </div>
-          <Toggle on={a.published !== false} onChange={v => { setArticles(list => list.map(x => x.id === a.id ? { ...x, published: v } : x)).then(ok => ok && onToast(v ? "Articolo pubblicato" : "Spostato in bozze")); }} label={"Pubblica " + a.title} />
+          <Toggle on={a.published !== false} onChange={v => { if (v && newsChars(a.body) < NEWS_MIN_CHARS) { onToast(`Per pubblicarla servono almeno ${NEWS_MIN_CHARS} caratteri nel contenuto: ora sono ${newsChars(a.body)}`); return; } setArticles(list => list.map(x => x.id === a.id ? { ...x, published: v } : x)).then(ok => ok && onToast(v ? "Articolo pubblicato" : "Spostato in bozze")); }} label={"Pubblica " + a.title} />
           <TrashBtn label={"Elimina " + a.title} onClick={() => remove(a)} />
         </div>
       ))}
@@ -11698,6 +11708,11 @@ function dpBorn(born, now) {
 function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
   const [rk, setRk] = useState(0);
   const k = useDpCount(rk);
+  // 27/12 (Edoardo: "Rivedi nel profilo non fa rivedere la grafica"): Rivedi rifà le animazioni dove sei, senza tornare
+  // in cima alla scheda (prima la scheda nuova ripartiva dall'alto e la grafica sotto si rifaceva fuori vista).
+  const sheetRef = useRef(null), keepTop = useRef(0);
+  const replay = () => { keepTop.current = sheetRef.current ? sheetRef.current.scrollTop : 0; setRk(x => x + 1); };
+  useLayoutEffect(() => { if (rk && sheetRef.current) sheetRef.current.scrollTop = keepTop.current; }, [rk]);
   const row = lastRace && Array.isArray(lastRace.rows) ? lastRace.rows.find(r => r.id === driver.id) || null : null;
   const race = lastRace ? races.find(r => r.id === lastRace.raceId) || null : null;
   const Q = race ? (BtWeekend.quali || []).find(q => q.round === race.round) || null : null;
@@ -11732,7 +11747,7 @@ function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
   const podiumCol = ["#F5B83D", "#C9CDD3", "#CD7F32"], podiumName = ["d'oro", "d'argento", "di bronzo"];
   return (
     <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.75)", zIndex: 600, display: "flex", alignItems: "flex-end" }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div key={rk} data-driver-modal={driver.id} className="scrollcol dp-sheet" style={{ background: DP.sheet, borderRadius: "26px 26px 0 0", width: "100%", maxHeight: "calc(100% - 28px)", position: "relative", fontFamily: F_BODY, color: "#fff" }}>
+      <div key={rk} ref={sheetRef} data-driver-modal={driver.id} className="scrollcol dp-sheet" style={{ background: DP.sheet, borderRadius: "26px 26px 0 0", width: "100%", maxHeight: "calc(100% - 28px)", position: "relative", fontFamily: F_BODY, color: "#fff" }}>
         <div style={{ position: "relative", height: 236, overflow: "hidden", borderRadius: "26px 26px 0 0", background: `linear-gradient(135deg, ${shade(col, .24)} 0%, ${shade(col, .12)} 55%, ${DP.sheet} 100%)` }}>
           <div aria-hidden="true" style={{ position: "absolute", left: -30, top: 0, width: 140, height: "100%", background: col, opacity: .12, transform: "skewX(-24deg)" }} />
           <div className="dp-stripe" aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 60, height: "100%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent)" }} />
@@ -11852,7 +11867,7 @@ function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
           )}
           <div {...up(.9)} style={{ ...up(.9).style, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <span style={{ fontSize: 11, lineHeight: 1.4, color: DP.faint, maxWidth: 230 }}>{STATS_NOTE}. Gara: risultato ufficiale. Qualifica: TracingInsights (FastF1).</span>
-            <button className="press" data-dp-replay="" onClick={() => setRk(x => x + 1)} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", borderRadius: 999, border: "1px solid #2b2b31", background: "transparent", color: "#c9c9cf", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, flexShrink: 0 }}>
+            <button className="press" data-dp-replay="" onClick={replay} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", borderRadius: 999, border: "1px solid #2b2b31", background: "transparent", color: "#c9c9cf", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, flexShrink: 0 }}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>Rivedi
             </button>
           </div>

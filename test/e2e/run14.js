@@ -4,6 +4,7 @@
 // Uso: bash rtest/build.sh && node rtest/run14.js [filtro]      (PAGE=real.html per React vero)
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
 require('./helpers');   // 5/12 (Login nuovo): apre "Continua con email" prima di riempire i campi dell'accesso
+const { fillBody } = require('./helpers');
 // Le notizie, le previsioni, i video e il calendario d'esempio della 2.0 ora stanno su Firebase (Task 6): il Firebase
 // finto parte con quei documenti, così le prove li ritrovano.
 const SEED_20 = require('../fixtures/seed-2.0.json');
@@ -133,7 +134,7 @@ const tests = {
     const { ctx, p } = await open(b); await login(p); await openAdmin(p, 'NEWS');
     await p.fill('#adTitle', 'Notte di Singapore: le chiavi del weekend');
     await tapText(p, '#MarinaBay'); await w(p, 150);
-    await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
+    await fillBody(p, 'Testo della notizia.'); await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
     await search(p, '#marinabay'); const t = await text(p); await ctx.close();
     assert(/Notte di Singapore: le chiavi del weekend/.test(t), 'la notizia con #MarinaBay non si trova cercando l\'hashtag');
   },
@@ -310,7 +311,7 @@ const tests = {
     await p.fill('#adTitle', 'Chi fa la pole a Singapore?');
     await tapText(p, 'Aggiungi un sondaggio'); await w(p, 200);
     await p.fill('#adPollQ', 'Chi fa la pole?'); await p.fill('#adPollO1', 'Leclerc'); await p.fill('#adPollO2', 'Norris');
-    await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
+    await fillBody(p, 'Testo della notizia.'); await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
     await tapText(p, 'Chi fa la pole a Singapore?'); await w(p, 500);
     const t = norm(await text(p)); const n = await p.evaluate(() => document.querySelectorAll('[data-poll-option]').length); await ctx.close();
     assert(/Chi fa la pole\?/.test(t) && n === 2 && /Leclerc/.test(t) && /Norris/.test(t), 'il sondaggio creato dall\'admin non compare nella notizia');
