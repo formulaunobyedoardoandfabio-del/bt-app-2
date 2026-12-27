@@ -44,7 +44,65 @@ const capacitor = () => {
   window.__back = () => { (listeners.backButton || []).forEach(cb => cb({ canGoBack: false })); };
 };
 
+// Notizie finte (come run56) e swipe col mouse sulla riga.
+const art = (id, date) => ({ id, title: 'Notizia ' + id, summary: 'Riassunto ' + id, category: 'GARA', author: 'Team B&T', image: '', published: true, date, content: 'Testo ' + id });
+const NEWS = { 'shared/bt-news': { __arr: [art('uno', '2026-10-07T11:00:00'), art('due', '2026-10-06T11:00:00'), art('tre', '2026-10-05T11:00:00'), art('quattro', '2026-10-04T11:00:00')] } };
+async function swipe(p, id, dx, ms = 240) {
+  const box = await p.evaluate(k => { const e = document.querySelector(`[data-news-item="${k}"]`); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, id);
+  await w(p, 150);
+  await p.mouse.move(box.x, box.y); await p.mouse.down();
+  for (let i = 1; i <= 8; i++) { await p.mouse.move(box.x + dx * i / 8, box.y); await p.waitForTimeout(ms / 8); }
+  await p.mouse.up();
+}
+const listed = p => p.evaluate(() => [...document.querySelectorAll('[data-news-item]')].map(e => e.getAttribute('data-news-item')));
+const activeTab = p => p.evaluate(() => { const b = document.querySelector('[data-nav-tab][aria-current="page"]'); return b ? b.getAttribute('data-nav-tab') : null; });
+const binPhase = p => p.evaluate(() => { const e = document.querySelector('[data-news-bin]'); return e ? e.getAttribute('data-news-bin') : null; });
+const storedHidden = p => p.evaluate(() => JSON.parse(localStorage.getItem('bt_bt-news-hidden') || 'null'));
+
 run({
+  async '(b) notizie: swipe a destra nasconde col cestino, la scheda non cambia, Annulla la riporta'(b) {
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS }, width: 360, height: 740 }); await require('./helpers').login(p);
+    await swipe(p, 'due', 200); await w(p, 160);
+    const mid = { fx: await p.evaluate(() => { const f = document.querySelector('[data-news-row="due"] [data-swipe-fx]'); return f ? f.getAttribute('data-swipe-fx') : null; }), bin: await binPhase(p) };
+    await shot(p, 'notizie-meta');
+    await w(p, 1300);
+    const end = { bin: await binPhase(p), list: await listed(p), tab: await activeTab(p), t: await text(p), kept: await storedHidden(p) };
+    await shot(p, 'notizie-fine');
+    await tapSel(p, '[data-news-undo]'); await w(p, 800);
+    const back = { list: await listed(p), kept: await storedHidden(p), bin: await binPhase(p) }; await ctx.close();
+    assert(mid.fx === 'crumple' && mid.bin === 'crumple', 'a metà: la notizia si accartoccia e sale il cestino: ' + JSON.stringify(mid));
+    assert(end.bin === 'undo' && /Notizia nascosta/.test(end.t) && !end.list.includes('due'), 'nascosta con "Notizia nascosta · Annulla": ' + JSON.stringify(end.bin) + ' ' + end.list);
+    assert(end.tab === 'home', 'lo swipe sulla notizia ha cambiato scheda: ' + end.tab);
+    assert(Array.isArray(end.kept) && end.kept.includes('due'), 'nascosta anche sul telefono (bt-news-hidden): ' + JSON.stringify(end.kept));
+    assert(back.list.includes('due') && Array.isArray(back.kept) && !back.kept.includes('due') && back.bin === null, 'Annulla la rimette: ' + JSON.stringify(back));
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async '(b) notizie: restano nascoste dopo il ricarico, "Mostra le notizie nascoste" le rimette tutte'(b) {
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await require('./helpers').login(p);
+    await swipe(p, 'tre', 200); await w(p, 1500);
+    await swipe(p, 'quattro', 220); await w(p, 1800);
+    await p.reload(); await w(p, 2500);
+    const after = { list: await listed(p), t: await text(p) };
+    await tapSel(p, '[data-news-unhide-all]'); await w(p, 600);
+    const back = { list: await listed(p), kept: await storedHidden(p) }; await ctx.close();
+    assert(after.list.length && !after.list.includes('tre') && !after.list.includes('quattro'), 'dopo il ricarico sono tornate: ' + after.list);
+    assert(/Mostra le notizie nascoste \(2\)/.test(after.t), 'manca "Mostra le notizie nascoste (2)"');
+    assert(back.list.includes('tre') && back.list.includes('quattro') && Array.isArray(back.kept) && !back.kept.length, 'non le rimette tutte: ' + JSON.stringify(back));
+    assert(!errs.length, errs.join(' | '));
+  },
+
+  async '(d) notizie con "Rimuovi animazioni": nascosta subito, subito "Annulla"'(b) {
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS }, reducedMotion: 'reduce' }); await require('./helpers').login(p);
+    await swipe(p, 'due', 200); await w(p, 250);
+    const st = { bin: await binPhase(p), list: await listed(p), ball: await p.evaluate(() => document.querySelectorAll('[data-news-bin] svg[width="64"]').length) };
+    await tapSel(p, '[data-news-undo]'); await w(p, 250);
+    const back = await listed(p); await ctx.close();
+    assert(st.bin === 'undo' && !st.list.includes('due') && st.ball === 0, 'fine subito: ' + JSON.stringify(st));
+    assert(back.includes('due'), 'Annulla subito: ' + back);
+    assert(!errs.length, errs.join(' | '));
+  },
+
   async '(a) eliminazione: password sbagliata = errore subito; giusta = cestino e conto; Annulla la riporta e non si cancella niente'(b) {
     const S = delServer();
     const { ctx, p, errs } = await open(b, { routes: S.routes, width: 360, height: 740 });

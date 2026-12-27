@@ -33,6 +33,11 @@
 .ck-bite { transform-box: fill-box; transform-origin: center; transform: scale(0); transition: transform .12s ease-out; }
 .ck-bite.on { transform: scale(1); }
 
+/* La corsia d'oro del salvataggio ora è a destra (a sinistra si salva, a destra si nasconde). */
+.pit-lane.right { align-items: flex-end; padding-left: 0; padding-right: 16px; background: linear-gradient(270deg, color-mix(in srgb, #F5B83D 34%, #2A1F08), #2A1F08 60%); }
+.pit-lane.right.done { background: linear-gradient(270deg, #1C1D24, #18181C); }
+.pit-lane.right .pit-lbl { text-align: right; transform-origin: right; }
+
 @media (prefers-reduced-motion: reduce) {
   .cst-anim { animation: none !important; transition: none !important; }
   .cst-soft { animation: cst-quick .15s ease-out both !important; }

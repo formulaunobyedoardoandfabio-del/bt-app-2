@@ -86,6 +86,7 @@ import TerminalRun from "./logic/terminal-run";
 const { createTerminal } = TerminalRun;
 import AutoNews from "./logic/auto-news";
 import Lang from "./logic/lang";   // 20/12: lingua it/en (Login, pagina articolo, Notizie)
+import { PaperBall, BinGlyph, UndoGlyph } from "./ui/cestino";   // 27/12: cestino, pallina e Annulla (designs "Cestino animato")
 import NewsI18n from "./logic/news-i18n";
 import { createNewsTranslate } from "./services/news-translate";   // 20/12: notizie in inglese (api/news-translate.js)
 import FantaPrices from "./logic/fanta-prices";
@@ -2832,8 +2833,9 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   useEffect(() => () => { alive.current = false; timers.current.forEach(clearTimeout); }, []);
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
   const eff = d => { const v = Math.max(0, d); return v <= PIT_MAX ? v : PIT_MAX + (v - PIT_MAX) * .25; };
-  const shown = dx > 0 ? eff(dx) : dx;
-  const ready = shown >= PIT_TH;
+  const sv = dx < 0 ? eff(-dx) : 0;               // 27/12: a sinistra si salva (quanto della corsia d'oro)
+  const shown = dx < 0 ? -sv : dx;
+  const ready = sv >= PIT_TH;
   const readyWas = useRef(false);
   useEffect(() => { if (ready && !readyWas.current) fx.buzz("select"); readyWas.current = ready; }, [ready]);
   const saveBtn = () => ref.current && ref.current.querySelector("[data-save-btn]");
@@ -2875,7 +2877,8 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   };
   const springBack = from => {
     const c = cardRef.current; if (!c || !c.animate || prefersReduced()) return;
-    c.animate([{ transform: `translateX(${from}px)` }, { transform: "translateX(-8px)", offset: .6 }, { transform: "translateX(2px)", offset: .82 }, { transform: "translateX(0)" }], { duration: 420, easing: "cubic-bezier(.3,.7,.3,1)" });
+    const o = from > 0 ? 1 : -1;
+    c.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${-8 * o}px)`, offset: .6 }, { transform: `translateX(${2 * o}px)`, offset: .82 }, { transform: "translateX(0)" }], { duration: 420, easing: "cubic-bezier(.3,.7,.3,1)" });
   };
   const wiggle = () => { const bm = saveBtn(); if (bm && bm.animate && !prefersReduced()) bm.animate([{ transform: "rotate(0)" }, { transform: "rotate(-14deg)" }, { transform: "rotate(10deg)" }, { transform: "rotate(0)" }], { duration: 380 }); };
   const down = e => { if (effect || (e.button != null && e.button > 0) || (e.target.closest && e.target.closest("[data-save-btn]"))) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, h: null }; dragged.current = false; };
@@ -2891,18 +2894,24 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   };
   const up = e => {
     const s = st.current; st.current = null;
-    const last = dx > 0 ? eff(dx) : dx; setDx(0);
+    const last = shown; setDx(0);
     if (!s || !s.h) return;
     const width = (ref.current && ref.current.offsetWidth) || 360;
-    const ddx = e.clientX - s.x, dir = eff(ddx) >= PIT_TH ? "right" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
-    if (dir === "right") {
+    // 27/12: a sinistra si salva (pistola dei box), a destra si nasconde (oltre 110 px come nel design, o di slancio)
+    const ddx = e.clientX - s.x, dir = eff(-ddx) >= PIT_TH ? "left" : ddx > 110 ? "right" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
+    if (dir === "left") {
       springBack(last);
       if (saved) { wiggle(); if (onSave) onSave(id); return; }   // "Già tra i preferiti"
       fx.play("clack"); fx.buzz("medium");
       if (onSave) onSave(id);
       pitStop((e.timeStamp - s.t) / 1000);
-    } else if (dir === "left") { setEffect("smoke"); fx.buzz("light"); later(() => { if (onHide) onHide(id); }, 700); }
-    else if (last > 0) springBack(last);
+    } else if (dir === "right") {
+      // la notizia si accartoccia (0,5 s); l'App la toglie a 520 ms e fa cadere la pallina nel cestino (NewsBinFx)
+      const box = ref.current ? ref.current.getBoundingClientRect() : null;
+      if (!onHide || onHide(id, box) === false) { springBack(last); return; }
+      fx.buzz("light");
+      if (!prefersReduced()) { setEffect("crumple"); later(() => setEffect(null), 1500); }
+    } else if (last !== 0) springBack(last);
   };
   const cancel = () => { st.current = null; setDx(0); };
   const tapSave = () => {
@@ -2912,42 +2921,65 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
     pitStop(.4);
   };
   const key = e => { if (e.key && e.key.toLowerCase() === "s" && !saved && !e.target.closest("input,textarea")) tapSave(); };
-  const lane = shown > 0;
+  const lane = sv > 0;
   return (
     <div ref={ref} data-news-row={id} data-swipe-own="" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={key}
       onClickCapture={e => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false; } }}
       style={{ position: "relative", touchAction: "pan-y" }}>
       {lane && (
-        <div aria-hidden="true" className={"pit-lane" + (saved ? " done" : "") + (ready ? " ready" : "")}>
+        <div aria-hidden="true" className={"pit-lane right" + (saved ? " done" : "") + (ready ? " ready" : "")}>
           <div className="pit-ring">
             <svg viewBox="0 0 46 46" width="46" height="46">
               <circle cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
-              <circle ref={ringRef} cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset={132 * (1 - Math.min(1, shown / PIT_TH))} transform="rotate(-90 23 23)" />
-              <g ref={rimRef} transform={`rotate(${shown * 2.6} 23 23)`}><circle cx="23" cy="23" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />{[0, 72, 144, 216, 288].map(a => <path key={a} d="M23 23l0 -12" transform={`rotate(${a} 23 23)`} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />)}<polygon points="23,18.5 26.9,20.75 26.9,25.25 23,27.5 19.1,25.25 19.1,20.75" fill="currentColor" /></g>
+              <circle ref={ringRef} cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset={132 * (1 - Math.min(1, sv / PIT_TH))} transform="rotate(-90 23 23)" />
+              <g ref={rimRef} transform={`rotate(${-sv * 2.6} 23 23)`}><circle cx="23" cy="23" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />{[0, 72, 144, 216, 288].map(a => <path key={a} d="M23 23l0 -12" transform={`rotate(${a} 23 23)`} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />)}<polygon points="23,18.5 26.9,20.75 26.9,25.25 23,27.5 19.1,25.25 19.1,20.75" fill="currentColor" /></g>
             </svg>
           </div>
           <span className="pit-lbl">{saved ? (ready ? "Già salvata" : "Già nei preferiti") : ready ? "Rilascia!" : "Salva"}</span>
         </div>
       )}
-      {dx < 0 && (
-        <div aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "flex-end", padding: "0 18px", background: "rgba(255,255,255,.05)", gap: 8 }}>
-          <Icon name="close" size={16} color={C.muted} />
-          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.muted }}>NASCONDI</span>
+      {dx > 0 && (
+        <div aria-hidden="true" data-hide-lane="" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", gap: 8, paddingLeft: 18, background: "#3a0d12", opacity: Math.min(1, dx / 90) }}>
+          <BinGlyph color="#ff8a93" />
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, letterSpacing: .7, color: "#ff8a93" }}>{tl("news.hideLane", "NASCONDI")}</span>
         </div>
       )}
-      <div ref={cardRef} className={effect === "smoke" ? "row-out" : undefined} style={{ position: "relative", transform: shown ? `translateX(${shown}px)` : undefined }}>
+      <div ref={cardRef} data-swipe-fx={effect === "crumple" ? "crumple" : undefined} className={effect === "crumple" ? "cst-anim" : undefined} style={{ position: "relative", transformOrigin: "50% 50%", transform: shown ? `translateX(${shown}px)` : undefined, animation: effect === "crumple" ? "nh-crumple .5s cubic-bezier(.55,0,.45,1) forwards" : undefined }}>
         {onToggle && <SaveBtn a={{ id, title }} saved={saved} onToggle={tapSave} style={{ top: 8, right: 24 }} />}
         {children}
       </div>
       {effect === "gun" && <div ref={gunRef} data-swipe-fx="gun" aria-hidden="true" className="pit-gun"><PitGunSvg /></div>}
       {badge != null && <div className="pit-badge" data-save-badge="" aria-hidden="true">Salvata <span>{badge.toFixed(1).replace(".", ",")} s</span></div>}
-      {effect === "smoke" && (
-        <div data-swipe-fx="smoke" aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", pointerEvents: "none", zIndex: 3 }}>
-          {[[14, 60, 0], [32, 40, 60], [52, 64, 120], [70, 38, 40], [86, 58, 160]].map(([x, y, d], i) => (
-            <span key={i} className="smoke-puff" style={{ position: "absolute", left: x + "%", top: y + "%", width: 54, height: 54, marginLeft: -27, marginTop: -27, borderRadius: "50%", background: "radial-gradient(circle, rgba(200,200,206,.55), rgba(200,200,206,0) 70%)", animationDelay: d + "ms" }} />
-          ))}
-        </div>
-      )}
+    </div>
+  );
+}
+
+// 27/12 (design "Notizie: scorri per nascondere"): il cestino che sale dal fondo, la pallina della notizia che ci cade
+// dentro (coperchio aperto, colpo), poi il cestino diventa la pillola "Notizia nascosta · Annulla"; con Annulla la
+// pallina risale al suo posto. fx: { phase: crumple | drop | undo | rise, cy (centro della riga), dy }; bottom: sopra
+// la barra delle schede (come gli avvisi).
+function NewsBinFx({ fx: f, bottom, onUndo }) {
+  const ph = f.phase, RM = prefersReduced();
+  const ball = !RM && (ph === "drop" || ph === "rise");
+  const pill = { display: "flex", alignItems: "center", gap: 14, minHeight: 52, padding: "0 6px 0 18px", borderRadius: 999, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 10px 30px rgba(0,0,0,.6)" };
+  return (
+    <div data-news-bin={ph} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, pointerEvents: "none", zIndex: 790, overflow: "hidden" }}>
+      {ball && <PaperBall size={64} accent="rgba(39,244,210,.6)" className="cst-anim" style={{ position: "absolute", left: "50%", marginLeft: -32, top: f.cy - 32, "--dy": f.dy + "px", animation: ph === "rise" ? "nh-rise .45s cubic-bezier(.22,1,.36,1) forwards" : "nh-drop .6s cubic-bezier(.5,0,.75,0) forwards" }} />}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom, display: "flex", justifyContent: "center" }}>
+        {(ph === "crumple" || ph === "drop") && (
+          <div className="cst-anim" style={{ animation: "cst-binin .35s cubic-bezier(.23,1,.32,1) both" }}>
+            <div className="cst-anim" style={{ width: 60, height: 60, borderRadius: "50%", border: `1px solid ${C.border}`, background: C.card, display: "grid", placeItems: "center", boxShadow: "0 10px 30px rgba(0,0,0,.6)", color: C.text, animation: ph === "drop" ? "cst-thud .35s .5s both" : "none" }}>
+              <BinGlyph lid={ph === "drop" ? "cst-lid .8s both" : "none"} />
+            </div>
+          </div>
+        )}
+        {ph === "undo" && (
+          <div role="status" className="cst-soft" style={{ ...pill, pointerEvents: "auto", animation: "cst-fade .3s both" }}>
+            <span style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.text }}>{tl("news.hidden", "Notizia nascosta")}</span>
+            <button type="button" className="press" data-news-undo="" onClick={onUndo} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 16px", borderRadius: 999, border: 0, background: "#fff", color: "#000", fontFamily: F_BODY, fontWeight: 700, fontSize: 13 }}><UndoGlyph size={14} sw={2.4} />{tl("news.undo", "Annulla")}</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -3069,6 +3101,19 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
   const published = articles.filter(a => a.published !== false);
   const visible = published.filter(a => !hidden.includes(a.id));   // notizie nascoste con lo swipe (G11)
   const hiddenCount = published.length - visible.length;
+  // 27/12 (design "Notizie: scorri per nascondere"): nascosta o rimessa una notizia, le altre scivolano al loro posto
+  // (0,35 s, solo transform). Le posizioni si leggono a ogni disegno; si anima solo quando cambia hiddenCount.
+  const newsListRef = useRef(null), rowTops = useRef({}), hidWas = useRef(hiddenCount);
+  useLayoutEffect(() => {
+    const root = newsListRef.current; if (!root) return;
+    const move = hidWas.current !== hiddenCount && !prefersReduced(), next = {};
+    hidWas.current = hiddenCount;
+    root.querySelectorAll("[data-news-row]").forEach(el => {
+      const k = el.getAttribute("data-news-row"), top = el.offsetTop, was = rowTops.current[k]; next[k] = top;
+      if (move && was != null && was !== top && el.animate) el.animate([{ transform: `translateY(${was - top}px)` }, { transform: "none" }], { duration: 350, easing: "cubic-bezier(.23,1,.32,1)" });
+    });
+    rowTops.current = next;
+  });
   const byTag = tagFilter ? visible.filter(a => articleTags(a).some(t => t.key === tagFilter.key)) : visible;
   const bySaved = savedOnly ? byTag.filter(a => saved.includes(a.id)) : byTag;
   // 14/11: i salvati a piastrelle come il Garage, o a lista; la scelta resta su questo telefono.
@@ -3203,7 +3248,7 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       {pitSwipe /* 1/11: al posto del riquadro di Instagram (che resta nel Profilo) */}
 
       {savedOnly && !nq && savedView === "griglia" && rest.length > 0 ? <SavedTiles items={rest} onOpen={onOpenArticle} /> : (
-      <div data-news-list="list" data-news-shown={restShown.length}>
+      <div ref={newsListRef} data-news-list="list" data-news-shown={restShown.length}>
       {restShown.map((a, i) => (
         <SwipeRow key={a.id} id={a.id} title={a.title} saved={saved.includes(a.id)} onToggle={onToggleSave} onSave={onSwipeSave} onHide={onHide}>
         <button className={pg.from >= 0 && i >= pg.from ? "press news-in" : "press"} data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ ...(pg.from >= 0 && i >= pg.from ? { animationDelay: (i - pg.from) * 90 + "ms" } : null), scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
@@ -3228,8 +3273,8 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       </div>
       )}
       {hiddenCount > 0 && (
-        <p data-hidden-footer="" style={{ margin: "0 16px 18px", fontFamily: F_BODY, fontSize: 12, color: C.dim, textAlign: "center" }}>
-          Notizie nascoste: {hiddenCount} · <button className="press" onClick={() => onUnhideAll && onUnhideAll()} style={{ display: "inline", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.accentInk, textDecoration: "underline" }}>Mostra</button>
+        <p data-hidden-footer={hiddenCount} style={{ margin: "0 16px 18px", textAlign: "center" }}>
+          <button className="press" data-news-unhide-all="" onClick={() => onUnhideAll && onUnhideAll()} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", fontFamily: F_BODY, fontWeight: 700, fontSize: 12.5, color: C.accentInk, textDecoration: "underline" }}>{tl("news.showHidden", "Mostra le notizie nascoste ({n})", { n: hiddenCount })}</button>
         </p>
       )}
 
@@ -11974,6 +12019,7 @@ const cleanPremium = v => {
 const LEGACY_PLAY_KEY = "bt-legacy-play", LEGACY_PLAY_MS = 7 * 864e5, PLAY_GRACE_MS = 3 * 864e5;
 const legacyPlayOk = (s, em, now) => !(s && s.em === em && Number.isFinite(s.at)) || now < s.at + LEGACY_PLAY_MS;
 // Dati dell'account che restano anche sul telefono: uscendo dall'account non tornano quelli di serie.
+const NEWS_HIDDEN_KEY = "bt-news-hidden";   // 27/12: notizie nascoste sul telefono
 const PHONE_KEYS =["theme", "sounds", "haptics", "look"];
 const NOT_SAVED = "Non salvato: controlla la connessione e riprova.";
 // 13/12 (QA 4): notifica dell'admin in tempo scaduto (senza rete): Firestore la tiene e la scrive quando la rete torna.
@@ -12810,7 +12856,11 @@ function App() {
   const [adventDone, setAdventDone] = useState(() => { const v = local.get("bt-advent-2026"); return Array.isArray(v) && new Set(v.filter(n => Number.isInteger(n) && n >= 1 && n <= 24)).size === 24; });
   const [trophyNotice, setTrophyNotice] = useState(null);         // avviso "Trofeo sbloccato"
   const trophyTimer = useRef(null);
-  const [hidden, setHidden] = useState(USER_INIT.hidden);
+  // 27/12: le notizie nascoste restano anche sul telefono (bt-news-hidden), per l'ospite come per chi ha un account.
+  const [hidden, setHidden] = useState(() => { const v = local.get(NEWS_HIDDEN_KEY); return Array.isArray(v) ? v.filter(x => typeof x === "string" || Number.isFinite(x)).slice(-200) : USER_INIT.hidden; });
+  useEffect(() => { local.set(NEWS_HIDDEN_KEY, hidden); }, [hidden]);
+  const [binFx, setBinFx] = useState(null);   // 27/12: cestino delle notizie (NewsBinFx)
+  const binT = useRef([]);
   const [themeOpen, setThemeOpen] = useState(false);
   const [helmetOpen, setHelmetOpen] = useState(false);
   const [picker, setPicker] = useState(null); // 'team' | 'driver'
@@ -13755,11 +13805,33 @@ function App() {
     setSaved(s => [id, ...s]);
     showToast("Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => s.filter(x => x !== id)) });
   };
-  const hideArticle = (id) => {
-    if (userDataWait()) return;
-    setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
-    showToast("Notizia nascosta");
+  // 27/12 (design "Notizie: scorri per nascondere"): swipe a destra. La riga si accartoccia (SwipeRow), a 520 ms sparisce
+  // e la pallina cade nel cestino, a 1150 ms il cestino diventa "Notizia nascosta · Annulla", che resta fino a 5,5 s.
+  // box: il riquadro della riga (per far partire la pallina da lì). false = non nascosta (dati dell'account in arrivo).
+  const hideArticle = (id, box) => {
+    if (userDataWait()) return false;
+    binT.current.forEach(clearTimeout); binT.current = [];
+    const at = (ms, fn) => binT.current.push(setTimeout(fn, ms));
+    const add = () => setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
+    setToast(null);
+    if (prefersReduced() || !box) { add(); setBinFx({ id, phase: "undo" }); at(5000, () => setBinFx(null)); return true; }
+    const root = document.querySelector("[data-app-root]") || document.body, r = root.getBoundingClientRect();
+    const cy = box.top + box.height / 2 - r.top, binCy = r.height - binBottom - 30;
+    setBinFx({ id, phase: "crumple", cy, dy: binCy - cy });
+    at(520, () => { add(); setBinFx(f => f && { ...f, phase: "drop" }); });
+    at(1150, () => setBinFx(f => f && { ...f, phase: "undo" }));
+    at(5500, () => setBinFx(null));
+    return true;
   };
+  const unhideLast = () => {
+    const f = binFx; if (!f) return;
+    binT.current.forEach(clearTimeout); binT.current = [];
+    const back = () => { setHidden(h => h.filter(x => x !== f.id)); setBinFx(null); };
+    if (prefersReduced() || f.cy == null) { back(); return; }
+    setBinFx({ ...f, phase: "rise" });
+    binT.current.push(setTimeout(back, 450));
+  };
+  useEffect(() => () => binT.current.forEach(clearTimeout), []);
   const openSaved = () => { if (guest) { needLogin(SAVE_NEEDS_ACCOUNT); return; } setTagFilter(null); setSavedOnly(true); setTab("home"); setView("tab"); };
 
   // Pubblica (o salva in bozza) una notizia in shared/bt-news. Restituisce true se è salvata: solo allora il modulo
@@ -15604,6 +15676,7 @@ function App() {
   };
   const showTopHeader = view === "tab" && !offMode;
   const showBottomNav = view === "tab" && !offMode;
+  const binBottom = showBottomNav && adH > 0 ? 104 + adH + AD_GAP : 104;   // 27/12: il cestino delle notizie, dove stanno gli avvisi
   // 13/12: menù della pressione lunga sulle schede. Ogni riga è una scorciatoia a una cosa che la pagina ha già: o apre
   // la stessa pagina dell'App (stessi controlli di Premium e di accesso), o tocca lo stesso bottone che c'è nella
   // scheda (stessi blocchi di prima), aspettando che la scheda sia montata.
@@ -15678,7 +15751,7 @@ function App() {
   };
 
   return shell(
-      <div data-bg={pageBg || undefined} data-retro={unlocks.includes("retro") ? "" : undefined} data-pro={isPremium ? "on" : "off"} style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative", background: pageBg && PAGE_BG[pageBg] ? PAGE_BG[pageBg] : undefined, transition: "background .3s" }}>
+      <div data-app-root="" data-bg={pageBg || undefined} data-retro={unlocks.includes("retro") ? "" : undefined} data-pro={isPremium ? "on" : "off"} style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative", background: pageBg && PAGE_BG[pageBg] ? PAGE_BG[pageBg] : undefined, transition: "background .3s" }}>
         {showTopHeader && <TopHeader onLaunch={ok => { if (ok) { setLaunchFx(nowMs()); setTimeout(() => setLaunchFx(0), 800); psEgg("launch"); } else showToast("Anti-stallo: tieni premuto il logo per 3 secondi"); }} trialDays={trialActive ? trialDaysLeft(trial) : 0} isPremium={isPaid} unread={unreadCount} onPremium={() => setPremiumOpen(true)} onBell={() => setView("notifiche")} onProfile={() => { setView("profilo"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} helmet={helmet} onTrack={isDemoLive(live) || !!sessionNow(realLiveRace, nowMs())} onLogoEgg={() => setEggFound(true)} holiday={holiday} />}
         {showTopHeader && offline && <div role="status" data-offline="" style={{ margin: "-6px 16px 10px", padding: "8px 12px", borderRadius: 10, background: "rgba(231,179,76,.12)", border: "1px solid rgba(231,179,76,.35)", fontFamily: F_BODY, fontSize: 12, color: C.text, lineHeight: 1.4, flexShrink: 0 }}>{OFFLINE_LINE} <button type="button" className="press" data-offline-open="" onClick={() => { setOffPick(true); setOffTry("idle"); fx.play("tick"); }} style={{ padding: "6px 0", minHeight: 32, background: "none", border: "none", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.gold, textDecoration: "underline" }}>Cosa puoi fare senza rete</button></div>}
         <div ref={swipeBoxRef} data-tab-swipe={showBottomNav ? "" : undefined} className={launchFx ? "ps-launch-zoom" : undefined} style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}
@@ -15756,6 +15829,7 @@ function App() {
         {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
         {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}
+        {binFx && <NewsBinFx fx={binFx} bottom={binBottom} onUndo={unhideLast} />}
         {notice && !ssOpen && <LiveNotice n={notice} onClose={nextNotice} />}
         {trophyNotice && <TrophyNotice n={trophyNotice} />}
         {dropN && view !== "notifiche" && <DropNotice key={dropN.id} n={dropN} onClose={() => setDropN(null)} onOpen={() => { setDropN(null); setView("notifiche"); }} />}

@@ -105,6 +105,11 @@ const STR = {
   "art.liked": "Did you like it?",
   "art.likedSub": "Share it or download it as an image.",
   "art.shareBtn": "SHARE",
+  // ── Notizie: scorri a destra per nascondere (27/12) ──
+  "news.hideLane": "HIDE",
+  "news.hidden": "Story hidden",
+  "news.undo": "Undo",
+  "news.showHidden": "Show hidden stories ({n})",
   // ── Pit Stop Challenge (Garage, PitStopGame) ──
   "pit.back": "Back",
   "pit.goal": "Goal: under {t} s",
