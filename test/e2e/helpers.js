@@ -248,4 +248,9 @@ function fakePlayVerify({ email = 'a@b.it', until = Date.parse('2027-12-31T00:00
   return { calls, routes };
 }
 
-module.exports = { EXE, PAGE, NOW, open, w, waitDeleteWindow, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi, fakePlayVerify };
+// 27/12: per pubblicare una notizia dal Pannello Admin servono almeno 1000 caratteri nel contenuto. longBody(testo)
+// allunga un testo di prova oltre quel minimo (il testo dato resta all'inizio); fillBody lo scrive nel modulo.
+const longBody = (start = 'Testo della notizia.') => { let s = start; while (Array.from(s).length < 1100) s += ' Altre righe di prova per arrivare ai mille caratteri della notizia.'; return s; };
+const fillBody = (p, start) => p.fill('#adText', longBody(start));
+
+module.exports = { EXE, PAGE, NOW, open, w, waitDeleteWindow, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi, fakePlayVerify, longBody, fillBody };
