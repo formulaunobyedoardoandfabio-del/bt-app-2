@@ -87,15 +87,15 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'swipe su una notizia: salva o nasconde, la scheda non cambia'(b) {
+  async 'swipe su una notizia: salva o nasconde, la scheda non cambia'(b) {   // 27/12: a destra nasconde
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
     const at = await centerOf(p, '[data-news-item="due"]');
-    await drag(p, at, -200);
+    await drag(p, at, 200);
     const t = await activeTab(p);
     const fx = await p.evaluate(() => { const f = document.querySelector('[data-news-row="due"] [data-swipe-fx]'); return f ? f.getAttribute('data-swipe-fx') : null; });
     await ctx.close();
     assert(t === 'home', 'swipe sulla notizia: la scheda è cambiata in ' + t);
-    assert(fx === 'smoke', 'la notizia non si nasconde: ' + fx);
+    assert(fx === 'crumple', 'la notizia non si nasconde: ' + fx);
     assert(!errs.length, errs.join(' | '));
   },
 

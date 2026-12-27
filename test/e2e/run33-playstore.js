@@ -204,7 +204,7 @@ run({
     const before = Object.values(await docs(p)).filter(d => d && d.user === 'fabio@b.it' && d.stars).length;
     await tapText(p, 'Elimina account'); await w(p, 300);
     const warn = await text(p);
-    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 1500);
+    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 1500);
     const after = Object.keys(await docs(p)).filter(k => /^shared\/bt-feedback-/.test(k)); await ctx.close();
     assert(/le segnalazioni e i feedback che hai inviato/.test(warn), 'la conferma non dice che si cancellano anche i feedback');
     assert(before === 1, 'feedback non salvato prima dell\'eliminazione');

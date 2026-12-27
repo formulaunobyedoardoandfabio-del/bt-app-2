@@ -537,7 +537,11 @@ function createAccount({
   // tutto, Stripe compreso, e l'account di Authentication per ultimo); se il server non c'è, l'app fa da sé come prima:
   // pulizie dei Task 8 e 9, resets/<email>, users/<email>, l'account Authentication. Se un passo fallisce prima del
   // profilo, il profilo resta. Alla fine i dati del telefono.
-  async function deleteAccount(pw) {
+  // 27/12 (design "Pagina che finisce nel cestino"): la conferma (password, o Google/GitHub) si fa subito, al tocco su
+  // Elimina, e non cancella niente; l'eliminazione vera parte solo dopo i 5 secondi con Annulla (deleteAccount con
+  // { confirmed: true }, entro 4 minuti dalla conferma dello stesso account: poi Firebase la chiederebbe di nuovo).
+  let delOk = null;   // { em, at } dell'ultima conferma riuscita
+  async function delPrep(pw) {
     const u = current;
     if (!u) throw mkErr("not-found");
     const auth = await needAuth();
@@ -555,7 +559,19 @@ function createAccount({
         try { await fbUser.reauthenticateWithCredential(credential(u.email, pw)); } catch (e) { throw authErr(e); }
       }
     };
+    return { u, auth, fbUser, viaSocial, confirm };
+  }
+  async function confirmDelete(pw) {
+    const { u, confirm } = await delPrep(pw);
+    delOk = null;
     await confirm();
+    delOk = { em: u.email, at: Date.now() };
+  }
+  async function deleteAccount(pw, opts) {
+    const { u, auth, fbUser, viaSocial, confirm } = await delPrep(pw);
+    const fresh = !!(opts && opts.confirmed) && !!delOk && delOk.em === u.email && Date.now() - delOk.at < 4 * 60000;
+    delOk = null;
+    if (!fresh) await confirm();
     let tok = null;
     if (server) { try { tok = fbUser.getIdToken ? await fbUser.getIdToken() : null; } catch (e) { tok = null; } }
     const done = tok ? await server.remove(tok) : null;
@@ -665,7 +681,7 @@ function createAccount({
   }
 
   return {
-    login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount),
+    login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount), confirmDelete: op(confirmDelete),
     start, retry, reload, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
     loginWith: op(loginWith), completeSocial: op(completeSocial), cancelSocial: op(cancelSocial), signInMethod,
     socialAvailable: () => !!(social && social.available && social.available()),

@@ -34,10 +34,13 @@ const withTimeout = (p, ms) => Promise.race([Promise.resolve(p), new Promise((_,
 // test: true/false oppure una funzione (1/11: annunci di prova per gli admin, che si sa chi sono solo dopo l'accesso).
 // minor (14/11): true se chi usa l'app ha meno di 18 anni ("Su di te"). Allora ogni richiesta chiede annunci non
 // personalizzati (npa), come vuole il regolamento UE sui servizi digitali (art. 28: niente profilazione ai minori).
-function createAds({ plugin = () => null, test = false, now = () => Date.now(), onBanner = () => {}, minor = () => false } = {}) {
+// npa (27/12, banner dei cookie): true se chi usa l'app non ha scelto "Accetta" (No grazie o nessuna scelta): allora
+// anche gli annunci per gli adulti si chiedono non personalizzati.
+function createAds({ plugin = () => null, test = false, now = () => Date.now(), onBanner = () => {}, minor = () => false, npa = () => false } = {}) {
   const isTest = () => { try { return typeof test === "function" ? !!test() : !!test; } catch (e) { return true; } };
   const isMinor = () => { try { return !!minor(); } catch (e) { return true; } };   // controllo rotto: prudenza
-  const kid = o => (isMinor() ? { ...o, npa: true } : o);
+  const noPers = () => { try { return !!npa(); } catch (e) { return true; } };
+  const kid = o => (isMinor() || noPers() ? { ...o, npa: true } : o);
   const startedAt = now();
   let readyP = null, privacy = false;
   function ready() {

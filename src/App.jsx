@@ -87,6 +87,7 @@ const { createTerminal } = TerminalRun;
 import AutoNews from "./logic/auto-news";
 import Lang from "./logic/lang";   // 20/12: lingua it/en (Login, pagina articolo, Notizie)
 import Motion from "./logic/motion";   // 27/12: molle delle animazioni (barre della password, spina della rete)
+import { PaperBall, BinGlyph, UndoGlyph } from "./ui/cestino";   // 27/12: cestino, pallina e Annulla (designs "Cestino animato")
 import NewsI18n from "./logic/news-i18n";
 import { createNewsTranslate } from "./services/news-translate";   // 20/12: notizie in inglese (api/news-translate.js)
 import FantaPrices from "./logic/fanta-prices";
@@ -657,7 +658,7 @@ const Billing = createBilling({ plugin: () => (isNativeApp() ? capPlugin("Native
 // 14/11 (Prompt 1, minori): meno di 18 anni secondo "Su di te" → annunci non personalizzati (src/services/ads.js).
 // Con solo l'anno di nascita, chi compie 18 anni quest'anno conta ancora come minore (prudenza). Ospite: età non nota.
 let adsMinor = false;
-const Ads = createAds({ plugin: adMobPlugin, test: () => ADMOB_TEST || adsTestForAdmin, now: nowMs, onBanner: h => adBannerBus.set(h), minor: () => adsMinor });
+const Ads = createAds({ plugin: adMobPlugin, test: () => ADMOB_TEST || adsTestForAdmin, now: nowMs, onBanner: h => adBannerBus.set(h), minor: () => adsMinor, npa: () => !consentAll() });   // 27/12: senza "Accetta" ai cookie, annunci non personalizzati
 // Una finestra aperta sopra l'app (role="dialog", aria-modal o un livello a tutto schermo): il banner nativo, disegnato
 // da Android sopra la pagina, coprirebbe i suoi tasti. Solo nell'APK (on).
 const overlayOpen = () => [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], [style*="inset: 0"]')]
@@ -3016,8 +3017,9 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   useEffect(() => () => { alive.current = false; timers.current.forEach(clearTimeout); }, []);
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
   const eff = d => { const v = Math.max(0, d); return v <= PIT_MAX ? v : PIT_MAX + (v - PIT_MAX) * .25; };
-  const shown = dx > 0 ? eff(dx) : dx;
-  const ready = shown >= PIT_TH;
+  const sv = dx < 0 ? eff(-dx) : 0;               // 27/12: a sinistra si salva (quanto della corsia d'oro)
+  const shown = dx < 0 ? -sv : dx;
+  const ready = sv >= PIT_TH;
   const readyWas = useRef(false);
   useEffect(() => { if (ready && !readyWas.current) fx.buzz("select"); readyWas.current = ready; }, [ready]);
   const saveBtn = () => ref.current && ref.current.querySelector("[data-save-btn]");
@@ -3059,7 +3061,8 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   };
   const springBack = from => {
     const c = cardRef.current; if (!c || !c.animate || prefersReduced()) return;
-    c.animate([{ transform: `translateX(${from}px)` }, { transform: "translateX(-8px)", offset: .6 }, { transform: "translateX(2px)", offset: .82 }, { transform: "translateX(0)" }], { duration: 420, easing: "cubic-bezier(.3,.7,.3,1)" });
+    const o = from > 0 ? 1 : -1;
+    c.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${-8 * o}px)`, offset: .6 }, { transform: `translateX(${2 * o}px)`, offset: .82 }, { transform: "translateX(0)" }], { duration: 420, easing: "cubic-bezier(.3,.7,.3,1)" });
   };
   const wiggle = () => { const bm = saveBtn(); if (bm && bm.animate && !prefersReduced()) bm.animate([{ transform: "rotate(0)" }, { transform: "rotate(-14deg)" }, { transform: "rotate(10deg)" }, { transform: "rotate(0)" }], { duration: 380 }); };
   const down = e => { if (effect || (e.button != null && e.button > 0) || (e.target.closest && e.target.closest("[data-save-btn]"))) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, h: null }; dragged.current = false; };
@@ -3075,18 +3078,24 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   };
   const up = e => {
     const s = st.current; st.current = null;
-    const last = dx > 0 ? eff(dx) : dx; setDx(0);
+    const last = shown; setDx(0);
     if (!s || !s.h) return;
     const width = (ref.current && ref.current.offsetWidth) || 360;
-    const ddx = e.clientX - s.x, dir = eff(ddx) >= PIT_TH ? "right" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
-    if (dir === "right") {
+    // 27/12: a sinistra si salva (pistola dei box), a destra si nasconde (oltre 110 px come nel design, o di slancio)
+    const ddx = e.clientX - s.x, dir = eff(-ddx) >= PIT_TH ? "left" : ddx > 110 ? "right" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
+    if (dir === "left") {
       springBack(last);
       if (saved) { wiggle(); if (onSave) onSave(id); return; }   // "Già tra i preferiti"
       fx.play("clack"); fx.buzz("medium");
       if (onSave) onSave(id);
       pitStop((e.timeStamp - s.t) / 1000);
-    } else if (dir === "left") { setEffect("smoke"); fx.buzz("light"); later(() => { if (onHide) onHide(id); }, 700); }
-    else if (last > 0) springBack(last);
+    } else if (dir === "right") {
+      // la notizia si accartoccia (0,5 s); l'App la toglie a 520 ms e fa cadere la pallina nel cestino (NewsBinFx)
+      const box = ref.current ? ref.current.getBoundingClientRect() : null;
+      if (!onHide || onHide(id, box) === false) { springBack(last); return; }
+      fx.buzz("light");
+      if (!prefersReduced()) { setEffect("crumple"); later(() => setEffect(null), 1500); }
+    } else if (last !== 0) springBack(last);
   };
   const cancel = () => { st.current = null; setDx(0); };
   const tapSave = () => {
@@ -3096,42 +3105,65 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
     pitStop(.4);
   };
   const key = e => { if (e.key && e.key.toLowerCase() === "s" && !saved && !e.target.closest("input,textarea")) tapSave(); };
-  const lane = shown > 0;
+  const lane = sv > 0;
   return (
     <div ref={ref} data-news-row={id} data-swipe-own="" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={key}
       onClickCapture={e => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false; } }}
       style={{ position: "relative", touchAction: "pan-y" }}>
       {lane && (
-        <div aria-hidden="true" className={"pit-lane" + (saved ? " done" : "") + (ready ? " ready" : "")}>
+        <div aria-hidden="true" className={"pit-lane right" + (saved ? " done" : "") + (ready ? " ready" : "")}>
           <div className="pit-ring">
             <svg viewBox="0 0 46 46" width="46" height="46">
               <circle cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
-              <circle ref={ringRef} cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset={132 * (1 - Math.min(1, shown / PIT_TH))} transform="rotate(-90 23 23)" />
-              <g ref={rimRef} transform={`rotate(${shown * 2.6} 23 23)`}><circle cx="23" cy="23" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />{[0, 72, 144, 216, 288].map(a => <path key={a} d="M23 23l0 -12" transform={`rotate(${a} 23 23)`} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />)}<polygon points="23,18.5 26.9,20.75 26.9,25.25 23,27.5 19.1,25.25 19.1,20.75" fill="currentColor" /></g>
+              <circle ref={ringRef} cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset={132 * (1 - Math.min(1, sv / PIT_TH))} transform="rotate(-90 23 23)" />
+              <g ref={rimRef} transform={`rotate(${-sv * 2.6} 23 23)`}><circle cx="23" cy="23" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />{[0, 72, 144, 216, 288].map(a => <path key={a} d="M23 23l0 -12" transform={`rotate(${a} 23 23)`} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />)}<polygon points="23,18.5 26.9,20.75 26.9,25.25 23,27.5 19.1,25.25 19.1,20.75" fill="currentColor" /></g>
             </svg>
           </div>
           <span className="pit-lbl">{saved ? (ready ? "Già salvata" : "Già nei preferiti") : ready ? "Rilascia!" : "Salva"}</span>
         </div>
       )}
-      {dx < 0 && (
-        <div aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "flex-end", padding: "0 18px", background: "rgba(255,255,255,.05)", gap: 8 }}>
-          <Icon name="close" size={16} color={C.muted} />
-          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.muted }}>NASCONDI</span>
+      {dx > 0 && (
+        <div aria-hidden="true" data-hide-lane="" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", gap: 8, paddingLeft: 18, background: "#3a0d12", opacity: Math.min(1, dx / 90) }}>
+          <BinGlyph color="#ff8a93" />
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, letterSpacing: .7, color: "#ff8a93" }}>{tl("news.hideLane", "NASCONDI")}</span>
         </div>
       )}
-      <div ref={cardRef} className={effect === "smoke" ? "row-out" : undefined} style={{ position: "relative", transform: shown ? `translateX(${shown}px)` : undefined }}>
+      <div ref={cardRef} data-swipe-fx={effect === "crumple" ? "crumple" : undefined} className={effect === "crumple" ? "cst-anim" : undefined} style={{ position: "relative", transformOrigin: "50% 50%", transform: shown ? `translateX(${shown}px)` : undefined, animation: effect === "crumple" ? "nh-crumple .5s cubic-bezier(.55,0,.45,1) forwards" : undefined }}>
         {onToggle && <SaveBtn a={{ id, title }} saved={saved} onToggle={tapSave} style={{ top: 8, right: 24 }} />}
         {children}
       </div>
       {effect === "gun" && <div ref={gunRef} data-swipe-fx="gun" aria-hidden="true" className="pit-gun"><PitGunSvg /></div>}
       {badge != null && <div className="pit-badge" data-save-badge="" aria-hidden="true">Salvata <span>{badge.toFixed(1).replace(".", ",")} s</span></div>}
-      {effect === "smoke" && (
-        <div data-swipe-fx="smoke" aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", pointerEvents: "none", zIndex: 3 }}>
-          {[[14, 60, 0], [32, 40, 60], [52, 64, 120], [70, 38, 40], [86, 58, 160]].map(([x, y, d], i) => (
-            <span key={i} className="smoke-puff" style={{ position: "absolute", left: x + "%", top: y + "%", width: 54, height: 54, marginLeft: -27, marginTop: -27, borderRadius: "50%", background: "radial-gradient(circle, rgba(200,200,206,.55), rgba(200,200,206,0) 70%)", animationDelay: d + "ms" }} />
-          ))}
-        </div>
-      )}
+    </div>
+  );
+}
+
+// 27/12 (design "Notizie: scorri per nascondere"): il cestino che sale dal fondo, la pallina della notizia che ci cade
+// dentro (coperchio aperto, colpo), poi il cestino diventa la pillola "Notizia nascosta · Annulla"; con Annulla la
+// pallina risale al suo posto. fx: { phase: crumple | drop | undo | rise, cy (centro della riga), dy }; bottom: sopra
+// la barra delle schede (come gli avvisi).
+function NewsBinFx({ fx: f, bottom, onUndo }) {
+  const ph = f.phase, RM = prefersReduced();
+  const ball = !RM && (ph === "drop" || ph === "rise");
+  const pill = { display: "flex", alignItems: "center", gap: 14, minHeight: 52, padding: "0 6px 0 18px", borderRadius: 999, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 10px 30px rgba(0,0,0,.6)" };
+  return (
+    <div data-news-bin={ph} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, pointerEvents: "none", zIndex: 790, overflow: "hidden" }}>
+      {ball && <PaperBall size={64} accent="rgba(39,244,210,.6)" className="cst-anim" style={{ position: "absolute", left: "50%", marginLeft: -32, top: f.cy - 32, "--dy": f.dy + "px", animation: ph === "rise" ? "nh-rise .45s cubic-bezier(.22,1,.36,1) forwards" : "nh-drop .6s cubic-bezier(.5,0,.75,0) forwards" }} />}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom, display: "flex", justifyContent: "center" }}>
+        {(ph === "crumple" || ph === "drop") && (
+          <div className="cst-anim" style={{ animation: "cst-binin .35s cubic-bezier(.23,1,.32,1) both" }}>
+            <div className="cst-anim" style={{ width: 60, height: 60, borderRadius: "50%", border: `1px solid ${C.border}`, background: C.card, display: "grid", placeItems: "center", boxShadow: "0 10px 30px rgba(0,0,0,.6)", color: C.text, animation: ph === "drop" ? "cst-thud .35s .5s both" : "none" }}>
+              <BinGlyph lid={ph === "drop" ? "cst-lid .8s both" : "none"} />
+            </div>
+          </div>
+        )}
+        {ph === "undo" && (
+          <div role="status" className="cst-soft" style={{ ...pill, pointerEvents: "auto", animation: "cst-fade .3s both" }}>
+            <span style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.text }}>{tl("news.hidden", "Notizia nascosta")}</span>
+            <button type="button" className="press" data-news-undo="" onClick={onUndo} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 16px", borderRadius: 999, border: 0, background: "#fff", color: "#000", fontFamily: F_BODY, fontWeight: 700, fontSize: 13 }}><UndoGlyph size={14} sw={2.4} />{tl("news.undo", "Annulla")}</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -3253,6 +3285,19 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
   const published = articles.filter(a => a.published !== false);
   const visible = published.filter(a => !hidden.includes(a.id));   // notizie nascoste con lo swipe (G11)
   const hiddenCount = published.length - visible.length;
+  // 27/12 (design "Notizie: scorri per nascondere"): nascosta o rimessa una notizia, le altre scivolano al loro posto
+  // (0,35 s, solo transform). Le posizioni si leggono a ogni disegno; si anima solo quando cambia hiddenCount.
+  const newsListRef = useRef(null), rowTops = useRef({}), hidWas = useRef(hiddenCount);
+  useLayoutEffect(() => {
+    const root = newsListRef.current; if (!root) return;
+    const move = hidWas.current !== hiddenCount && !prefersReduced(), next = {};
+    hidWas.current = hiddenCount;
+    root.querySelectorAll("[data-news-row]").forEach(el => {
+      const k = el.getAttribute("data-news-row"), top = el.offsetTop, was = rowTops.current[k]; next[k] = top;
+      if (move && was != null && was !== top && el.animate) el.animate([{ transform: `translateY(${was - top}px)` }, { transform: "none" }], { duration: 350, easing: "cubic-bezier(.23,1,.32,1)" });
+    });
+    rowTops.current = next;
+  });
   const byTag = tagFilter ? visible.filter(a => articleTags(a).some(t => t.key === tagFilter.key)) : visible;
   const bySaved = savedOnly ? byTag.filter(a => saved.includes(a.id)) : byTag;
   // 14/11: i salvati a piastrelle come il Garage, o a lista; la scelta resta su questo telefono.
@@ -3387,7 +3432,7 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       {pitSwipe /* 1/11: al posto del riquadro di Instagram (che resta nel Profilo) */}
 
       {savedOnly && !nq && savedView === "griglia" && rest.length > 0 ? <SavedTiles items={rest} onOpen={onOpenArticle} /> : (
-      <div data-news-list="list" data-news-shown={restShown.length}>
+      <div ref={newsListRef} data-news-list="list" data-news-shown={restShown.length}>
       {restShown.map((a, i) => (
         <SwipeRow key={a.id} id={a.id} title={a.title} saved={saved.includes(a.id)} onToggle={onToggleSave} onSave={onSwipeSave} onHide={onHide}>
         <button className={pg.from >= 0 && i >= pg.from ? "press news-in" : "press"} data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ ...(pg.from >= 0 && i >= pg.from ? { animationDelay: (i - pg.from) * 90 + "ms" } : null), scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
@@ -3412,8 +3457,8 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       </div>
       )}
       {hiddenCount > 0 && (
-        <p data-hidden-footer="" style={{ margin: "0 16px 18px", fontFamily: F_BODY, fontSize: 12, color: C.dim, textAlign: "center" }}>
-          Notizie nascoste: {hiddenCount} · <button className="press" onClick={() => onUnhideAll && onUnhideAll()} style={{ display: "inline", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.accentInk, textDecoration: "underline" }}>Mostra</button>
+        <p data-hidden-footer={hiddenCount} style={{ margin: "0 16px 18px", textAlign: "center" }}>
+          <button className="press" data-news-unhide-all="" onClick={() => onUnhideAll && onUnhideAll()} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", fontFamily: F_BODY, fontWeight: 700, fontSize: 12.5, color: C.accentInk, textDecoration: "underline" }}>{tl("news.showHidden", "Mostra le notizie nascoste ({n})", { n: hiddenCount })}</button>
         </p>
       )}
 
@@ -3464,6 +3509,19 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
 // copia foto né testi. Prima di toccarli non si carica niente da Instagram o X; toccandoli, loro ricevono l'indirizzo e
 // i dati del telefono (lo dice la privacy). "Mostra sempre i post dei social" lo ricorda (SOCIAL_AUTO_KEY).
 const SOCIAL_AUTO_KEY = "bt-social-auto";
+// 27/12 (banner dei cookie, CookieBanner): la scelta { v: "all" | "ess", at } sul telefono (bt-cookies). Senza "Accetta"
+// (No grazie o nessuna scelta) le parti di altri non partono da sole: copertine di YouTube solo al tocco, post dei
+// social solo al tocco, annunci AdMob non personalizzati (Ads, npa).
+const COOKIE_KEY = "bt-cookies";
+const cleanCookies = v => (v && (v.v === "all" || v.v === "ess") && Number.isFinite(v.at) ? { v: v.v, at: v.at } : null);
+const Consent = (() => {
+  let cur = cleanCookies(local.get(COOKIE_KEY));
+  const subs = new Set();
+  return { get: () => cur, set: c => { cur = c; local.set(COOKIE_KEY, c); subs.forEach(f => f()); }, sub: f => { subs.add(f); return () => subs.delete(f); } };
+})();
+const consentAll = () => { const c = Consent.get(); return !!c && c.v === "all"; };
+const useConsent = () => useSyncExternalStore(Consent.sub, Consent.get, Consent.get);
+let ytCoversTapped = false;   // "Carica le copertine" toccato: valgono per questa apertura dell'app
 const NET_NAME = { instagram: "Instagram", x: "X" };
 let xWidgets = null;   // widgets.js di X si carica una volta sola
 const loadXWidgets = () => xWidgets || (xWidgets = new Promise((res, rej) => {
@@ -3483,7 +3541,7 @@ const NetMark = ({ net, size = 28 }) => (
 
 function SocialEmbed({ url, account, auto = false }) {
   const s = parseSocial(url);
-  const [on, setOn] = useState(() => auto || !!local.get(SOCIAL_AUTO_KEY));
+  const [on, setOn] = useState(() => (auto || !!local.get(SOCIAL_AUTO_KEY)) && consentAll());   // 27/12: da soli solo con "Accetta"
   const [st, setSt] = useState("idle");          // idle | loading | ok | fail
   const [h, setH] = useState(640);
   const box = useRef(null), frame = useRef(null);
@@ -6600,14 +6658,22 @@ function ytThumb(link) {
   const m = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/.exec(link || "");
   return m ? "https://i.ytimg.com/vi/" + m[1] + "/hqdefault.jpg" : null;
 }
+// 27/12 (banner dei cookie): le copertine che arrivano da YouTube (i.ytimg.com) si caricano da sole solo con "Accetta";
+// altrimenti al loro posto il colore e, sotto, "Carica le copertine".
+const fromYouTube = u => /^https?:\/\/([a-z0-9-]+\.)*(ytimg|youtube)\.com\//i.test(u || "");
 function HighlightsStrip({ items: all }) {
+  const consent = useConsent();
+  const [tapped, setTapped] = useState(ytCoversTapped);
   const items = (all || []).filter(h => h && h.link);   // solo i video con un link vero
   if (!items.length) return null;
-  return (
-    <div data-highlights="" className="scrollrow" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
+  const ytOk = (!!consent && consent.v === "all") || tapped;
+  const cover = h => { const u = h.thumb || ytThumb(h.link); return u && (ytOk || !fromYouTube(u)) ? u : null; };
+  const held = !ytOk && items.some(h => fromYouTube(h.thumb || ytThumb(h.link)));
+  return (<>
+    <div data-highlights="" data-yt-covers={held ? "off" : "on"} className="scrollrow" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
       {items.map((h, i) => (
         <button key={h.id} className="press" data-highlight={h.id} onClick={() => window.open(h.link, "_blank")} style={{ flex: "0 0 132px", borderRadius: 12, overflow: "hidden", background: C.bg, border: `1px solid ${C.border}`, textAlign: "left" }}>
-          <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", height: 74, background: (h.thumb || ytThumb(h.link)) ? `center / cover no-repeat url(${h.thumb || ytThumb(h.link)})` : `linear-gradient(155deg, ${HL_BG[i % HL_BG.length]} 0%, #0f0f12 70%)` }}>
+          <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", height: 74, background: cover(h) ? `center / cover no-repeat url(${cover(h)})` : `linear-gradient(155deg, ${HL_BG[i % HL_BG.length]} 0%, #0f0f12 70%)` }}>
             <span style={{ width: 30, height: 30, borderRadius: "50%", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={14} color="#fff" /></span>
             {h.dur && <span style={{ position: "absolute", right: 5, bottom: 5, padding: "1px 5px", borderRadius: 5, background: "rgba(0,0,0,.7)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: "#fff" }}>{h.dur}</span>}
           </span>
@@ -6616,7 +6682,13 @@ function HighlightsStrip({ items: all }) {
       ))}
       {!items.length && <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Nessun video per ora.</span>}
     </div>
-  );
+    {held && (
+      <div data-yt-consent="" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
+        <span style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>{consent ? tl("cookie.ytNote", "Copertine di YouTube spente: hai detto No grazie ai cookie.") : tl("cookie.ytNoteWait", "Copertine di YouTube spente finché non scegli sui cookie.")}</span>
+        <button type="button" className="press" data-yt-load="" onClick={() => { ytCoversTapped = true; setTapped(true); }} style={{ flexShrink: 0, minHeight: 44, padding: "0 12px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.text }}>{tl("cookie.ytLoad", "Carica le copertine")}</button>
+      </div>
+    )}
+  </>);
 }
 function AdminHighlightsTab({ items = [], setItems, onToast }) {
   const empty = { title: "", dur: "", link: "", thumb: null };
@@ -10986,9 +11058,76 @@ const priceNum = s => { const m = /(\d+(?:[.,]\d{1,2})?)/.exec(String(s || "").r
 const moneyOf = (n, like) => { const cur = String(like || "€").replace(/[\d.,\s]/g, "") || "€"; return (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(".", ",")) + " " + cur; };
 // 8/11: il foglio del Premium (PremiumModal, SeasonGrid) è diventato la pagina src/premium/Premium.jsx (nuovo design).
 
+// 27/12 (design "Banner cookie che si trasforma", Edoardo: "per i termini e condizioni", sul sito e nell'app): al primo
+// avvio, finché non si sceglie. Il biscotto rotola dentro; "Accetta" gli dà tre morsi (briciole), poi il riquadro diventa
+// la pillola con la spunta ("Tutti i cookie" o "Solo necessari"), che dopo un attimo scende via; toccandola si riapre.
+// Nel design il riquadro cambiava larghezza e altezza: qui si rimpicciolisce (scale) mentre la pillola si stringe al suo
+// posto, solo transform e opacità. top: in cima (nella schermata di accesso, per non coprire i campi).
+function CookieBanner({ top = false, onChoose, onGone }) {
+  const [mode, setMode] = useState("open");   // open | pill | leave
+  const [bites, setBites] = useState(0);
+  const [choice, setChoice] = useState(null);
+  const tt = useRef([]);
+  useEffect(() => () => tt.current.forEach(clearTimeout), []);
+  const at = (ms, fn) => tt.current.push(setTimeout(fn, ms));
+  const RM = prefersReduced();
+  const toPill = v => { setChoice(v); setBites(0); setMode("pill"); at(RM ? 1800 : 2600, () => setMode("leave")); at(RM ? 1900 : 2900, onGone); };
+  const pick = v => {
+    if (mode !== "open" || bites) return;
+    onChoose(v); fx.buzz("select");
+    if (v === "ess" || RM) { toPill(v); return; }
+    setBites(1); at(260, () => setBites(2)); at(520, () => setBites(3)); at(1050, () => toPill(v));
+  };
+  const reopen = () => { tt.current.forEach(clearTimeout); tt.current = []; setBites(0); setMode("open"); };
+  const pillText = choice === "all" ? tl("cookie.pillAll", "Tutti i cookie") : tl("cookie.pillEss", "Solo necessari");
+  const bite = [[46, 10], [46, 10], [50, 26], [42, 44]][bites];
+  const btn = { minHeight: 44, borderRadius: 999, border: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 14 };
+  const pos = top ? { top: "calc(env(safe-area-inset-top, 0px) + 10px)" } : { bottom: "calc(env(safe-area-inset-bottom, 0px) + 28px)" };
+  return (
+    <div data-cookie-banner={mode} className="cst-anim" style={{ position: "absolute", left: 0, right: 0, ...pos, zIndex: 1000, display: "flex", justifyContent: "center", padding: "0 12px", pointerEvents: "none", animation: mode === "leave" ? "ck-leave .3s ease-in both" : top ? "none" : "ck-up .45s cubic-bezier(.32,.72,0,1) both" }}>
+      <div style={{ position: "relative", width: "100%", maxWidth: 342, display: "flex", justifyContent: "center", alignItems: top ? "flex-start" : "flex-end" }}>
+        {(mode === "open" || !RM) && mode !== "leave" && (
+          <div role="dialog" aria-label={tl("cookie.title", "Usiamo i cookie")} aria-hidden={mode !== "open" ? "true" : undefined} className="cst-anim"
+            style={{ position: mode === "open" ? "relative" : "absolute", [top ? "top" : "bottom"]: 0, width: "100%", boxSizing: "border-box", padding: 16, borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", transformOrigin: top ? "50% 0" : "50% 100%", pointerEvents: mode === "open" ? "auto" : "none", animation: mode === "pill" ? "ck-out .45s cubic-bezier(.32,.72,0,1) forwards" : "none" }}>
+            <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+              <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52" className="cst-anim" style={{ flex: "none", overflow: "visible", animation: "ck-roll .6s cubic-bezier(.22,1,.36,1) both" }}>
+                <defs><mask id="ck-bites"><rect width="52" height="52" fill="#fff" />
+                  <circle className={"ck-bite" + (bites >= 1 ? " on" : "")} cx="46" cy="10" r="9" fill="#000" />
+                  <circle className={"ck-bite" + (bites >= 2 ? " on" : "")} cx="50" cy="26" r="8" fill="#000" />
+                  <circle className={"ck-bite" + (bites >= 3 ? " on" : "")} cx="42" cy="44" r="9" fill="#000" />
+                </mask></defs>
+                <g mask="url(#ck-bites)">
+                  <circle cx="26" cy="26" r="24" fill="#E9A93A" /><circle cx="26" cy="26" r="24" fill="none" stroke="#C78522" strokeWidth="2" />
+                  {[[17, 16, 3], [31, 13, 2.4], [22, 29, 3.2], [35, 30, 2.6], [14, 36, 2.2], [28, 41, 2.6]].map(([x, y, r]) => <circle key={x + "-" + y} cx={x} cy={y} r={r} fill="#5a3412" />)}
+                </g>
+                {bites > 0 && <g key={bites}>{[[10, -12, 1.6], [16, -2, 1.2], [12, 10, 2], [4, -16, 1.2], [18, 14, 1.5]].map(([x, y, r], i) => <circle key={i} className="cst-anim" cx={bite[0]} cy={bite[1]} r={r} fill={i === 2 ? "#C78522" : "#E9A93A"} style={{ "--x": x + "px", "--y": y + "px", animation: "ck-crumb .7s ease-out forwards" }} />)}</g>}
+              </svg>
+              <div className="cst-anim" style={{ minWidth: 0, animation: "ck-in .35s .15s both" }}>
+                <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 15.5, color: C.text }}>{tl("cookie.title", "Usiamo i cookie")}</div>
+                <div style={{ marginTop: 3, fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.muted }}>{tl("cookie.body", "Quelli necessari ti tengono collegato e ricordano le tue scelte. Con Accetta permetti anche gli annunci personalizzati nell'app e le copertine dei video di YouTube.")}</div>
+              </div>
+            </div>
+            <div className="cst-anim" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginTop: 14, animation: "ck-in .35s .22s both" }}>
+              <button type="button" className="press" data-cookie-no="" onClick={() => pick("ess")} style={{ ...btn, background: "rgba(255,255,255,.14)", color: "#fff" }}>{tl("cookie.no", "No grazie")}</button>
+              <button type="button" className="press" data-cookie-yes="" onClick={() => pick("all")} style={{ ...btn, background: "#fff", color: "#000" }}>{tl("cookie.yes", "Accetta")}</button>
+            </div>
+          </div>
+        )}
+        {(mode === "pill" || mode === "leave") && (
+          <button type="button" className="press cst-anim" data-cookie-pill={choice} onClick={reopen} aria-label={pillText + ", " + tl("cookie.pillAria", "tocca per cambiare la scelta sui cookie")}
+            style={{ position: "relative", pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 20px", borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text, whiteSpace: "nowrap", transformOrigin: top ? "50% 0" : "50% 100%", animation: "ck-pill .45s cubic-bezier(.32,.72,0,1) both" }}>
+            <svg className="cst-anim" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ animation: "ck-chk .4s .35s both" }}><path d="M5 12l5 5 9-10" /></svg>
+            <span className="cst-anim" style={{ animation: "ck-in .3s .25s both" }}>{pillText}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Termini e Condizioni come nell'app di oggi (TermsModal): al primo avvio, prima dell'accesso, il tasto resta spento
 // ("Scorri per continuare…") finché non si arriva in fondo; dal Profilo si rileggono e si chiudono con CHIUDI.
-function TermsSheet({ review, onAccept, onClose }) {
+function TermsSheet({ review, onAccept, onClose, cookies = null, onCookies = null }) {
   const [scrolled, setScrolled] = useState(!!review);
   const bodyRef = useRef(null);
   const atEnd = el => el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
@@ -11031,6 +11170,16 @@ function TermsSheet({ review, onAccept, onClose }) {
               <h3 style={{ fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: C.accentInk, margin: "4px 0 6px" }}>{h}</h3>
               {b !== null ? <p style={pStyle}>{b}</p> : (
                 <p style={pStyle}>Raccogliamo solo i dati necessari al funzionamento del servizio (email, nome, "Su di te" cioè data o anno di nascita, da quanti anni segui la F1 e che tifoso sei, messaggi in chat, segnalazioni, feedback con la tua email, preferenze) e li conserviamo su Firebase (Google). Per mandarti le notifiche sul telefono usiamo Firebase Cloud Messaging (Google), che dà al telefono un codice per riceverle: le spegni da Profilo → Personalizza l'app o dalle impostazioni del telefono. Le domande libere che fai a Enzo (quelle a cui non sa rispondere da solo) vengono mandate a servizi di intelligenza artificiale (Groq, Cloudflare, Google, OpenAI) senza il tuo nome né la tua email, e non le salviamo. Per alcune domande ("chi era...", "cos'è...") Enzo può cercare su Wikipedia in italiano: il soggetto della domanda viene mandato a Wikipedia (Wikimedia Foundation) senza il tuo nome né la tua email. Non vendiamo i dati a terzi. Puoi eliminare l'account e i tuoi dati in qualsiasi momento da Profilo → Elimina account. Tutti i dettagli sono nella <button className="press" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy" style={{ font: "inherit", color: C.accentInk, textDecoration: "underline", padding: 0 }}>Privacy Policy</button>.</p>
+              )}
+              {b === null && (
+                // 27/12 (banner dei cookie): cosa resta sul telefono e quali parti di altri ci sono, con la scelta fatta.
+                <div data-privacy-cookies="">
+                  <p style={pStyle}>{tl("priv.cookies1", "Cookie e dati sul telefono. L'app non usa strumenti di statistica. Sul telefono (o nel browser, sul sito) salviamo solo quello che serve: l'accesso al tuo account (Firebase Authentication di Google), le tue preferenze e una copia dei contenuti per usarli anche senza rete. Questa parte resta sempre attiva.")}</p>
+                  <p style={pStyle}>{tl("priv.cookies2", "Con Accetta permetti anche due parti di altri: gli annunci personalizzati di Google AdMob (solo nell'app) e le copertine dei video di YouTube negli Highlights. Con No grazie gli annunci restano ma sono chiesti non personalizzati (per chi ha meno di 18 anni lo sono sempre) e le copertine di YouTube si caricano solo se tocchi Carica le copertine. I post di Instagram e X si caricano solo quando li tocchi.")}</p>
+                  <p style={pStyle}>{tl("priv.cookies3", "Altri servizi che l'app contatta quando usi quella parte: le mappe di Mapbox (solo quando apri una mappa), le foto di Wikimedia Commons, i dati delle sessioni di OpenF1, le classifiche di Jolpica, il carattere della Lettera a Babbo Natale da Google Fonts e Trackside di I Built Things (solo se lo apri). Sul sito i pagamenti si fanno sulla pagina di Stripe, con i cookie di Stripe.")}</p>
+                  <p data-cookie-choice={cookies ? cookies.v : "none"} style={{ ...pStyle, color: C.text }}>{cookies ? tl(cookies.v === "all" ? "priv.choiceAll" : "priv.choiceEss", cookies.v === "all" ? "La tua scelta: Accetta, dal {d}." : "La tua scelta: No grazie, dal {d}.", { d: new Date(cookies.at).toLocaleDateString(Lang.get() === "en" ? "en-GB" : "it-IT") }) : tl("priv.choiceNone", "Non hai ancora scelto sui cookie.")}</p>
+                  {onCookies && <button type="button" className="press" data-cookie-change="" onClick={onCookies} style={{ display: "inline-flex", alignItems: "center", minHeight: 44, padding: "0 16px", margin: "0 0 14px", borderRadius: 12, background: "rgba(255,255,255,.08)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: C.text }}>{tl("priv.change", "Cambia la scelta sui cookie")}</button>}
+                </div>
               )}
               {b2 && <p style={pStyle}>{b2}</p>}
             </div>
@@ -12158,6 +12307,7 @@ const cleanPremium = v => {
 const LEGACY_PLAY_KEY = "bt-legacy-play", LEGACY_PLAY_MS = 7 * 864e5, PLAY_GRACE_MS = 3 * 864e5;
 const legacyPlayOk = (s, em, now) => !(s && s.em === em && Number.isFinite(s.at)) || now < s.at + LEGACY_PLAY_MS;
 // Dati dell'account che restano anche sul telefono: uscendo dall'account non tornano quelli di serie.
+const NEWS_HIDDEN_KEY = "bt-news-hidden";   // 27/12: notizie nascoste sul telefono
 const PHONE_KEYS =["theme", "sounds", "haptics", "look"];
 const NOT_SAVED = "Non salvato: controlla la connessione e riprova.";
 // 13/12 (QA 4): notifica dell'admin in tempo scaduto (senza rete): Firestore la tiene e la scrive quando la rete torna.
@@ -12801,6 +12951,10 @@ function App() {
   const chats = CHAT_ROOMS.map(r => ({ ...r, messages: chatMsgs[r.id] || [] }));
   const [termsAccepted, setTermsAccepted] = useState(() => !!local.get(TERMS_KEY));   // al primo avvio no: Termini prima di tutto
   const [termsOpen, setTermsOpen] = useState(false);         // rilettura dal profilo
+  // 27/12: banner dei cookie (CookieBanner) al primo avvio finché non si sceglie; "Cambia la scelta sui cookie" lo riapre.
+  const cookieNow = useConsent();
+  const [cookieBanner, setCookieBanner] = useState(() => !Consent.get());
+  const chooseCookies = v => Consent.set({ v, at: nowMs() });
   const acceptTerms = () => { local.set(TERMS_KEY, { ts: Date.now() }); setTermsAccepted(true); setTermsOpen(false); };
   const [splash, setSplash] = useState(true);                // avvio: logo e "Caricamento…"
   const [sharedReady, setSharedReady] = useState(false);     // prima lettura dei contenuti di Firebase finita (anche senza rete)
@@ -12994,7 +13148,11 @@ function App() {
   const [adventDone, setAdventDone] = useState(() => { const v = local.get("bt-advent-2026"); return Array.isArray(v) && new Set(v.filter(n => Number.isInteger(n) && n >= 1 && n <= 24)).size === 24; });
   const [trophyNotice, setTrophyNotice] = useState(null);         // avviso "Trofeo sbloccato"
   const trophyTimer = useRef(null);
-  const [hidden, setHidden] = useState(USER_INIT.hidden);
+  // 27/12: le notizie nascoste restano anche sul telefono (bt-news-hidden), per l'ospite come per chi ha un account.
+  const [hidden, setHidden] = useState(() => { const v = local.get(NEWS_HIDDEN_KEY); return Array.isArray(v) ? v.filter(x => typeof x === "string" || Number.isFinite(x)).slice(-200) : USER_INIT.hidden; });
+  useEffect(() => { local.set(NEWS_HIDDEN_KEY, hidden); }, [hidden]);
+  const [binFx, setBinFx] = useState(null);   // 27/12: cestino delle notizie (NewsBinFx)
+  const binT = useRef([]);
   const [themeOpen, setThemeOpen] = useState(false);
   const [helmetOpen, setHelmetOpen] = useState(false);
   const [picker, setPicker] = useState(null); // 'team' | 'driver'
@@ -13939,11 +14097,33 @@ function App() {
     setSaved(s => [id, ...s]);
     showToast("Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => s.filter(x => x !== id)) });
   };
-  const hideArticle = (id) => {
-    if (userDataWait()) return;
-    setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
-    showToast("Notizia nascosta");
+  // 27/12 (design "Notizie: scorri per nascondere"): swipe a destra. La riga si accartoccia (SwipeRow), a 520 ms sparisce
+  // e la pallina cade nel cestino, a 1150 ms il cestino diventa "Notizia nascosta · Annulla", che resta fino a 5,5 s.
+  // box: il riquadro della riga (per far partire la pallina da lì). false = non nascosta (dati dell'account in arrivo).
+  const hideArticle = (id, box) => {
+    if (userDataWait()) return false;
+    binT.current.forEach(clearTimeout); binT.current = [];
+    const at = (ms, fn) => binT.current.push(setTimeout(fn, ms));
+    const add = () => setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
+    setToast(null);
+    if (prefersReduced() || !box) { add(); setBinFx({ id, phase: "undo" }); at(5000, () => setBinFx(null)); return true; }
+    const root = document.querySelector("[data-app-root]") || document.body, r = root.getBoundingClientRect();
+    const cy = box.top + box.height / 2 - r.top, binCy = r.height - binBottom - 30;
+    setBinFx({ id, phase: "crumple", cy, dy: binCy - cy });
+    at(520, () => { add(); setBinFx(f => f && { ...f, phase: "drop" }); });
+    at(1150, () => setBinFx(f => f && { ...f, phase: "undo" }));
+    at(5500, () => setBinFx(null));
+    return true;
   };
+  const unhideLast = () => {
+    const f = binFx; if (!f) return;
+    binT.current.forEach(clearTimeout); binT.current = [];
+    const back = () => { setHidden(h => h.filter(x => x !== f.id)); setBinFx(null); };
+    if (prefersReduced() || f.cy == null) { back(); return; }
+    setBinFx({ ...f, phase: "rise" });
+    binT.current.push(setTimeout(back, 450));
+  };
+  useEffect(() => () => binT.current.forEach(clearTimeout), []);
   const openSaved = () => { if (guest) { needLogin(SAVE_NEEDS_ACCOUNT); return; } setTagFilter(null); setSavedOnly(true); setTab("home"); setView("tab"); };
 
   // Pubblica (o salva in bozza) una notizia in shared/bt-news. Restituisce true se è salvata: solo allora il modulo
@@ -14441,6 +14621,9 @@ function App() {
   const ignoreReport = (id) => Chat.ignoreReport(id).then(() => setReports(rs => rs.filter(r => r.id !== id)), () => showToast(NOT_SAVED));
   // Elimina account (richiesto da Google Play): profilo, dati personali, account Authentication e dati del telefono
   // (src/services/account.js). Con la password sbagliata o senza rete lancia l'errore: lo mostra la finestra di conferma.
+  // 27/12 (design "Pagina che finisce nel cestino"): prima confirmDelete (password o Google/GitHub, non cancella niente),
+  // poi la pagina finisce nel cestino e deleteAccount parte solo dopo i 5 secondi con Annulla (src/profilo/Profilo.jsx).
+  const confirmDelete = pw => Account.confirmDelete(pw);
   const deleteAccount = async pw => {
     const em = account ? account.email : null;
     await AppData.flushUserData().catch(() => {});
@@ -14448,7 +14631,7 @@ function App() {
     // durante una nuova conferma dell'accesso): ricreerebbe users/<email> mentre si cancella. Il blocco lo toglie
     // resetUser, oppure subito qui sotto se l'eliminazione non riesce.
     if (em) await AppData.freezeUserData(em);
-    try { await Account.deleteAccount(pw); }
+    try { await Account.deleteAccount(pw, { confirmed: true }); }   // 27/12: la conferma l'ha già fatta confirmDelete
     catch (e) { if (em) AppData.unfreezeUserData(em); throw e; }
     setChatMsgs({}); setChatTick(n => n + 1);   // i suoi messaggi li ha già tolti la pulizia della chat: si rilegge
     resetUser();
@@ -14726,7 +14909,8 @@ function App() {
     <div id="phone-shell">
       <div className="shell-in">
         {content}
-        {!termsAccepted && <TermsSheet onAccept={acceptTerms} />}
+        {!termsAccepted && <TermsSheet onAccept={acceptTerms} cookies={cookieNow} />}
+        {cookieBanner && termsAccepted && !splash && <CookieBanner top={(!authed || loginHold) && !guest} onChoose={chooseCookies} onGone={() => setCookieBanner(false)} />}
       </div>
       {splash && <SplashScreen holiday={holiday} ready={(sharedReady || bootCache.complete) && account !== undefined} onDone={() => setSplash(false)} />}
     </div>
@@ -15727,7 +15911,7 @@ function App() {
     mode={swipe.mode || "taste"} onMode={m => { if (!guest && !userDataWait()) setSwipe(s => ({ ...s, mode: m })); }} rain={psRain} onEgg={psEgg} streak={{ n: (swipe.streak || {}).n || 0 }}
     endInfo={psEndInfo} onRemind={!guest && !remAsked && capPlugin("LocalNotifications") ? remindAsk : null} onSaved={() => { setSavedOnly(true); setView("tab"); goTab("home"); }} onShare={psShare} onDuel={!guest ? sendDuel : null} />;
   else if (view === "chats") body = <ChatsView chats={chats} onOpen={openChat} blocked={blocked} onBack={viewBack.chats} unreadOf={(id, ms) => Chat.unread(id, ms)} />;
-  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen onWrapped={wrapOk ? () => openWrapped("profilo") : null} wrappedLabel={wrapEd ? (wrapEd.ed === "st" ? `Il tuo Wrapped ${wrapEd.year}` : "Il tuo Wrapped d'estate") : null} delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
+  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen onWrapped={wrapOk ? () => openWrapped("profilo") : null} wrappedLabel={wrapEd ? (wrapEd.ed === "st" ? `Il tuo Wrapped ${wrapEd.year}` : "Il tuo Wrapped d'estate") : null} delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} onConfirmDelete={confirmDelete} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
     onAdPrivacy={Ads.privacyRequired() ? () => Ads.openPrivacy().catch(() => showToast("Le preferenze sulla privacy degli annunci non sono disponibili in questo momento.")) : null}
     sounds={sounds} haptics={haptics} onSounds={v => { if (userDataWait()) return; setSounds(v); fx.setSounds(v); if (v) fx.play("tick"); }} onHaptics={v => { if (userDataWait()) return; setHaptics(v); fx.setHaptics(v); if (v) fx.buzz("light"); }}
     holidays={holidaysOn} onHolidays={v => { if (userDataWait()) return; setHolidaysOn(v); local.set("bt-holidays-on", v); fx.play("tick"); }}
@@ -15785,6 +15969,7 @@ function App() {
   };
   const showTopHeader = view === "tab" && !offMode;
   const showBottomNav = view === "tab" && !offMode;
+  const binBottom = showBottomNav && adH > 0 ? 104 + adH + AD_GAP : 104;   // 27/12: il cestino delle notizie, dove stanno gli avvisi
   // 13/12: menù della pressione lunga sulle schede. Ogni riga è una scorciatoia a una cosa che la pagina ha già: o apre
   // la stessa pagina dell'App (stessi controlli di Premium e di accesso), o tocca lo stesso bottone che c'è nella
   // scheda (stessi blocchi di prima), aspettando che la scheda sia montata.
@@ -15859,7 +16044,7 @@ function App() {
   };
 
   return shell(
-      <div data-bg={pageBg || undefined} data-retro={unlocks.includes("retro") ? "" : undefined} data-pro={isPremium ? "on" : "off"} style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative", background: pageBg && PAGE_BG[pageBg] ? PAGE_BG[pageBg] : undefined, transition: "background .3s" }}>
+      <div data-app-root="" data-bg={pageBg || undefined} data-retro={unlocks.includes("retro") ? "" : undefined} data-pro={isPremium ? "on" : "off"} style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative", background: pageBg && PAGE_BG[pageBg] ? PAGE_BG[pageBg] : undefined, transition: "background .3s" }}>
         {showTopHeader && <TopHeader onLaunch={ok => { if (ok) { setLaunchFx(nowMs()); setTimeout(() => setLaunchFx(0), 800); psEgg("launch"); } else showToast("Anti-stallo: tieni premuto il logo per 3 secondi"); }} trialDays={trialActive ? trialDaysLeft(trial) : 0} isPremium={isPaid} unread={unreadCount} onPremium={() => setPremiumOpen(true)} onBell={() => setView("notifiche")} onProfile={() => { setView("profilo"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} helmet={helmet} onTrack={isDemoLive(live) || !!sessionNow(realLiveRace, nowMs())} onLogoEgg={() => setEggFound(true)} holiday={holiday} />}
         {showTopHeader && offline && <div role="status" data-offline="" style={{ margin: "-6px 16px 10px", padding: "8px 12px", borderRadius: 10, background: "rgba(231,179,76,.12)", border: "1px solid rgba(231,179,76,.35)", fontFamily: F_BODY, fontSize: 12, color: C.text, lineHeight: 1.4, flexShrink: 0 }}>{OFFLINE_LINE} <button type="button" className="press" data-offline-open="" onClick={() => { setOffPick(true); setOffTry("idle"); fx.play("tick"); }} style={{ padding: "6px 0", minHeight: 32, background: "none", border: "none", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.gold, textDecoration: "underline" }}>Cosa puoi fare senza rete</button></div>}
         <div ref={swipeBoxRef} data-tab-swipe={showBottomNav ? "" : undefined} className={launchFx ? "ps-launch-zoom" : undefined} style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}
@@ -15934,11 +16119,12 @@ function App() {
         {flash && <FlashSpot key={flash.n} sel={flash.sel} accent={C.accent} onDone={() => setFlash(null)} />}
         {duoOn && <DuoGuide steps={NOVITA_DUO} accent={C.accent} useBack={useBack} onGo={tourGo} onDone={duoDone} />}
         {tourOn && (guest || !!account) && <AppGuide steps={APP_TOUR} where={view + ":" + tab} useBack={useBack} onGo={tourGo} onDone={tourDone} onRegister={guest ? () => { tourDone(); setLoginReason(null); setLoginMode("register"); setLoginOpen(true); } : null} />}
-        {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} />}
+        {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} onCookies={() => setCookieBanner(true)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
         {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}
         {/* 27/12: spina della rete (senza rete e quando torna), dove compaiono gli avvisi; non si tocca */}
         <NetPlug bottom={showBottomNav ? 104 + (adH > 0 ? adH + AD_GAP : 0) : "calc(24px + env(safe-area-inset-bottom, 0px))"} />
+        {binFx && <NewsBinFx fx={binFx} bottom={binBottom} onUndo={unhideLast} />}
         {notice && !ssOpen && <LiveNotice n={notice} onClose={nextNotice} />}
         {trophyNotice && <TrophyNotice n={trophyNotice} />}
         {dropN && view !== "notifiche" && <DropNotice key={dropN.id} n={dropN} onClose={() => setDropN(null)} onOpen={() => { setDropN(null); setView("notifiche"); }} />}
