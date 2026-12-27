@@ -6,6 +6,8 @@
 // test/unit/lang.test.js controlla che ogni tl("chiave") dell'app abbia la sua versione inglese qui.
 
 const STR = {
+  // Profilo (27/12)
+  "prof.title": "Profile", "prof.lang": "App language", "prof.langNote": "The parts already translated show in English; the rest stays in Italian for now.",
   // ── Accesso e registrazione (LoginScreen) ──
   "login.langAria": "Language",
   "login.back": "Back to the app",

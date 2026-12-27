@@ -55,6 +55,21 @@ t('chi ascolta riceve la lingua nuova solo se è cambiata; subscribe ritorna il 
   assert.strictEqual(got[got.length - 1], 'okit', 'un ascoltatore rotto non ferma gli altri');
 });
 
+t('27/12 la lingua segue l\'account: adopt prende quella salvata; una scelta appena fatta nel Login vince una volta sola', () => {
+  const l = L.createLang({ storage: mem(), tags: () => ['it'] }), prefs = [];
+  l.subscribePref(() => prefs.push(l.pref()));
+  l.adopt('en');
+  assert.strictEqual(l.get(), 'en', 'account in inglese su un telefono italiano');
+  l.set('it', { pick: true }); l.adopt('en');
+  assert.strictEqual(l.get(), 'it', 'scelto ora nel Login: resta');
+  l.adopt('en');
+  assert.strictEqual(l.get(), 'en', 'la volta dopo comanda di nuovo l\'account');
+  l.adopt('boh');
+  assert.deepStrictEqual([l.pref(), l.get()], ['auto', 'it'], 'valore strano: lingua del telefono');
+  l.set('it');
+  assert.deepStrictEqual(prefs, ['en', 'it', 'en', 'auto', 'it'], 'chi salva la scelta sente anche auto → it');
+});
+
 t('tl: italiano com\'è, inglese dal dizionario; chiave senza inglese → italiano; segnaposto riempiti', () => {
   const l = L.createLang({ storage: mem(), tags: () => ['it'] });
   assert.strictEqual(l.t('login.title', 'Sei a un tocco dalla pista'), 'Sei a un tocco dalla pista');

@@ -1,6 +1,6 @@
 // Task 6: notizie, gare, classifiche, notifiche e preferenze salvate su Firebase nei formati di oggi.
 // Uso: node test/build-test.js && node test/e2e/run30-dati.js [filtro]
-const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, longBody, fillBody } = require('./helpers');
+const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, longBody, fillBody, MY_PROFILE } = require('./helpers');
 
 const WELCOME = "Vi presentiamo l'app B&T!!";
 const NOT_SAVED = 'Non salvato: controlla la connessione e riprova.';
@@ -63,7 +63,7 @@ run({
     await login(p);
     const back = await p.evaluate(t => !!document.querySelector(`[aria-label="Togli dai preferiti: ${t}"]`), WELCOME);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p);
-    await tapText(p, 'Profilo pubblico'); await w(p, 400);   // 14/11: dall'8/11 i preferiti stanno in "Profilo pubblico"
+    await tapSel(p, MY_PROFILE); await w(p, 400);   // 14/11: dall'8/11 i preferiti stanno in "Profilo pubblico"
     const prof = await text(p); await ctx.close();
     assert(user && user.app2 && Array.isArray(user.app2.saved) && user.app2.saved.length === 1, 'users/a@b.it.app2: ' + JSON.stringify(user && user.app2));
     assert(user.name === 'Tester', 'l\'account ha perso i suoi campi: ' + JSON.stringify(user));

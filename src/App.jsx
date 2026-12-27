@@ -542,7 +542,21 @@ const FACE_HAIR_PATH = {
   mullet: "M32.5 44 C31 26 41 19.5 50 19.5 C59 19.5 69 26 67.5 44 C65 34 59 30.5 50 30.5 C41 30.5 35 34 32.5 44 Z",
   mossi: "M31 47 C28 24 40 17 51 17.5 C63 18 72 26 69 46 C66 33 59 29 49 30 C42 30.5 35 36 31 47 Z",
 };
-function DriverFace({ d, size = 40 }) {
+// 27/12 (Edoardo: "queste sono le nuove foto da mettere in tutte le sezioni dove c'è il pilota"): i ritratti 3D fatti da
+// lui, scontornati, in public/piloti: <id>.webp = volto quadrato (256 px), <id>-busto.webp = mezzo busto (scheda del
+// pilota). Chi non ha ancora il ritratto (Ocon) e una foto che non si carica restano col disegno di prima.
+const DRIVER_PHOTOS = new Set("russell antonelli verstappen hadjar norris piastri leclerc hamilton alonso stroll gasly colapinto albon sainz lawson lindblad bearman hulkenberg bortoleto perez bottas".split(" "));
+const photoGone = new Set();
+const BUST_FADE = "linear-gradient(90deg, transparent 0, #000 18%)";   // in molte foto il braccio è tagliato dritto dal bordo: sfuma
+const hasPhoto = id => DRIVER_PHOTOS.has(id) && !photoGone.has(id);
+function DriverFace({ d, size = 40, bust = false }) {
+  const [, redraw] = useState(0);
+  if (!hasPhoto(d.id)) return <DriverDrawing d={d} size={bust ? 168 : size} />;
+  return <img key={d.id} data-face={d.id} data-face-photo={bust ? "busto" : "volto"} src={`piloti/${d.id}${bust ? "-busto" : ""}.webp`} alt="" draggable={false} decoding="async"
+    onError={() => { photoGone.add(d.id); redraw(n => n + 1); }}
+    style={bust ? { display: "block", height: size, width: "auto", WebkitMaskImage: BUST_FADE, maskImage: BUST_FADE } : { display: "block", width: size, height: size, objectFit: "cover" }} />;
+}
+function DriverDrawing({ d, size = 40 }) {
   const [skin, hair, cut, beard] = looksOf(d), sk = FACE_SKIN[skin] || FACE_SKIN.chiara, hc = FACE_HAIR[hair] || FACE_HAIR.castano;
   const shade = "rgba(0,0,0,.14)", ink = "#1D1512";
   return (
@@ -2650,7 +2664,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
   // 20/12: lingua dell'app (IT / EN): la scelta resta sul telefono; di serie vale la lingua del telefono
   const langSw = cls => (
     <div className={"langsw" + (cls ? " " + cls : "")} role="group" aria-label={tl("login.langAria", "Lingua")}>
-      {["it", "en"].map(l => <button key={l} type="button" lang={l} data-lang-set={l} aria-pressed={lang === l} onClick={() => { Lang.set(l); fx.play("tick"); }}>{l.toUpperCase()}</button>)}
+      {["it", "en"].map(l => <button key={l} type="button" lang={l} data-lang-set={l} aria-pressed={lang === l} onClick={() => { Lang.set(l, { pick: true }); fx.play("tick"); }}>{l.toUpperCase()}</button>)}
     </div>
   );
   const busyLabel = shiftDone ? tl("login.busyOk", "Accesso riuscito") : socialBusy || isLogin ? tl("login.busyIn", "Accesso in corso") : tl("login.busyCreate", "Creazione dell'account in corso");
@@ -12087,8 +12101,8 @@ function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
           <div className="dp-stripe" aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 60, height: "100%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent)" }} />
           {num != null && <div className="dp-num" data-dp-number={num} aria-hidden="true" style={{ position: "absolute", left: 14, top: 18, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 190, lineHeight: .8, letterSpacing: -8, color: "transparent", WebkitTextStroke: `2px ${alpha(ink, .55)}`, whiteSpace: "nowrap" }}>{num}</div>}
           {/* 19/12 (Edoardo): a destra, vicino al numero, il pilota stilizzato */}
-          <span className="dp-pop" data-geo-driver-big={driver.id} aria-hidden="true" style={{ position: "absolute", right: 6, bottom: 14, animationDelay: ".3s", filter: "drop-shadow(0 10px 18px rgba(0,0,0,.45))" }}>
-            <DriverFace d={driver} size={168} />
+          <span className="dp-pop" data-geo-driver-big={driver.id} aria-hidden="true" style={{ position: "absolute", right: hasPhoto(driver.id) ? 0 : 6, bottom: hasPhoto(driver.id) ? 0 : 14, animationDelay: ".3s", filter: "drop-shadow(0 10px 18px rgba(0,0,0,.45))" }}>
+            <DriverFace d={driver} size={222} bust />
           </span>
           <button className="press" aria-label="Chiudi" onClick={onClose} style={{ position: "absolute", right: 14, top: 14, width: 44, height: 44, borderRadius: "50%", border: "1px solid rgba(255,255,255,.16)", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Icon name="close" size={15} sw={2.4} color="#fff" />
@@ -12302,6 +12316,7 @@ const USER_INIT = {
   promo: { until: 0, used: [] },   // 21/11: codici promo usati e Funzioni Pro fino a (src/logic/promo.js)
   pubHide: {},   // 22/11: campi del profilo pubblico nascosti agli altri (follow, fan, team, driver: true = nascosto)
   autoLeagues: [],   // 14/11: leghe in cui l'app ti ha già messo da sola (una volta per account: la lega B&T)
+  lang: "auto",   // 27/12: lingua dell'app (src/logic/lang.js)
   look: { icon: "classica", boot: "pit" },   // 22/11: icona dell'app e animazione d'avvio
 };
 // 14/11 (Edoardo): "tutti gli utenti in automatico nella lega B&T". Codice della lega che esiste già.
@@ -12324,7 +12339,7 @@ const LEGACY_PLAY_KEY = "bt-legacy-play", LEGACY_PLAY_MS = 7 * 864e5, PLAY_GRACE
 const legacyPlayOk = (s, em, now) => !(s && s.em === em && Number.isFinite(s.at)) || now < s.at + LEGACY_PLAY_MS;
 // Dati dell'account che restano anche sul telefono: uscendo dall'account non tornano quelli di serie.
 const NEWS_HIDDEN_KEY = "bt-news-hidden";   // 27/12: notizie nascoste sul telefono
-const PHONE_KEYS =["theme", "sounds", "haptics", "look"];
+const PHONE_KEYS =["theme", "sounds", "haptics", "look", "lang"];
 const NOT_SAVED = "Non salvato: controlla la connessione e riprova.";
 // 13/12 (QA 4): notifica dell'admin in tempo scaduto (senza rete): Firestore la tiene e la scrive quando la rete torna.
 // Rimandarla non la raddoppia (AppData.appendNotif: stesso id) e la fa arrivare anche ai telefoni.
@@ -13511,8 +13526,9 @@ function App() {
   const userEmailRef = useRef(null);
   const userReady = useRef(false);   // dati dell'account letti: da qui in poi le modifiche si salvano
   const userSnap = useRef({});       // ultimo valore letto o salvato di ogni dato (JSON): si manda solo quello che cambia
+  const langPref = useSyncExternalStore(Lang.subscribePref, Lang.pref, Lang.pref);   // 27/12: la lingua segue l'account
   const userVals = { saved, favTeam, favDriver, notifPrefs, votes, squad, squadBase, freeTransfers, predAnswers, sillyPreds, stratPreds, pitBest, wxGuess, ratings, dotd, notifSeenAt,
-    theme, sounds, haptics, helmet, hidden, trophies, premium, squadLog, leagues: leagueCodes, holidays: holidaysOn, swipe, autoLeagues, promo: promoMine, pubHide, look };
+    theme, sounds, haptics, helmet, hidden, trophies, premium, squadLog, leagues: leagueCodes, holidays: holidaysOn, swipe, autoLeagues, promo: promoMine, pubHide, look, lang: langPref };
   const userValsRef = useRef(userVals);
   userValsRef.current = userVals;
   const userSet = { pubHide: v => setPubHide(v && typeof v === "object" && !Array.isArray(v) ? v : {}), saved: setSaved, favTeam: setFavTeam, favDriver: setFavDriver, notifPrefs: setNotifPrefs, votes: setVotes, squad: setSquad, squadBase: setSquadBase,
@@ -13525,7 +13541,7 @@ function App() {
     trophies: v => setTrophies(cleanTrophies(v)), premium: v => setPremium(cleanPremium(v)),
     squadLog: v => setSquadLog(FantaSeason.cleanLog(v).slice(-80)), leagues: v => setLeagueCodes(Array.isArray(v) ? v.filter(c => /^BT-[A-Z0-9]{4,6}$/.test(c)).slice(0, 10) : []),
     autoLeagues: v => setAutoLeagues(Array.isArray(v) ? v.filter(c => /^BT-[A-Z0-9]{4,6}$/.test(c)).slice(0, 10) : []),
-    promo: v => setPromoMine(BtPromo.cleanUserPromo(v)), look: v => setLook(cleanLook(v)) };
+    promo: v => setPromoMine(BtPromo.cleanUserPromo(v)), look: v => setLook(cleanLook(v)), lang: v => Lang.adopt(v) };
   // Dati dell'account arrivati (per quale email): finché non arrivano, il colore dell'app resta quello del telefono.
   const [userLoaded, setUserLoaded] = useState(null);
   // 13/11 (accesso lento): seed = app2 del profilo che l'accesso ha appena letto; con quello non si rilegge users/<email>.
@@ -13533,6 +13549,7 @@ function App() {
     if (userEmailRef.current !== em) return;   // intanto si è usciti, o è entrato un altro account
     const cur = userValsRef.current;
     AppData.USER_KEYS.forEach(k => { if (data[k] !== undefined) userSet[k](data[k]); });
+    if (data.lang === undefined) Lang.adopt(Lang.pref());   // account senza lingua: vale quella di questo telefono (e si salva)
     // Un dato del telefono (il colore scelto da ospite) che l'account non ha ancora si salva anche nell'account.
     userSnap.current = Object.fromEntries(AppData.USER_KEYS.map(k => [k, JSON.stringify(data[k] !== undefined ? data[k] : PHONE_KEYS.includes(k) ? USER_INIT[k] : cur[k])]));
     // 31/10: la vecchia squadra di serie (mai scelta dall'utente) torna vuota; si salva nell'account (diversa dalla foto).

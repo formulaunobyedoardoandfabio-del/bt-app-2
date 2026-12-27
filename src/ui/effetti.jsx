@@ -179,13 +179,25 @@ const isSpace = t => /^\s+$/.test(t);
 // sua misura finale (il testo intero c'è dall'inizio, trasparente: sotto niente salta e i lettori di schermo lo leggono
 // una volta): cresce solo lo sfondo, uno strato che si allarga con scale (molle 260 26) dalla pillola della prima parola
 // alle righe già scritte. Il testo non si deforma mai. Niente sfocatura dell'originale (solo transform e opacity).
+// mark (27/12, come la ricerca AI di Google): il pezzo iniziale del testo che risponde alla domanda; finita la scrittura un
+// evidenziatore blu lo passa da sinistra a destra (uno strato per parola, scaleX) e resta anche nei messaggi vecchi.
 // live = false (o "Rimuovi animazioni"): il testo normale, come prima. Finita, la parola resta uno span senza stili.
-const STREAM_GAP = 0.07, STREAM_CAP = 2.2, STREAM_START = 0.12;
-export function StreamReply({ text, live = true, style = {}, className, ...rest }) {
+const STREAM_GAP = 0.07, STREAM_CAP = 2.2, STREAM_START = 0.12, MARK_BG = "#27379B";
+export function StreamReply({ text, live = true, mark = "", style = {}, className, ...rest }) {
   const on = live && !Motion.reduced();
   const was = useRef(false), root = useRef(null), bg = useRef(null);
   if (on) was.current = true;   // passata in streaming: niente seconda entrata quando diventa un messaggio vecchio
-  const words = useMemo(() => splitWords(text).map((t, i) => (isSpace(t) ? t : <span key={i} data-stream-word="" style={{ display: "inline-block" }}>{t}</span>)), [text]);
+  const key = mark && String(text).startsWith(mark) ? mark : "";
+  const words = useMemo(() => {
+    let at = 0;
+    return splitWords(text).map((t, i) => {
+      const from = at;
+      at += t.length;
+      if (isSpace(t)) return t;
+      return <span key={i} data-stream-word="" style={{ display: "inline-block", position: from < key.length ? "relative" : undefined }}>
+        {from < key.length && <i aria-hidden="true" data-stream-mark="" style={{ position: "absolute", left: -2, right: at < key.length ? "-.34em" : -2, top: 0, bottom: 0, zIndex: -1, background: MARK_BG, transform: "scaleX(0)", transformOrigin: "0 50%" }} />}{t}</span>;
+    });
+  }, [text, key]);
   useLayoutEffect(() => {
     const el = root.current;
     if (!on || !el) return undefined;
@@ -210,6 +222,8 @@ export function StreamReply({ text, live = true, style = {}, className, ...rest 
         if (bg.current) bg.current.style.transform = "";
         ws.forEach(w => { w.style.opacity = ""; w.style.transform = ""; });
         el.setAttribute("data-stream", "done");
+        const ms = [...el.querySelectorAll("[data-stream-mark]")], each = Math.min(70, 900 / (ms.length || 1));
+        ms.forEach((m, i) => { m.style.transition = `transform ${each}ms linear ${Math.round(i * each)}ms`; m.style.transform = "scaleX(1)"; });
         return;
       }
       el.style.opacity = f(Motion.clamp(E.x, 0, 1));
@@ -235,7 +249,7 @@ export function StreamReply({ text, live = true, style = {}, className, ...rest 
       ws.forEach(w => { w.style.opacity = ""; w.style.transform = ""; });
     };
   }, [on, text]);
-  if (!on) return <div ref={root} {...rest} className={was.current ? undefined : className} style={style}>{text}</div>;
+  if (!on) return <div ref={root} {...rest} className={was.current ? undefined : className} style={style}>{key ? <><span data-stream-key="" style={{ background: MARK_BG, padding: "1px 2px", margin: "0 -2px", WebkitBoxDecorationBreak: "clone", boxDecorationBreak: "clone" }}>{key}</span>{text.slice(key.length)}</> : text}</div>;
   const bw = parseFloat(String(style.border || "0")) || 0;   // il bordo lo disegna lo strato dello sfondo
   return (
     <div ref={root} {...rest} style={{ ...style, position: "relative", isolation: "isolate", background: "none", border: `${bw}px solid transparent` }}>
@@ -250,9 +264,11 @@ export function StreamReply({ text, live = true, style = {}, className, ...rest 
 // il colore normale, quella sotto la pillola il colore `now`, le altre `todo`. I due bordi della pillola sono molle
 // diverse (520 40 quello davanti, 210 26 quello dietro: si allunga mentre viaggia), più l'altezza (600 48) e l'opacità
 // (300 30); a capo si chiude e si riapre sulla riga nuova. Finita la frase la pillola sparisce e tutte le parole hanno il
-// colore normale. Solo transform e opacity: la pillola è fatta di due tappi tondi e un centro largo 1 px allargato con
-// scaleX (gli angoli restano tondi), spostata con translate. Con "Rimuovi animazioni" niente pillola: il testo normale.
-const READ_PAD = 0.16, READ_H = 1.3, READ_R = 0.34;   // em: margine della pillola oltre la parola, altezza, raggio
+// colore normale. Solo transform e opacity: la pillola è fatta di due tappi tondi e un centro allargato con
+// scaleX (gli angoli restano tondi), spostata con translate. 27/12 (Edoardo: "un problema inerente all'animazione"): il centro era
+// largo 1 px e con lo zoom o gli schermi a 1,25 il browser lo arrotondava: allargato con scaleX restava corto e prima del
+// tappo destro si vedeva un taglio. Ora è largo 100 px e i pezzi si sovrappongono di 1 px. Con "Rimuovi animazioni" niente pillola: il testo normale.
+const READ_MID = 100, READ_PAD = 0.12, READ_H = 1.3, READ_R = 0.34;   // em: margine della pillola oltre la parola, altezza, raggio
 export function ReadAlong({ text, as: Tag = "span", pill = "#fff", now = "#000", todo = "#888", delay = 0.45, style = {}, ...rest }) {
   const still = Motion.reduced();
   const root = useRef(null), pillEl = useRef(null), played = useRef(false);
@@ -289,7 +305,8 @@ export function ReadAlong({ text, as: Tag = "span", pill = "#fff", now = "#000",
       pe.style.transform = `translate(${L.x.toFixed(2)}px, ${Y.x.toFixed(2)}px)`;
       pe.style.opacity = Motion.clamp(O.x, 0, 1).toFixed(3);
       parts[0].style.transform = `scaleX(${k.toFixed(4)})`;
-      parts[1].style.transform = `translateX(${(cw - 0.5).toFixed(2)}px) scaleX(${Math.max(0, w - 2 * cw + 1).toFixed(2)})`;
+      const over = Math.min(1, cw);   // i tappi coprono un pezzetto del centro: nessuna fessura
+      parts[1].style.transform = `translateX(${(cw - over).toFixed(2)}px) scaleX(${(Math.max(0, w - 2 * (cw - over)) / READ_MID).toFixed(5)})`;
       parts[2].style.transform = `translateX(${(w - cw).toFixed(2)}px) scaleX(${k.toFixed(4)})`;
     };
     ws.forEach(w => { w.style.color = todo; });
@@ -313,11 +330,212 @@ export function ReadAlong({ text, as: Tag = "span", pill = "#fff", now = "#000",
     <Tag ref={root} {...rest} style={{ ...style, position: "relative" }}>
       <span ref={pillEl} aria-hidden="true" data-read-pill="" style={{ position: "absolute", left: 0, top: 0, width: 0, height: READ_H + "em", pointerEvents: "none" }}>
         <span style={{ ...cap, borderRadius: `${READ_R}em 0 0 ${READ_R}em` }} />
-        <span style={{ ...cap, width: 1 }} />
+        <span style={{ ...cap, width: READ_MID }} />
         <span style={{ ...cap, borderRadius: `0 ${READ_R}em ${READ_R}em 0` }} />
       </span>
       {words}
     </Tag>
+  );
+}
+
+// 27/12 (disegni "Springy input" e "Ghost suggestion" di designbookmark.com/motion, molle di src/logic/motion.js): il
+// campo dove si scrive a Enzo. Il campo vero resta (scrittura, selezione, incolla, tastiera, lettori di schermo) ma il suo
+// testo è trasparente: sotto c'è uno specchio con uno span per lettera. Le lettere nuove atterrano con un rimbalzo (se
+// incolli arrivano a onda), quelle cancellate volano via, all'invio salgono tutte; il cursore è una molla (700 32) che si
+// allunga con la velocità; l'etichetta sale sopra il testo (420 26); Invio a vuoto fa tremare il campo (700 10).
+// suggest(testo) = il pezzo che manca ("" = niente): dopo una pausa compare in grigio col tasto accanto (520 24); Tab o un
+// tocco lo accettano e le lettere si accendono una alla volta con un saltino (520 16). Solo transform e opacity (niente
+// sfocatura dell'originale); con "Rimuovi animazioni" le stesse cose ferme. flying = testo appena inviato.
+const SPRING_CSS = ".bt-ch{display:inline-block;transform-origin:50% 80%;white-space:pre}"
+  + ".bt-ch.in{animation:btChIn .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0ms)}"
+  + ".bt-ch.out{position:absolute;top:0;animation:btChOut .34s cubic-bezier(.5,0,.75,0) forwards}"
+  + ".bt-ch.fly{position:absolute;top:0;animation:btChFly .42s cubic-bezier(.5,0,.75,0) forwards;animation-delay:var(--d,0ms)}"
+  + "@keyframes btChIn{0%{transform:translateY(14px) rotate(-16deg) scale(.5);opacity:0}55%{transform:translateY(-3px) rotate(4deg) scale(1.1);opacity:1}80%{transform:translateY(1px) rotate(-1deg) scale(.98)}100%{transform:none}}"
+  + "@keyframes btChOut{to{transform:translateY(-18px) rotate(20deg) scale(.5);opacity:0}}"
+  + "@keyframes btChFly{to{transform:translateY(-28px) scale(.6);opacity:0}}"
+  + ".bt-caret.blink{animation:btCaret 1s steps(1) infinite}@keyframes btCaret{50%{opacity:0}}"
+  + "[data-spring-field]::selection{background:rgba(255,255,255,.24);color:transparent}"
+  + "@media (prefers-reduced-motion: reduce){.bt-ch.in,.bt-caret.blink{animation:none}}";
+let segmenter;
+const graphemes = s => {   // una faccina è una "lettera" sola, anche se è fatta di più pezzi
+  if (segmenter === undefined) segmenter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("it", { granularity: "grapheme" }) : null;
+  return segmenter ? [...segmenter.segment(s)].map(x => x.segment) : Array.from(s);
+};
+const LOTS = 160;   // testo lungo incollato: niente animazione lettera per lettera
+export function SpringInput({ value, onChange, label, suggest = null, canSend = false, flying = false, disabled = false, font = "inherit", size = 15, color = "#fff", muted = "#8E8E96", ghost = "#77777f", back = "#1c1c21", style = {}, inputProps = {} }) {
+  const [offer, setOffer] = useState("");
+  const root = useRef(null), inp = useRef(null), layer = useRef(null), typed = useRef(null), dim = useRef(null), caret = useRef(null), lab = useRef(null), chip = useRef(null);
+  const st = useRef(null), live = useRef({});
+  live.current = { value, onChange, suggest, canSend, flying };
+  const keys = useMemo(() => { try { return window.matchMedia("(hover: hover) and (pointer: fine)").matches; } catch (e) { return false; } }, []);
+  if (!st.current) st.current = { chars: [], spans: [], ghost: [], hops: [], clock: 0, scroll: 0, hold: 0, focused: false, offered: false, adopt: false, kick: () => {}, tm: 0, idle: 0 };
+  const glyph = ch => (ch === " " ? "\u00a0" : ch);
+  const atEnd = () => { const el = inp.current; return !!el && el.selectionStart === el.selectionEnd && el.selectionEnd === el.value.length; };
+  const dropGhost = () => {
+    const s = st.current;
+    s.ghost.forEach(g => g.el.remove()); s.ghost = [];
+    if (s.offered) { s.offered = false; setOffer(""); }
+  };
+  const accept = () => {
+    const s = st.current;
+    if (!s.offered || !s.ghost.length) return;
+    s.adopt = true;
+    live.current.onChange(live.current.value + s.ghost.map(g => g.ch).join(""));
+  };
+  const moved = () => {
+    const s = st.current, c = caret.current;
+    clearTimeout(s.idle);
+    if (c) c.classList.remove("blink");
+    s.idle = setTimeout(() => { if (caret.current && st.current.focused) caret.current.classList.add("blink"); }, 550);
+    s.kick();
+  };
+  // Il giro delle molle: gira solo mentre qualcosa si muove (kick lo riaccende).
+  useLayoutEffect(() => {
+    const s = st.current, still = Motion.reduced();
+    const C = Motion.S(0, 700, 32), L = Motion.make(live.current.value ? 1 : 0, 420, 26), K = Motion.make(0, 520, 24), H = Motion.make(0, 700, 10);
+    s.shake = () => { if (!still) { H.v += 420; s.kick(); } };
+    s.press = () => { if (!still) K.v = -9; };
+    const target = () => {
+      const el = inp.current, n = s.spans.length;
+      if (!el || !n) return 0;
+      let i = 0, len = 0;
+      const pos = el.selectionEnd == null ? el.value.length : el.selectionEnd;
+      while (i < n && len < pos) { len += s.chars[i].length; i += 1; }
+      const last = s.spans[n - 1];
+      return i < n ? s.spans[i].offsetLeft : last.offsetLeft + last.offsetWidth;
+    };
+    const boxW = () => (layer.current ? layer.current.parentElement.clientWidth : 0);
+    let want = 0;
+    const render = () => {
+      if (!layer.current || !inp.current) return;
+      const w = boxW();
+      want = performance.now() < s.hold ? s.scroll : Math.max(0, C.t - w + 6);
+      s.scroll = still || Math.abs(want - s.scroll) < 0.3 ? want : s.scroll + (want - s.scroll) * 0.25;
+      layer.current.style.transform = `translateX(${(-s.scroll).toFixed(2)}px)`;
+      if (Math.abs(inp.current.scrollLeft - s.scroll) > 0.5) inp.current.scrollLeft = s.scroll;
+      const stretch = still ? 0 : Math.min(Math.abs(C.v) / 80, 7), sel = inp.current.selectionStart !== inp.current.selectionEnd;
+      caret.current.style.transform = `translateX(${Math.max(-2, C.x - s.scroll - (C.v > 0 ? stretch : 0)).toFixed(2)}px) scaleX(${(1 + stretch / 2).toFixed(3)})`;
+      caret.current.style.visibility = s.focused && !sel ? "visible" : "hidden";
+      lab.current.style.transform = `translateY(${(-13 * L.x).toFixed(2)}px) scale(${(1 - 0.3 * L.x).toFixed(4)})`;
+      root.current.style.transform = H.x || H.v ? `translateX(${H.x.toFixed(2)}px)` : "";
+      s.ghost.forEach(g => { g.el.style.opacity = Motion.clamp(g.o.x, 0, 1).toFixed(3); });
+      s.hops.forEach(h => { h.el.style.transform = `translateY(${h.y.x.toFixed(2)}px)`; });
+      const k = Motion.clamp(K.x, -0.2, 1.2), b = chip.current;
+      if (b) {
+        const g = s.ghost[s.ghost.length - 1], end = g ? g.el.offsetLeft + g.el.offsetWidth - s.scroll : s.chipX || 0;
+        s.chipX = Math.max(0, Math.min(end + 6, w - b.offsetWidth));
+        b.style.transform = `translateX(${s.chipX.toFixed(1)}px)`;
+        b.style.opacity = Motion.clamp(k, 0, 1).toFixed(3);
+        b.style.visibility = s.offered || k > 0.02 ? "visible" : "hidden";
+        b.firstChild.style.transform = `scale(${(0.6 + 0.4 * Motion.clamp(k, 0, 1.2)).toFixed(4)})`;
+      }
+    };
+    const springs = [C, L, K, H];
+    const waiting = () => s.ghost.some(g => !g.on || !Motion.settled(g.o)) || s.hops.some(h => !h.on || !Motion.settled(h.y));
+    const off = Motion.register({
+      render,
+      frame(dt) {
+        s.clock += dt;
+        C.t = target(); L.t = s.focused || live.current.value ? 1 : 0; K.t = s.offered ? 1 : 0;
+        if (still) [C, L, K].forEach(x => { x.x = x.t; x.v = 0; }); else springs.forEach(x => Motion.step(x, dt));
+        s.ghost.forEach(g => {
+          if (!g.on && (still || s.clock >= g.at)) { g.on = true; g.o.t = 1; if (still) g.o.x = 1; }
+          Motion.step(g.o, dt);
+        });
+        s.hops.forEach(h => {
+          if (!h.on && s.clock >= h.at) { h.on = true; h.el.style.color = color; h.y.v = -70; }
+          Motion.step(h.y, dt);
+        });
+        if (s.hops.length && !s.hops.some(h => !h.on || !Motion.settled(h.y))) { s.hops.forEach(h => { h.el.style.transform = ""; }); s.hops = []; }
+      },
+      busy: () => {
+        const on = !springs.every(Motion.settled) || waiting() || Math.abs(want - s.scroll) >= 0.3 || performance.now() < s.hold;
+        if (!on) springs.forEach(x => { x.x = x.t; x.v = 0; });
+        return on;
+      },
+    });
+    s.kick = Motion.wake;
+    const onSel = () => { if (document.activeElement === inp.current) { if (s.offered && !atEnd()) dropGhost(); moved(); } };
+    document.addEventListener("selectionchange", onSel);
+    return () => { off(); document.removeEventListener("selectionchange", onSel); clearTimeout(s.tm); clearTimeout(s.idle); };
+  }, []);
+  // Lo specchio segue il campo: si tocca solo il pezzo cambiato.
+  useLayoutEffect(() => {
+    const s = st.current, still = Motion.reduced(), next = graphemes(value), prev = s.chars;
+    let a = 0; while (a < prev.length && a < next.length && prev[a] === next[a]) a += 1;
+    let b = 0; while (b < prev.length - a && b < next.length - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b += 1;
+    if (a === prev.length && a === next.length) return;
+    const gone = s.spans.splice(a, prev.length - a - b), ins = next.slice(a, next.length - b), ref = s.spans[a] || null;
+    if (still || gone.length > LOTS) gone.forEach(el => el.remove());
+    else if (gone.length) {
+      const lefts = gone.map(el => el.offsetLeft), up = !next.length && live.current.flying;
+      gone.forEach((el, i) => { el.style.left = lefts[i] + "px"; el.style.transform = ""; el.style.setProperty("--d", (up ? Math.min(i, 30) * 16 : 0) + "ms"); el.className = "bt-ch " + (up ? "fly" : "out"); });
+      if (up) s.hold = performance.now() + 440 + Math.min(gone.length, 30) * 16;
+      setTimeout(() => gone.forEach(el => el.remove()), up ? 460 + Math.min(gone.length, 30) * 16 : 360);
+    }
+    s.hops = s.hops.filter(h => !gone.includes(h.el));
+    const same = (x, y) => x.toLocaleLowerCase() === y.toLocaleLowerCase();
+    if (s.adopt && ins.length === s.ghost.length) {   // suggerimento accettato: le sue lettere diventano testo
+      s.press();
+      s.ghost.forEach((g, i) => {
+        typed.current.appendChild(g.el); s.spans.push(g.el); g.el.style.opacity = "";
+        if (still) g.el.style.color = color; else s.hops.push({ el: g.el, y: Motion.S(0, 520, 16), at: s.clock + i * 0.016, on: false });
+      });
+      s.ghost = []; s.offered = false; setOffer("");
+      const el = inp.current;
+      if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(value.length, value.length); }
+    } else {
+      const through = s.offered && a === prev.length && ins.length > 0 && ins.length < s.ghost.length && ins.every((ch, i) => same(ch, s.ghost[i].ch));
+      if (through) { s.ghost.splice(0, ins.length).forEach(g => g.el.remove()); setOffer(s.ghost.map(g => g.ch).join("")); }
+      else dropGhost();
+      const fresh = ins.map((ch, i) => {
+        const el = document.createElement("span");
+        el.className = still || ins.length > LOTS ? "bt-ch" : "bt-ch in";
+        el.textContent = glyph(ch); el.style.color = color; el.style.setProperty("--d", Math.min(i, 30) * 18 + "ms");
+        typed.current.insertBefore(el, ref);
+        return el;
+      });
+      s.spans.splice(a, 0, ...fresh);
+      clearTimeout(s.tm);
+      if (!through && live.current.suggest && value) s.tm = setTimeout(() => {
+        const rest = live.current.suggest ? live.current.suggest(live.current.value) : "";
+        if (!rest || !s.focused || s.offered || !atEnd() || !dim.current) return;
+        s.ghost = graphemes(rest).map((ch, i) => {
+          const el = document.createElement("span");
+          el.className = "bt-ch"; el.textContent = glyph(ch); el.style.color = ghost; el.style.opacity = "0"; el.style.transition = "color .18s ease";
+          dim.current.appendChild(el);
+          return { el, ch, o: Motion.make(0, 300, 30), at: s.clock + i * 0.008, on: false };
+        });
+        s.offered = true; setOffer(rest); s.kick();
+      }, 320);
+    }
+    s.adopt = false;
+    s.chars = next;
+    moved();
+  }, [value]);
+  const text = { fontFamily: font, fontSize: size, fontWeight: 500, lineHeight: "24px", letterSpacing: 0, fontKerning: "none", fontVariantLigatures: "none" };
+  return (
+    <div ref={root} data-spring-input="" style={{ position: "relative", minWidth: 0, height: 44, ...style }}>
+      <style>{SPRING_CSS}</style>
+      <span ref={lab} aria-hidden="true" data-spring-label="" style={{ position: "absolute", left: 0, top: 10, fontFamily: font, fontSize: size, lineHeight: "24px", color: muted, transformOrigin: "left top", pointerEvents: "none", whiteSpace: "nowrap" }}>{label}</span>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 15, height: 24 }}>
+        <div aria-hidden="true" style={{ position: "absolute", inset: 0, clipPath: "inset(-44px 0 -8px 0)", pointerEvents: "none" }}>
+          <div ref={layer} data-spring-text="" style={{ position: "absolute", left: 0, top: 0, height: 24, whiteSpace: "pre", ...text }}><span ref={typed} /><span ref={dim} data-spring-ghost="" /></div>
+        </div>
+        <input ref={inp} data-spring-field="" {...inputProps} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}
+          onFocus={() => { st.current.focused = true; moved(); }} onBlur={() => { st.current.focused = false; dropGhost(); moved(); }}
+          onKeyDown={e => {
+            if (e.key === "Tab" && !e.shiftKey && st.current.offered && atEnd()) { e.preventDefault(); e.stopPropagation(); accept(); }
+            else if (e.key === "Enter" && !value.trim() && !canSend) st.current.shake();
+          }}
+          style={{ position: "absolute", left: 0, top: -15, width: "100%", height: 44, boxSizing: "border-box", padding: "15px 0 5px", border: "none", outline: "none", background: "none", borderRadius: 0, color: "transparent", WebkitTextFillColor: "transparent", caretColor: "transparent", ...text }} />
+        <span ref={caret} className="bt-caret" aria-hidden="true" style={{ position: "absolute", left: 0, top: 2, width: 2, height: 20, borderRadius: 2, background: color, visibility: "hidden", pointerEvents: "none", transformOrigin: "left center" }} />
+        <button ref={chip} type="button" tabIndex={-1} disabled={!offer} data-spring-accept="" aria-hidden={offer ? undefined : "true"} aria-label={"Completa: " + value + offer} onMouseDown={e => e.preventDefault()} onClick={accept}
+          style={{ position: "absolute", left: 0, top: -15, height: 44, padding: "15px 0 5px 10px", display: "flex", alignItems: "center", background: `linear-gradient(90deg, transparent, ${back} 10px)`, border: "none", visibility: "hidden", opacity: 0 }}>
+          <span style={{ display: "block", padding: "0 8px", borderRadius: 6, background: "rgba(255,255,255,.14)", color: "rgba(255,255,255,.82)", fontFamily: font, fontSize: 11, lineHeight: "20px", fontWeight: 700 }}>{keys ? "Tab" : "Completa"}</span>
+        </button>
+      </div>
+    </div>
   );
 }
 

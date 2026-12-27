@@ -3,7 +3,7 @@
 // anno con il tic e la vibrazione. Il controllo dei 14 anni resta. 7/11: in registrazione la data di nascita si scrive
 // GG/MM/AAAA (o col calendario, run88-nascita.js); il manettino resta in "Su di te" del profilo, provato qui.
 // Uso: node test/build-test.js && node test/e2e/run60-rulli.js [filtro]
-const { open, w, text, tapText, tapSel, login, assert, run } = require('./helpers');
+const { open, w, text, tapText, tapSel, login, assert, run, MY_PROFILE } = require('./helpers');
 
 const spyFx = p => p.evaluate(() => { const fx = window.__btFx; window.__played = []; const play = fx.play; fx.play = n => { window.__played.push(n); return play(n); }; });
 const odo = (p, sel = '[data-odometer]') => p.evaluate(s => {
@@ -51,7 +51,7 @@ run({
   async 'anno di nascita in "Su di te": manettino (role="slider"), uno scatto per anno con il tic, frecce della tastiera'(b) {
     const { ctx, p, errs } = await open(b); await login(p);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
-    await tapText(p, 'Profilo pubblico').catch(() => {}); await w(p, 400);   // 8/11: Su di te sta in Profilo pubblico
+    await tapSel(p, MY_PROFILE).catch(() => {}); await w(p, 400);   // 8/11: Su di te sta in Profilo pubblico
     await tapSel(p, '[aria-label="Modifica Su di te"]'); await w(p, 300);
     await spyFx(p);
     const a = await knob(p, '#aboutBirth');
@@ -82,7 +82,7 @@ run({
     await ctx.close();
     const c = await open(b); await login(c.p);
     await tapSel(c.p, '[aria-label="Profilo"]'); await w(c.p, 400);
-    await tapText(c.p, 'Profilo pubblico').catch(() => {}); await w(c.p, 400);   // 8/11: Su di te sta in Profilo pubblico
+    await tapSel(c.p, MY_PROFILE).catch(() => {}); await w(c.p, 400);   // 8/11: Su di te sta in Profilo pubblico
     await tapSel(c.p, '[aria-label="Modifica Su di te"]'); await w(c.p, 300);
     const k2 = await knob(c.p, '#aboutBirth');
     await c.ctx.close();

@@ -1,6 +1,6 @@
 // Correzioni della revisione della Fase B (Task 4-10, 21, 22): ogni prova riproduce un problema trovato dal revisore.
 // Uso: node test/build-test.js && node test/e2e/revisione-b.js [filtro]
-const { open, w, text, norm, inner, has, tapText, tapSel, goTab, login, openAdmin, assert, run, fillBody } = require('./helpers');
+const { open, w, text, norm, inner, has, tapText, tapSel, goTab, login, openAdmin, assert, run, fillBody, MY_PROFILE } = require('./helpers');
 
 const doc = (p, path) => p.evaluate(x => window.firebase.__fake.doc(x), path);
 const setDoc = (p, path, v) => p.evaluate(([x, v]) => window.firebase.__fake.setDoc(x, v), [path, v]);
@@ -222,7 +222,7 @@ run({
   async 'minori 5 e 11: in "Su di te" niente anni sotto i 14; i Termini (§8) dicono anche "Su di te" e feedback'(b) {
     const { ctx, p, errs } = await open(b); await login(p);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
-    await tapText(p, 'Profilo pubblico').catch(() => {}); await w(p, 400);   // 8/11: Su di te sta in Profilo pubblico
+    await tapSel(p, MY_PROFILE).catch(() => {}); await w(p, 400);   // 8/11: Su di te sta in Profilo pubblico
     await tapSel(p, '[aria-label="Modifica Su di te"]'); await w(p, 300);   // Tappa 3 (G17): l'anno è un manettino
     const years = await p.evaluate(() => { const k = document.querySelector('#aboutBirth'); return k ? [+k.getAttribute('aria-valuemax')] : []; });
     await tapText(p, 'Annulla', { exact: true }).catch(() => {}); await w(p, 200);

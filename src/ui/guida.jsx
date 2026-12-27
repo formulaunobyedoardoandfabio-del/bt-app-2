@@ -9,7 +9,8 @@
 // - DuoGuide: le novità raccontate da Dot ed Enzo insieme (bottone Novità in Home).
 // Solo transform/opacity; con "Rimuovi animazioni" niente voli e niente scrittura.
 import React, { useEffect, useRef, useState } from "react";
-import { LiveOrb, StreamReply, TypeText } from "./effetti";
+import { LiveOrb, SpringInput, StreamReply, TypeText } from "./effetti";
+import Suggest from "../logic/enzo-suggest";
 import Enzo from "../logic/enzo";
 import Brain from "../logic/enzo-brain";
 import Subject from "../logic/enzo-subject";
@@ -220,7 +221,12 @@ const STEP_MS = 250;
 const ENZO_CSS = "[data-enzo-list]>*{flex-shrink:0}"   // i pezzi della chat non si schiacciano: scorre la lista
   + "@keyframes btEnzoIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}.bt-enzo-in{animation:btEnzoIn .22s ease-out both}"
   + "@keyframes btEnzoPulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.4);opacity:0}}.bt-enzo-pulse{animation:btEnzoPulse 2.2s ease-out infinite}"
-  + "@media (prefers-reduced-motion: reduce){.bt-enzo-in{animation:none}.bt-enzo-pulse{animation:none;opacity:0}}";
+  // la luce intorno alla pillola dei pensieri: un quadrato grande con la sfumatura, che gira dentro la forma ritagliata
+  + "@keyframes btThinkSpin{to{transform:translate(-50%,-50%) rotate(1turn)}}.bt-think-spin{position:absolute;left:50%;top:50%;width:460px;height:460px;transform:translate(-50%,-50%);background:conic-gradient(from 0deg,transparent 0 48%,#2F6BFF 66%,#8FA8FF 82%,#E3D4FF 94%,#fff 98%,transparent 100%);animation:btThinkSpin 1.7s linear infinite}"
+  + "@keyframes btThinkDot{0%,60%,100%{transform:scale(.7);opacity:.35}30%{transform:scale(1.15);opacity:1}}.bt-think-dot{animation:btThinkDot 1s ease-in-out infinite}"
+  + "@keyframes btThinkWide{from{transform:scaleX(.45)}to{transform:none}}.bt-think-wide{transform-origin:0 50%;animation:btThinkWide .32s cubic-bezier(.2,.8,.2,1) both}"
+  + "[data-enzo-pill]:focus-within{border-color:#4b4b56 !important}"
+  + "@media (prefers-reduced-motion: reduce){.bt-think-spin,.bt-think-dot,.bt-think-wide{animation:none}.bt-enzo-in{animation:none}.bt-enzo-pulse{animation:none;opacity:0}}";
 const ICONS = {
   pulse: "M3 12h4l3-8 4 16 3-8h4",
   trophy: "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4",
@@ -377,17 +383,45 @@ function ModelItem({ x, on, accent, onPick }) {
   );
 }
 
+// 27/12 (Edoardo: "falla diventare simile a quella di Gemini", video della ricerca AI di Google): mentre pensa, una pillola
+// con una luce che le gira intorno; prima tre puntini, poi il passo vero che sta facendo e i cerchietti di dove sta
+// guardando (dati dell'app, Wikipedia, AI: solo quelli usati davvero). Finito resta una riga piccola che, toccata, apre
+// tutti i passi. Solo transform e opacity; con "Rimuovi animazioni" pillola ferma.
+const DOTS_MS = 420;
+// Di chi è ogni passo; un passo senza nome (per esempio le righe del server per gli admin) è di chi lavorava prima.
+const sourcesOf = steps => steps.reduce((list, s) => [...list, /Wikipedia|^Trovato: /.test(s) ? "wiki" : /\bAI\b|^Risposta di /.test(s) ? "ai" : list[list.length - 1] || "app"], []);
+const SRC_LOOK = {
+  app: { bg: "#E10600", el: <Ico d="pulse" size={12} color="#fff" /> },
+  wiki: { bg: "#fff", el: <span style={{ fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 13, lineHeight: 1, color: "#111" }}>W</span> },
+  ai: { bg: "#3B5BFF", el: <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z" /></svg> },
+};
+function SourceDots({ steps, ring }) {
+  const kinds = [...new Set(sourcesOf(steps))];
+  return <span aria-hidden="true" style={{ display: "flex", flexShrink: 0, paddingLeft: 7 }}>{kinds.map(k => <span key={k} data-enzo-think-src={k} className="bt-enzo-in" style={{ width: 22, height: 22, marginLeft: -7, boxSizing: "content-box", borderRadius: "50%", border: `2px solid ${ring}`, background: SRC_LOOK[k].bg, display: "flex", alignItems: "center", justifyContent: "center" }}>{SRC_LOOK[k].el}</span>)}</span>;
+}
 function ThinkCard({ m, onToggle }) {
-  const steps = m.a.steps.slice(0, m.n);
-  const label = m.state === "run" ? "Sto pensando…" : m.state === "stopped" ? "Fermato" : "Ho controllato";
+  const run = m.state === "run", steps = m.a.steps.slice(0, m.n), now = steps[steps.length - 1] || m.a.steps[0];
+  const [dots, setDots] = useState(() => run && !reduced());
+  useEffect(() => { if (!dots) return undefined; const t = setTimeout(() => setDots(false), DOTS_MS); return () => clearTimeout(t); }, [dots]);
+  const shape = "4px 22px 22px 22px", fill = { position: "absolute", borderRadius: shape };
   return (
-    <div data-enzo-think={m.state} style={{ alignSelf: "stretch", background: CARD, border: `1px solid ${EDGE}`, borderRadius: 16 }}>
-      <button type="button" data-enzo-think-toggle="" aria-expanded={m.open ? "true" : "false"} onClick={onToggle} style={{ width: "100%", minHeight: 44, display: "flex", alignItems: "center", gap: 10, padding: "6px 14px", background: "none", border: "none", color: "#fff", fontFamily: FONT }}>
-        <span style={{ width: 26, height: 26, borderRadius: "50%", background: "#26262c", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="bulb" size={14} color={AMBER} /></span>
-        <span style={{ flex: 1, textAlign: "left", fontSize: 14, fontWeight: 800, color: m.state === "run" ? "#D4D4D8" : "#fff" }}>{label}</span>
-        <span style={{ display: "flex", transform: m.open ? "none" : "rotate(180deg)", color: MUTED }}><Ico d="chev" size={16} /></span>
+    <div data-enzo-think={m.state} style={{ alignSelf: "stretch" }}>
+      {run ? <button type="button" data-enzo-think-toggle="" data-enzo-think-pill={dots ? "dots" : "step"} aria-expanded={m.open ? "true" : "false"} aria-label={"Enzo sta pensando: " + now} onClick={onToggle} style={{ position: "relative", isolation: "isolate", maxWidth: "100%", minHeight: 44, minWidth: 68, display: "flex", alignItems: "center", gap: 10, margin: "4px 0", padding: dots ? "6px 16px" : "6px 10px 6px 16px", background: "none", border: "none", color: "#fff", fontFamily: FONT }}>
+        <span key={dots ? "a" : "b"} aria-hidden="true" className={dots ? undefined : "bt-think-wide"} style={{ position: "absolute", inset: 0, zIndex: -1 }}>
+          <span className="bt-think-glow" style={{ ...fill, inset: -3, overflow: "hidden", filter: "blur(7px)", opacity: .6 }}><i className="bt-think-spin" /></span>
+          <span style={{ ...fill, inset: 0, overflow: "hidden", background: "#34343c" }}><i className="bt-think-spin" /></span>
+          <span style={{ ...fill, inset: 1.5, background: CARD }} />
+        </span>
+        {dots && <span aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}>{[0, 1, 2].map(i => <i key={i} className="bt-think-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "#fff", animationDelay: i * 160 + "ms" }} />)}</span>}
+        <span key={now} data-enzo-step="" className={dots ? undefined : "bt-enzo-in"} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 14.5, fontWeight: 600, ...(dots ? { position: "absolute", width: 1, height: 1, opacity: 0 } : null) }}>{now}…</span>
+        {!dots && <SourceDots steps={steps.length ? steps : [now]} ring={CARD} />}
       </button>
-      {m.open && steps.length > 0 && <ol style={{ listStyle: "none", margin: 0, padding: "0 14px 12px" }}>
+        : <button type="button" data-enzo-think-toggle="" aria-expanded={m.open ? "true" : "false"} onClick={onToggle} className="bt-enzo-in" style={{ maxWidth: "100%", minHeight: 44, display: "flex", alignItems: "center", gap: 8, padding: "0 4px", background: "none", border: "none", color: MUTED, fontFamily: FONT }}>
+          {steps.length > 0 && <SourceDots steps={steps} ring={SHEET} />}
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{m.state === "stopped" ? "Fermato" : "Ho controllato"}</span>
+          <span style={{ display: "flex", transform: m.open ? "none" : "rotate(180deg)" }}><Ico d="chev" size={14} /></span>
+        </button>}
+      {m.open && steps.length > 0 && <ol style={{ listStyle: "none", margin: 0, padding: "2px 4px 6px" }}>
         {steps.map((s, i) => (
           <li key={i} data-enzo-step="" className="bt-enzo-in" style={{ display: "flex", gap: 10, padding: "5px 0" }}>
             <span style={{ width: 26, display: "flex", justifyContent: "center", paddingTop: 2 }}><Ico d="bulb" size={14} color={AMBER} /></span>
@@ -401,6 +435,12 @@ function ThinkCard({ m, onToggle }) {
     </div>
   );
 }
+// La prima frase di una risposta di Wikipedia o dell'AI, se dopo c'è altro testo: è quella che risponde alla domanda.
+const keyPhrase = m => {
+  if (!m.a || !m.provider || m.provider === "app") return "";
+  const text = m.a.text || "", hit = /^[^\n]{20,170}?[.!?](?=\s+[A-ZÀ-Ý0-9«"(])/.exec(text);
+  return hit && text.length > hit[0].length + 40 ? hit[0] : "";
+};
 
 // getAttachments(): solo cose dell'app che esistono per chi scrive [{ kind, id?, label }]; onAction(azione) la fa davvero
 // (solo dopo Conferma) e risponde { ok, text }; onNav(dove) apre una pagina e chiude Enzo; onLogin() apre l'accesso.
@@ -444,10 +484,11 @@ const SPOT_MS = 7000;   // quanto resta acceso il pezzo, poi il foglio torna com
 
 export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, accent = "#E10600", getData = null, now = Date.now, onOpenArticle = null, useBack = null, start = null, getAttachments = null, onAction = null, onNav = null, onLogin = null, terminal = null, askAi = null, listModels = null, premium = false, adult = false, onPremium = null, modelPref = "", onModelPref = null, onRate = null, askWiki = null, onOpenUrl = null }) {
   const [size, setSizeS] = useState(loadSize), [drag, setDrag] = useState(0), [dock, setDock] = useState("bottom");
+  const mineRef = useRef([]);
   const dragRef = useRef(null);
   const setSize = i => { setSizeS(i); saveSize(i); };
   const [shown, setShown] = useState(reduced());   // entra salendo dal basso
-  const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
+  const [msgs, setMsgs] = useState([]), [input, setInput] = useState(""), [flyUp, setFlyUp] = useState(false), [spot, setSpot] = useState(null), [leaving, setLeaving] = useState(false), [busy, setBusy] = useState(0);
   const [att, setAtt] = useState(null), [attList, setAttList] = useState(null);
   // Scelta del modello dell'AI (solo Premium): "auto" = la catena del server; altrimenti l'id di un fornitore.
   const [models, setModels] = useState([]), [pick, setPick] = useState(typeof modelPref === "string" && modelPref ? modelPref : "auto"), [menu, setMenu] = useState(false);
@@ -469,7 +510,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   closeRef.current = close;
   if (useBack) useBack(true, close);
   const aiSeq = useRef(0);
-  const stop = () => { clearTimeout(timer.current); aiSeq.current += 1; if (busy) patch(busy, () => ({ state: "stopped" })); setBusy(0); };
+  const stop = () => { clearTimeout(timer.current); aiSeq.current += 1; if (busy) patch(busy, () => ({ state: "stopped", open: true })); setBusy(0); };
   const leave = text => {
     if (leaving) return;
     setLeaving(true); stop(); setSpot(null);
@@ -519,7 +560,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   };
   // from = { k, steps } per continuare nello stesso fumetto; onMiss(k, steps) se Wikipedia non ha niente.
   const wikiNow = (q, from, onMiss) => {
-    const k = from ? from.k : add({ who: "enzo", kind: "answer", a: { steps: [WIKI_STEP], text: "", sources: [] }, n: reduced() ? 1 : 0, state: "run", open: true, q, intent: "who_what", provider: "wikipedia" });
+    const k = from ? from.k : add({ who: "enzo", kind: "answer", a: { steps: [WIKI_STEP], text: "", sources: [] }, n: reduced() ? 1 : 0, state: "run", open: false, q, intent: "who_what", provider: "wikipedia" });
     const steps = [...(from ? from.steps : []), WIKI_STEP];
     patch(k, () => ({ a: { steps, text: "", sources: [] }, n: steps.length, state: "run" }));
     setBusy(k);
@@ -533,7 +574,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   const failAnswer = (k, steps, text, open = false) => { const a = { steps: [...steps, "Su Wikipedia non c'è niente"], text, sources: [] }; patch(k, () => ({ a, n: a.steps.length, state: "done", open, provider: "app" })); setBusy(0); };
   // I passi sono veri: "chiedo all'AI" resta finché il server non risponde; poi chi ha risposto (o che non ha risposto).
   const askAiNow = (q, squad, from) => {
-    const k = from ? from.k : add({ who: "enzo", kind: "answer", a: { steps: AI_STEPS, text: "", sources: [] }, n: reduced() ? 2 : 1, state: "run", open: true, q, intent: "unknown", provider: "app" });
+    const k = from ? from.k : add({ who: "enzo", kind: "answer", a: { steps: AI_STEPS, text: "", sources: [] }, n: reduced() ? 2 : 1, state: "run", open: false, q, intent: "unknown", provider: "app" });
     const steps0 = from ? from.steps : AI_STEPS;
     if (from) patch(k, () => ({ a: { steps: steps0, text: "", sources: [] }, n: steps0.length, state: "run" }));
     setBusy(k);
@@ -577,14 +618,14 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
     if (askAi && q && (u.intent === "unknown" || u.intent === "who_what" || sq)) { askAiNow(q, !!sq); return; }
     // ospite: niente AI, ma per una domanda libera Wikipedia è l'ultima possibilità
     if (!askAi && askWiki && q && u.intent === "unknown") {
-      const k = add({ who: "enzo", kind: "answer", a: { steps: [], text: "", sources: [] }, n: 0, state: "run", open: true, q, intent: "unknown", provider: "app" });
+      const k = add({ who: "enzo", kind: "answer", a: { steps: [], text: "", sources: [] }, n: 0, state: "run", open: false, q, intent: "unknown", provider: "app" });
       wikiNow(q, { k, steps: ["Cerco tra le cose che so fare"] }, (kk, st) => failAnswer(kk, st, Brain.UNKNOWN));
       return;
     }
     const a = Brain.answer(u, getData ? getData() : {}, now());
     if (a.toAi && askAi && q) { askAiNow(q, false); return; }   // un pilota che la classifica non ha: lo sa l'AI
     awaiting.current = a.ask || null;
-    const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: true, q: q || (at ? at.label : ""), intent: u.intent || "", provider: "app" });
+    const k = add({ who: "enzo", kind: "answer", a, n: 0, state: "run", open: false, q: q || (at ? at.label : ""), intent: u.intent || "", provider: "app" });
     if (!a.steps.length || reduced()) { patch(k, () => ({ n: a.steps.length, state: "done", open: false })); finish(a); return; }
     setBusy(k);
     let n = 0;
@@ -673,7 +714,8 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   const lastEnzo = [...msgs].reverse().find(m => m.who === "enzo");
   // 27/12: l'ultimo messaggio di Enzo arriva una parola alla volta (StreamReply, disegno "Streaming reply"); gli altri, e
   // tutti con "Rimuovi animazioni", sono testo normale come prima.
-  const say = (m, text) => <StreamReply key={m.id + (m.state || "")} live={!!lastEnzo && m.id === lastEnzo.id} text={text} data-enzo-msg="enzo" className="bt-enzo-in" style={bubble} />;
+  mineRef.current = msgs.filter(x => x.who === "me" && x.text && x.text.length <= 80 && !x.att).map(x => x.text).reverse();   // per i suggerimenti: le domande di questa chat
+  const say = (m, text) => <StreamReply key={m.id + (m.state || "")} live={!!lastEnzo && m.id === lastEnzo.id} text={text} mark={keyPhrase(m)} data-enzo-msg="enzo" className="bt-enzo-in" style={bubble} />;
   return (
     <>
       <style>{ENZO_CSS}</style>
@@ -751,7 +793,7 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
             </div>
           </>}
         </div>
-        <form onSubmit={e => { e.preventDefault(); ask(input, true); }} style={{ padding: compact ? "8px 10px 10px" : "10px 12px calc(12px + env(safe-area-inset-bottom))", borderTop: `1px solid ${EDGE}` }}>
+        <form onSubmit={e => { e.preventDefault(); if (input.trim() && !busy && !reduced()) { setFlyUp(true); setTimeout(() => { if (!gone.current) setFlyUp(false); }, 900); } ask(input, true); }} style={{ padding: compact ? "8px 10px 10px" : "10px 12px calc(12px + env(safe-area-inset-bottom))", borderTop: `1px solid ${EDGE}` }}>
           {attList && <div data-enzo-att-list="" role="menu" aria-label="Allega dall'app" style={{ display: "flex", flexDirection: "column", marginBottom: 8, borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, overflow: "hidden" }}>
             {attList.map(x => <button key={x.kind} type="button" role="menuitem" data-enzo-att-item={x.kind} onClick={() => { setAtt(x); setAttList(null); }} style={{ minHeight: 44, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", background: "none", border: "none", borderBottom: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, fontSize: 14, fontWeight: 700, textAlign: "left" }}><Ico d="clip" size={15} color={MUTED} />{x.label}</button>)}
           </div>}
@@ -767,9 +809,14 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
             <Ico d="clip" size={13} />{att.label}
             <button type="button" data-enzo-att-remove="" aria-label={"Togli " + att.label} onClick={() => setAtt(null)} style={{ width: 32, height: 32, borderRadius: "50%", background: "none", border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="close" size={13} /></button>
           </div>}
-          <div style={{ display: "flex", alignItems: "center", gap: 4, minHeight: 52, padding: "0 5px 0 4px", borderRadius: 26, background: CARD, border: `1px solid ${EDGE}` }}>
+          {/* 27/12: quando si scrive il campo sta su tutta la riga e i tasti vanno sotto (il suggerimento ha bisogno di spazio) */}
+          <div data-enzo-pill={input || flyUp ? "wide" : "row"} style={{ display: "flex", flexWrap: input || flyUp ? "wrap" : "nowrap", alignItems: "center", gap: 4, minHeight: 52, padding: input || flyUp ? "4px 5px 4px 4px" : "0 5px 0 4px", borderRadius: 26, background: CARD, border: `1px solid ${EDGE}` }}>
             <button type="button" data-enzo-attach="" aria-label="Allega dall'app" disabled={leaving} onClick={openAttach} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", background: "none", border: "none", color: MUTED, display: "flex", alignItems: "center", justifyContent: "center" }}><Ico d="clip" size={18} /></button>
-            <input data-enzo-input="" value={input} onChange={e => setInput(e.target.value)} disabled={leaving} placeholder="Chiedi a Enzo…" aria-label="Scrivi a Enzo" enterKeyHint="send" style={{ flex: 1, minWidth: 0, height: 44, padding: 0, background: "none", border: "none", color: "#fff", fontFamily: FONT, fontSize: 15, outline: "none" }} />
+            <SpringInput value={input} onChange={setInput} label="Chiedi a Enzo…" canSend={!!att} flying={flyUp} disabled={leaving} font={FONT} muted={MUTED} back={CARD}
+              suggest={t => (busy || awaiting.current || (terminal && terminal.isCode(t.trim())) ? "" : Suggest.suggest(t, mineRef.current))}
+              inputProps={{ "data-enzo-input": "", "aria-label": "Scrivi a Enzo", enterKeyHint: "send", autoComplete: "off" }}
+              style={input || flyUp ? { order: -1, flex: "0 0 calc(100% - 26px)", margin: "0 13px" } : { flex: "1 1 0" }} />
+            {(input || flyUp) && <span aria-hidden="true" style={{ flex: 1 }} />}
             {askAi && shownModels.length > 0 && <button type="button" ref={pillRef} data-enzo-model-btn="" aria-haspopup="menu" aria-expanded={menu} aria-label={"Modello dell'AI: " + (cur && premium ? cur.name : "Automatico")} disabled={leaving} onClick={() => { setMenu(v => !v); setAttList(null); }} style={{ height: 36, maxWidth: 104, flexShrink: 0, display: "flex", alignItems: "center", gap: 4, padding: "0 8px 0 11px", borderRadius: 18, background: "#26262c", border: `1px solid ${EDGE}`, color: "#fff", fontFamily: FONT, fontWeight: 700, fontSize: 12.5 }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur && premium ? cur.name : "Auto"}</span>
               <span style={{ display: "flex", flexShrink: 0, color: MUTED, transform: menu ? "rotate(180deg)" : "none" }}><Ico d="chev" size={14} /></span>

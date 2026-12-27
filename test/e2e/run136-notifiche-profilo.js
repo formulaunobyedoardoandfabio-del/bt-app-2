@@ -4,7 +4,7 @@
 // Uso: node test/build-test.js && node test/e2e/run136-notifiche-profilo.js [filtro]
 const path = require('path');
 const fs = require('fs');
-const { open, w, tapSel, tapText, login, assert, run } = require('./helpers');
+const { open, w, tapSel, tapText, login, assert, run, MY_PROFILE } = require('./helpers');
 
 const SHOTS = path.join(__dirname, '..', 'logs', 'run136');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -82,7 +82,7 @@ run({
   async 'Profilo pubblico: grafica nuova; Modifica nasconde agli altri e si salva nell\'account'(b) {
     const { ctx, p, errs } = await open(b);
     await login(p); await toProfile(p);
-    await tapText(p, 'Profilo pubblico'); await w(p, 500);
+    await tapSel(p, MY_PROFILE); await w(p, 500);
     const pub = await p.evaluate(() => { const e = document.querySelector('[data-profile-public]'); return e && { text: e.innerText.replace(/\s+/g, ' '), favs: [...e.querySelectorAll('[data-pub-fav]')].map(x => x.getAttribute('data-pub-fav')), name: (e.querySelector('[data-pub-name]') || {}).textContent }; });
     await p.screenshot({ path: path.join(SHOTS, 'profilo-pubblico-390.png') });
     await tapSel(p, '[data-pub-edit]'); await w(p, 400);

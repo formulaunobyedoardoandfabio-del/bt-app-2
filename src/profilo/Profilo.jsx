@@ -2,11 +2,12 @@
 // Si carica con React.lazy (pezzo "profilo"), e App.jsx la scarica da sola poco dopo l'avvio, così il tab si apre subito.
 // Quello che usa da App.jsx arriva dagli export in fondo ad App.jsx.
 import { SECRET_HOW, SECRET_NAME, TROPHIES, medalOf } from "../logic/trophies";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MESSAGES as ACCOUNT_MSG, MIN_AGE, messageOf } from "../services/account";
 import { cleanHelmet } from "../logic/helmet";
 import TrofeiPage from "./TrofeiPage";
 import Colors from "../logic/colors";
+import Lang from "../logic/lang";
 import { fx } from "../services/fx";
 import { ChangelogCard } from "../ui/effetti";
 import { PaperBall, PaperCrumple, BinGlyph, UndoGlyph, reducedMotion } from "../ui/cestino";
@@ -429,13 +430,14 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   // 8/11 (Edoardo): nel tuo profilo niente "Su di te" e "I miei preferiti" (li vedono gli altri quando aprono il tuo
   // profilo); si cambiano dalla pagina "Profilo pubblico".
   const [pubPage, setPubPage] = useState(false);
+  const lang = useSyncExternalStore(Lang.subscribe, Lang.get, Lang.get);   // 27/12: lingua dell'app, si cambia da qui
   const [pubEdit, setPubEdit] = useState(false);
   const [pubDraft, setPubDraft] = useState(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   useBack(pubPage && !pubEdit, () => setPubPage(false));
   useBack(pubEdit && !aboutOpen, () => setPubEdit(false));
   const rows = [
-    { icon: "person", label: "Profilo pubblico", value: guest ? "Preferiti" : "Su di te e preferiti", onClick: () => setPubPage(true), chevron: true },
+    { icon: "person", label: "Profilo", value: guest ? "Preferiti e lingua" : "Su di te, preferiti e lingua", onClick: () => setPubPage(true), chevron: true },
     { icon: "bell", label: "Notifiche", onClick: onNotifiche, chevron: true },
     // 22/11 (Edoardo): NFC, un tocco tra due telefoni per entrare nella lega dell'amico (e il QR per chi non l'ha).
     // 8/11 (Edoardo): colori, suoni, vibrazioni, temi delle feste, Pit Board e promemoria in una sola voce che si apre.
@@ -474,7 +476,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   const pick = (...ls) => ls.map(l => rows.find(r => r.label === l)).filter(Boolean);
   const igRow = ig && onOpenIg ? [{ icon: "instagram", label: "Seguici su Instagram", value: `@${ig.handle}${ig.followers != null && ig.followers !== "" ? ` · ${fmtK(ig.followers)} follower` : ""}`, onClick: onOpenIg, ig: true, chevron: true }] : [];
   const pfGroups = [
-    { title: "Il tuo account", rows: [...pick("Profilo pubblico"), ...rows.filter(r => r.wrapped), ...pick("Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },   // 6/12: il Wrapped subito sotto il Profilo pubblico
+    { title: "Il tuo account", rows: [...pick("Profilo"), ...rows.filter(r => r.wrapped), ...pick("Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },   // 6/12: il Wrapped subito sotto Profilo (27/12: prima "Profilo pubblico")
     { title: "Collega e sblocca", rows: pick("Collega PC", "Codice promo") },
     { title: "Aiuto e community", rows: [...pick("Assistenza", "Invia feedback"), ...igRow, ...pick("Offrici un caffè")] },
     { title: "Informazioni", rows: pick("Info su B&T", "Privacy Policy", "Preferenze privacy annunci", "Termini e Condizioni") },
@@ -557,7 +559,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
       <div className="scrollcol" data-profile-public="" style={page}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 52 }}>
           {backBtn(() => setPubPage(false))}
-          <h1 style={{ flex: 1, margin: 0, fontFamily: F_HEAD, fontSize: 20, fontWeight: 800 }}>Profilo pubblico</h1>
+          <h1 style={{ flex: 1, margin: 0, fontFamily: F_HEAD, fontSize: 20, fontWeight: 800 }}>{Lang.t("prof.title", "Profilo")}</h1>
           {!guest && !waiting && <button className="press" data-pub-edit="" onClick={() => { setPubDraft({ ...(pubHide || {}) }); setPubEdit(true); }} style={{ display: "flex", alignItems: "center", gap: 6, height: 38, padding: "0 14px", borderRadius: 19, background: PX.key, fontFamily: F_BODY, fontSize: 14, fontWeight: 800, color: "#FACC15" }}><Icon name="edit" size={14} color="#FACC15" sw={2.2} />Modifica</button>}
         </div>
         {!guest && <p style={{ margin: "2px 0 0", fontFamily: F_BODY, fontSize: 13, fontWeight: 600, lineHeight: "18px", color: PX.muted }}>Così ti vedono gli altri quando aprono il tuo profilo dalla chat.</p>}
@@ -611,6 +613,17 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
               <span data-about-row="birth" style={{ display: "block", fontFamily: F_BODY, fontSize: 12, fontWeight: 600, color: PX.muted }}>{aboutMe && aboutMe.birthDate ? fmtBirth(aboutMe.birthDate) + " · " : aboutMe && aboutMe.birth ? aboutMe.birth + " · " : ""}Non lo vede nessuno</span>
             </span>
           </div>}
+        </div>
+        {/* 27/12 (Edoardo): la lingua dell'app si cambia qui (vale per l'account; nel Login c'è il tasto IT/EN) */}
+        <div data-pub-lang={lang} style={{ marginTop: 10, borderRadius: 18, background: PX.card, border: `1px solid ${PX.line}`, padding: "12px" }}>
+          <div id="profLang" style={{ fontFamily: F_BODY, fontSize: 14.5, fontWeight: 800 }}>{Lang.t("prof.lang", "Lingua dell'app")}</div>
+          <div role="radiogroup" aria-labelledby="profLang" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
+            {[["it", "Italiano"], ["en", "English"]].map(([l, name]) => (
+              <button key={l} type="button" className="press" role="radio" aria-checked={lang === l} lang={l} data-lang-pick={l} onClick={() => { Lang.set(l); fx.play("tick"); fx.buzz("select"); }}
+                style={{ minHeight: 44, borderRadius: 12, background: lang === l ? PX.text : PX.key, color: lang === l ? "#0B0B0C" : PX.text, fontFamily: F_BODY, fontSize: 14, fontWeight: 800 }}>{name}</button>
+            ))}
+          </div>
+          <p style={{ margin: "10px 0 0", fontFamily: F_BODY, fontSize: 12, fontWeight: 600, lineHeight: "17px", color: PX.muted }}>{Lang.t("prof.langNote", "In inglese per ora si vedono solo le parti già tradotte; il resto resta in italiano.")}</p>
         </div>
         {aboutSheet}
         {onGoNotifiche && <button className="press" onClick={onGoNotifiche} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 14, textAlign: "left", fontFamily: F_BODY, fontSize: 12.5, fontWeight: 600, lineHeight: "17px", color: PX.muted }}><Icon name="bell" size={14} color={PX.muted} />Gli avvisi su scuderia e pilota si gestiscono in Notifiche.</button>}

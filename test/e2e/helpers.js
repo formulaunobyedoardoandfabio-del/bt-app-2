@@ -12,9 +12,10 @@ const NOW = '2026-10-07T10:00:00Z';
 // acceptTerms: Termini già accettati su questo telefono. Il Firebase finto lo fa da sé (tranne con freshInstall); senza
 // il finto (?nofake) lo fa questa opzione, così le prove non toccano i tasti sotto il foglio dei Termini.
 // reducedMotion: 'reduce' = il telefono con "Rimuovi animazioni" acceso (prefers-reduced-motion).
+// dsf: densità dello schermo (per esempio 1.25, come un computer con lo zoom).
 // welcome: il telefono non ha mai visto le schede di benvenuto (7/11); di serie sì, e chi non è entrato vede Accedi.
-async function open(b, { now = NOW, width = 390, height = 844, seed, query = '', routes = {}, capacitor, waitSplash = true, waitUntil = 'load', page, acceptTerms = /(^|[?&])nofake\b/.test(query), reducedMotion, init, welcome = false } = {}) {
-  const ctx = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, ...(reducedMotion ? { reducedMotion } : {}) });
+async function open(b, { now = NOW, width = 390, height = 844, seed, query = '', routes = {}, capacitor, waitSplash = true, waitUntil = 'load', page, acceptTerms = /(^|[?&])nofake\b/.test(query), reducedMotion, dsf, init, welcome = false } = {}) {
+  const ctx = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, ...(dsf ? { deviceScaleFactor: dsf } : {}), ...(reducedMotion ? { reducedMotion } : {}) });
   // 14/11: nel browser delle prove (pagine file://) ricaricando la pagina il localStorage a volte torna VUOTO, senza
   // che l'app cancelli niente (visto con run53: dopo il ricarico 0 chiavi, "bt-opens" di nuovo a 1). Era la causa delle
   // prove "ballerine" dopo un ricarico: sessione persa → schermata di accesso (run33, revisione-b), video rivisti (run53).
@@ -154,6 +155,8 @@ async function tapSel(p, sel, timeout = 4000) {
   }
   throw new Error(`elemento non trovato: ${sel}`);
 }
+// 27/12: la pagina col tifo, Su di te e la lingua (prima la voce si chiamava "Profilo pubblico").
+const MY_PROFILE = '[data-profile-row="Profilo"] button';
 const goTab = async (p, t) => { await tapText(p, t, { exact: true }); await w(p, 400); };
 
 async function login(p, { email = 'a@b.it', pw = 'x' } = {}) {
@@ -253,4 +256,4 @@ function fakePlayVerify({ email = 'a@b.it', until = Date.parse('2027-12-31T00:00
 const longBody = (start = 'Testo della notizia.') => { let s = start; while (Array.from(s).length < 1100) s += ' Altre righe di prova per arrivare ai mille caratteri della notizia.'; return s; };
 const fillBody = (p, start) => p.fill('#adText', longBody(start));
 
-module.exports = { EXE, PAGE, NOW, open, w, waitDeleteWindow, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi, fakePlayVerify, longBody, fillBody };
+module.exports = { MY_PROFILE, EXE, PAGE, NOW, open, w, waitDeleteWindow, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi, fakePlayVerify, longBody, fillBody };
