@@ -5,7 +5,7 @@
 // Più la logica (src/logic/news-i18n.js) e il servizio dell'app (src/services/news-translate.js).
 // Uso: node test/unit/news-translate-api.test.js
 const assert = require('assert');
-const { createNewsTranslate, PER_CALL, USER_CALLS_DAILY } = require('../../api/news-translate');
+const { createNewsTranslate, PER_CALL, USER_CALLS_DAILY } = require('../../api/_lib/news-translate');
 const NI = require('../../src/logic/news-i18n');
 const Svc = require('../../src/services/news-translate');
 const { setupWindow } = require('./node-window');

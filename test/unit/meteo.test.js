@@ -100,7 +100,7 @@ t('meteo nel telefono: si chiede alla funzione su Vercel al massimo ogni 30 minu
 });
 
 t('funzione api/meteo: chiede a MET Norway con il nome dell\'app e risponde con le ore, in cache fino a "Expires"', async () => {
-  const handler = require('../../api/meteo');
+  const handler = require('../../api/_lib/meteo');
   const seen = [];
   global.fetch = async (url, opts) => { seen.push({ url, ua: opts && opts.headers && opts.headers['User-Agent'] }); return { ok: true, status: 200, headers: { get: k => (k.toLowerCase() === 'expires' ? new Date(Date.now() + 25 * 60000).toUTCString() : null) }, json: async () => MET }; };
   const res = () => { const r = { code: 0, headers: {}, body: null }; r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; }; r.status = c => { r.code = c; return r; }; r.json = b => { r.body = b; return r; }; return r; };

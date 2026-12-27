@@ -3,8 +3,8 @@
 // non richiedere prima dell'ora scritta in "Expires": la cache di Vercel (s-maxage) tiene la risposta fino a lì.
 // Gratis anche per uso commerciale, citando la fonte (CC BY 4.0 / NLOD 2.0). Nessuna chiave.
 // GET /api/meteo?c=us-2012 → { circuitId, source, updated, hours: [{ t, step, temp, wind, hum, rain, sym }] }
-const { CIRCUIT_COORDS, MET_URL, USER_AGENT, shapeForecast } = require("../src/services/meteo");
-const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
+const { CIRCUIT_COORDS, MET_URL, USER_AGENT, shapeForecast } = require("../../src/services/meteo");
+const { fetchT } = require("./net");   // 6/12: chiamate esterne con un tempo massimo
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");

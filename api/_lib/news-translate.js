@@ -12,10 +12,10 @@
 // scaduto o se la risposta non è una traduzione buona (vuota, tagliata, rimasta italiana).
 // Limiti: 30 chiamate al giorno per account, 150 notizie tradotte al giorno in tutto (variabile NEWS_TR_DAILY_MAX).
 // admin (admins/<email>): vede anche diag, una riga per tentativo.
-const { send, jsonBody, createGoogle } = require("./_lib/pay");
-const { fetchT } = require("./_lib/net");
-const Enzo = require("./enzo-ai");
-const NI = require("../src/logic/news-i18n");
+const { send, jsonBody, createGoogle } = require("./pay");
+const { fetchT } = require("./net");
+const Enzo = require("../enzo-ai");
+const NI = require("../../src/logic/news-i18n");
 
 const USER_CALLS_DAILY = 30, PER_CALL = 3, DAY_MAX = 150;
 const CALL_MS = 25000, BUDGET_MS = 50000, MAX_OUT = 4000, LIST_MS = 5000, LIST_TTL = 3600000, LIST_FAIL_TTL = 600000;

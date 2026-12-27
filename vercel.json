@@ -5,6 +5,9 @@
   "buildCommand": "CI=false DISABLE_ESLINT_PLUGIN=true GENERATE_SOURCEMAP=false NODE_OPTIONS=--max-old-space-size=6144 npm run build",
   "outputDirectory": "build",
   "rewrites": [
+    { "source": "/api/gp-vote", "destination": "/api/servizi?fn=gp-vote" },
+    { "source": "/api/news-translate", "destination": "/api/servizi?fn=news-translate" },
+    { "source": "/api/meteo", "destination": "/api/servizi?fn=meteo" },
     { "source": "/schermo", "destination": "/index.html" }
   ],
   "headers": [

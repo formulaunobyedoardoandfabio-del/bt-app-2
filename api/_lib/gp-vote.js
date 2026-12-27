@@ -11,9 +11,9 @@
 // condizione che il voto salvato sia ancora quello letto: due richieste insieme non contano doppio).
 // Limite: 60 voti per account al giorno di Roma (gpvoteuse/<giorno>_<uid>). Niente email nei documenti, nelle risposte e
 // nei log. La finestra di voto non si controlla qui: dall'id della gara ("r16") non si ricava la data.
-const { send, jsonBody, createGoogle } = require("./_lib/pay");
-const { fetchT } = require("./_lib/net");
-const BtLogic = require("../src/logic/bt-logic");
+const { send, jsonBody, createGoogle } = require("./pay");
+const { fetchT } = require("./net");
+const BtLogic = require("../../src/logic/bt-logic");
 
 const DAILY = 60;
 const KEY = /^[A-Za-z0-9_-]{1,40}:[A-Z_]{2,12}$/, ID = /^[a-z0-9_]{2,24}$/;
