@@ -5,8 +5,11 @@
 //   pagina (la parte non ancora scritta è trasparente): niente salti e lettori di schermo contenti.
 // - ChangelogCard: scheda compatta del registro delle novità, con i bordi che sfumano quando si scorre.
 // - VanishCanvas: la password si sbriciola in particelle quando si preme Accedi (come "Devouring details sign in").
-// Con "Rimuovi animazioni" (prefers-reduced-motion): niente palpebre, niente scrittura, niente particelle.
-import React, { useEffect, useRef, useState } from "react";
+// - StreamReply (27/12): la risposta di Enzo arriva una parola alla volta e il fumetto cresce riga per riga.
+// - ReadAlong (27/12): una pillola legge una frase parola per parola (il titolo dell'articolo, una volta all'apertura).
+// Con "Rimuovi animazioni" (prefers-reduced-motion): niente palpebre, niente scrittura, niente particelle; testo fermo.
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Motion from "../logic/motion";
 
 const reduced = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -163,6 +166,158 @@ export function TypeText({ text, cps = 70, cursorColor = "currentColor", onDone 
       {!done && <span aria-hidden="true" data-type-cursor="" style={{ display: "inline-block", width: "0.55em", height: "1.05em", verticalAlign: "text-bottom", background: cursorColor, opacity: .85 }} />}
       <span style={{ color: "transparent" }}>{text.slice(n)}</span>
     </>
+  );
+}
+
+// Parole e spazi della frase così come sono (a capo compresi): il testo nella pagina resta identico all'originale.
+const splitWords = s => String(s == null ? "" : s).split(/(\s+)/).filter(Boolean);
+const isSpace = t => /^\s+$/.test(t);
+
+// 27/12 (disegno "Streaming reply" di designbookmark.com/motion, molle di src/logic/motion.js): il fumetto entra salendo
+// di 14 px (molla 300 22), poi ogni parola sale di 6 px e compare (molla 340 26), una ogni 0,07 s; con tante parole
+// l'intervallo si accorcia così l'ultima parte entro STREAM_CAP (tutta la risposta in circa 2,5 s). Il fumetto ha già la
+// sua misura finale (il testo intero c'è dall'inizio, trasparente: sotto niente salta e i lettori di schermo lo leggono
+// una volta): cresce solo lo sfondo, uno strato che si allarga con scale (molle 260 26) dalla pillola della prima parola
+// alle righe già scritte. Il testo non si deforma mai. Niente sfocatura dell'originale (solo transform e opacity).
+// live = false (o "Rimuovi animazioni"): il testo normale, come prima. Finita, la parola resta uno span senza stili.
+const STREAM_GAP = 0.07, STREAM_CAP = 2.2, STREAM_START = 0.12;
+export function StreamReply({ text, live = true, style = {}, className, ...rest }) {
+  const on = live && !Motion.reduced();
+  const was = useRef(false), root = useRef(null), bg = useRef(null);
+  if (on) was.current = true;   // passata in streaming: niente seconda entrata quando diventa un messaggio vecchio
+  const words = useMemo(() => splitWords(text).map((t, i) => (isSpace(t) ? t : <span key={i} data-stream-word="" style={{ display: "inline-block" }}>{t}</span>)), [text]);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!on || !el) return undefined;
+    const ws = [...el.querySelectorAll("[data-stream-word]")], n = ws.length;
+    const gap = n > 1 ? Math.min(STREAM_GAP, STREAM_CAP / (n - 1)) : STREAM_GAP;
+    const cs = getComputedStyle(el), pb = parseFloat(cs.paddingBottom) || 0;
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) + el.offsetWidth - el.clientWidth;
+    // fin dove arriva lo sfondo per mostrare la riga della parola w (frazione dell'altezza finale)
+    const lineEnd = w => (el.clientTop + w.offsetTop + w.offsetHeight + pb + el.offsetHeight - el.clientHeight - el.clientTop) / (el.offsetHeight || 1);
+    const E = Motion.S(0, 300, 22), Wx = Motion.S(1, 260, 26), Hy = Motion.S(1, 260, 26), ss = ws.map(() => Motion.S(0, 340, 26));
+    if (n) { Wx.x = Wx.t = Math.min(1, (ws[0].offsetWidth + padX) / (el.offsetWidth || 1)); Hy.x = Hy.t = Math.min(1, lineEnd(ws[0])); }
+    E.t = 1;
+    let clock = 0, next = 0, done = false;
+    const f = v => v.toFixed(3), springs = [E, Wx, Hy, ...ss];
+    ws.forEach(w => { w.style.opacity = "0"; w.style.transform = "translateY(6px)"; });
+    el.setAttribute("data-stream", "run");
+    const render = () => {
+      if (done) return;
+      if (next >= n && springs.every(Motion.settled)) {   // arrivato: via gli stili, resta il fumetto normale
+        done = true;
+        el.style.opacity = ""; el.style.transform = "";
+        if (bg.current) bg.current.style.transform = "";
+        ws.forEach(w => { w.style.opacity = ""; w.style.transform = ""; });
+        el.setAttribute("data-stream", "done");
+        return;
+      }
+      el.style.opacity = f(Motion.clamp(E.x, 0, 1));
+      el.style.transform = `translateY(${((1 - E.x) * 14).toFixed(2)}px)`;
+      if (bg.current) bg.current.style.transform = `scale(${f(Wx.x)}, ${f(Hy.x)})`;
+      for (let i = 0; i < next; i++) { const s = ss[i]; ws[i].style.opacity = f(Motion.clamp(s.x, 0, 1)); ws[i].style.transform = `translateY(${((1 - s.x) * 6).toFixed(2)}px)`; }
+    };
+    const off = Motion.register({
+      springs, render,
+      frame(dt) {
+        clock += dt;
+        while (next < n && clock >= STREAM_START + next * gap) {
+          Wx.t = 1; ss[next].t = 1; Hy.t = Math.max(Hy.t, Math.min(1, lineEnd(ws[next])));
+          next += 1;
+        }
+        springs.forEach(s => Motion.step(s, dt));
+      },
+      busy: () => next < n || !springs.every(Motion.settled),
+    });
+    return () => {
+      off();
+      el.style.opacity = ""; el.style.transform = ""; el.removeAttribute("data-stream");
+      ws.forEach(w => { w.style.opacity = ""; w.style.transform = ""; });
+    };
+  }, [on, text]);
+  if (!on) return <div ref={root} {...rest} className={was.current ? undefined : className} style={style}>{text}</div>;
+  const bw = parseFloat(String(style.border || "0")) || 0;   // il bordo lo disegna lo strato dello sfondo
+  return (
+    <div ref={root} {...rest} style={{ ...style, position: "relative", isolation: "isolate", background: "none", border: `${bw}px solid transparent` }}>
+      <span ref={bg} aria-hidden="true" data-stream-bg="" style={{ position: "absolute", left: -bw, top: -bw, right: -bw, bottom: -bw, zIndex: -1, boxSizing: "border-box", background: style.background, border: style.border, borderRadius: style.borderRadius, transformOrigin: "0 0", pointerEvents: "none" }} />
+      {words}
+    </div>
+  );
+}
+
+// 27/12 (disegno "Read along" di designbookmark.com/motion, molle di src/logic/motion.js): una pillola passa dietro la
+// parola che si sta leggendo, una volta sola: resta 0,2 s più 0,035 s per lettera su ogni parola; le parole lette prendono
+// il colore normale, quella sotto la pillola il colore `now`, le altre `todo`. I due bordi della pillola sono molle
+// diverse (520 40 quello davanti, 210 26 quello dietro: si allunga mentre viaggia), più l'altezza (600 48) e l'opacità
+// (300 30); a capo si chiude e si riapre sulla riga nuova. Finita la frase la pillola sparisce e tutte le parole hanno il
+// colore normale. Solo transform e opacity: la pillola è fatta di due tappi tondi e un centro largo 1 px allargato con
+// scaleX (gli angoli restano tondi), spostata con translate. Con "Rimuovi animazioni" niente pillola: il testo normale.
+const READ_PAD = 0.16, READ_H = 1.3, READ_R = 0.34;   // em: margine della pillola oltre la parola, altezza, raggio
+export function ReadAlong({ text, as: Tag = "span", pill = "#fff", now = "#000", todo = "#888", delay = 0.45, style = {}, ...rest }) {
+  const still = Motion.reduced();
+  const root = useRef(null), pillEl = useRef(null), played = useRef(false);
+  const words = useMemo(() => splitWords(text).map((t, i) => (isSpace(t) ? t : <span key={i} data-read-word="" style={{ position: "relative" }}>{t}</span>)), [text]);
+  useLayoutEffect(() => {
+    const el = root.current, pe = pillEl.current;
+    if (still || !el || !pe) return undefined;
+    const ws = [...el.querySelectorAll("[data-read-word]")], n = ws.length, parts = [...pe.children];
+    pe.style.opacity = "0";
+    if (played.current || !n) { el.setAttribute("data-read", "done"); return undefined; }   // già letta: resta ferma
+    const L = Motion.S(0, 520, 40), R = Motion.S(0, 520, 40), Y = Motion.S(0, 600, 48), O = Motion.S(0, 300, 30);
+    const springs = [L, R, Y, O];
+    let at = -1, wait = delay, lineTop = null, end = false, done = false, em = 16;
+    const dwell = i => 0.2 + ws[i].textContent.length * 0.035;
+    const paint = () => ws.forEach((w, k) => { w.style.color = k < at ? "" : k === at ? now : todo; });
+    const show = () => {
+      paint();
+      em = parseFloat(getComputedStyle(el).fontSize) || 16;
+      const w = ws[at], p = em * READ_PAD;
+      const b = { l: w.offsetLeft - p, r: w.offsetLeft + w.offsetWidth + p, top: w.offsetTop + (w.offsetHeight - em * READ_H) / 2 };
+      O.t = 1;
+      const forward = b.l >= L.t;
+      if (lineTop === null || Math.abs(b.top - lineTop) > 2 || O.x < 0.05) { L.x = L.t = b.l; R.x = b.l; Y.x = Y.t = b.top; }   // riga nuova: si apre dal bordo sinistro della parola
+      lineTop = b.top;
+      Motion.tune(forward ? R : L, 520, 40);   // il bordo davanti è svelto
+      Motion.tune(forward ? L : R, 210, 26);   // quello dietro resta indietro: la pillola si allunga
+      L.t = b.l; R.t = b.r; Y.t = b.top;
+    };
+    const render = () => {
+      if (done) return;
+      if (end && O.x < 0.5) ws.forEach(w => { w.style.color = ""; });   // la pillola se ne va: tutte col colore normale
+      if (end && springs.every(Motion.settled)) { done = true; played.current = true; pe.style.opacity = "0"; el.setAttribute("data-read", "done"); return; }
+      const w = Math.max(0, R.x - L.x), rad = READ_R * em, k = rad > 0 ? Math.min(1, w / (2 * rad)) : 1, cw = rad * k;
+      pe.style.transform = `translate(${L.x.toFixed(2)}px, ${Y.x.toFixed(2)}px)`;
+      pe.style.opacity = Motion.clamp(O.x, 0, 1).toFixed(3);
+      parts[0].style.transform = `scaleX(${k.toFixed(4)})`;
+      parts[1].style.transform = `translateX(${(cw - 0.5).toFixed(2)}px) scaleX(${Math.max(0, w - 2 * cw + 1).toFixed(2)})`;
+      parts[2].style.transform = `translateX(${(w - cw).toFixed(2)}px) scaleX(${k.toFixed(4)})`;
+    };
+    ws.forEach(w => { w.style.color = todo; });
+    el.setAttribute("data-read", "run");
+    const off = Motion.register({
+      springs, render,
+      frame(dt) {
+        if (!end && (wait -= dt) <= 0) {
+          if (at === n - 1) { end = true; O.t = 0; }
+          else { at += 1; wait = dwell(at); show(); }
+        }
+        springs.forEach(s => Motion.step(s, dt));
+      },
+      busy: () => !end || !springs.every(Motion.settled),
+    });
+    return () => { off(); if (!played.current) ws.forEach(w => { w.style.color = ""; }); };
+  }, [still, text]);
+  if (still) return <Tag {...rest} style={style}>{text}</Tag>;
+  const cap = { position: "absolute", left: 0, top: 0, width: READ_R + "em", height: "100%", background: pill, transformOrigin: "0 0" };
+  return (
+    <Tag ref={root} {...rest} style={{ ...style, position: "relative" }}>
+      <span ref={pillEl} aria-hidden="true" data-read-pill="" style={{ position: "absolute", left: 0, top: 0, width: 0, height: READ_H + "em", pointerEvents: "none" }}>
+        <span style={{ ...cap, borderRadius: `${READ_R}em 0 0 ${READ_R}em` }} />
+        <span style={{ ...cap, width: 1 }} />
+        <span style={{ ...cap, borderRadius: `0 ${READ_R}em ${READ_R}em 0` }} />
+      </span>
+      {words}
+    </Tag>
   );
 }
 

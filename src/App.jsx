@@ -26,7 +26,7 @@ import BtContagiri from "./logic/contagiri";   // 21/11: contagiri circolare nel
 import PairLogic from "./logic/pair";   // 21/11: Collega PC (pair/<codice>)
 import QR from "./logic/qr";   // 21/11: QR del PC, senza librerie
 import Invite from "./logic/invite";   // 22/11: inviti in lega (QR, link, NFC)
-import { LiveOrb, TypeText, VanishCanvas, RollingText } from "./ui/effetti";
+import { LiveOrb, TypeText, VanishCanvas, RollingText, ReadAlong } from "./ui/effetti";
 import { AppGuide, EnzoChat, EnzoFace, DuoGuide, FlashSpot } from "./ui/guida";
 import { LoginTrack, LOGIN_ART } from "./ui/loginArt";
 import { createArchive } from "./services/archive";
@@ -3626,7 +3626,8 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
       </div>
       <div style={{ padding: "0 20px 28px" }}>
         <span style={{ display: "inline-block", padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff", marginBottom: 12 }}>{Lang.cat(article.cat)}</span>
-        <h1 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 22, color: C.text, lineHeight: 1.25, margin: "0 0 8px" }}>{article.title}</h1>
+        {/* 27/12: all'apertura la pillola legge il titolo una volta, parola per parola (ReadAlong, disegno "Read along") */}
+        <ReadAlong key={article.id} as="h1" text={article.title} pill={C.text} now={C.bg} todo={C.muted} data-article-title="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 22, color: C.text, lineHeight: 1.25, margin: "0 0 8px" }} />
         <span style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{article.author ? article.author + " · " : ""}{article.time}</span>
         {tags.length > 0 && <div style={{ marginTop: 12 }}><HashtagChips tags={tags} onTag={onTag} /></div>}
         {photo

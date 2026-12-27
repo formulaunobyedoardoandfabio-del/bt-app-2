@@ -9,7 +9,7 @@
 // - DuoGuide: le novità raccontate da Dot ed Enzo insieme (bottone Novità in Home).
 // Solo transform/opacity; con "Rimuovi animazioni" niente voli e niente scrittura.
 import React, { useEffect, useRef, useState } from "react";
-import { LiveOrb, TypeText } from "./effetti";
+import { LiveOrb, StreamReply, TypeText } from "./effetti";
 import Enzo from "../logic/enzo";
 import Brain from "../logic/enzo-brain";
 import Subject from "../logic/enzo-subject";
@@ -671,7 +671,9 @@ export function EnzoChat({ raceToday = false, offline = false, onDemo, onClose, 
   };
   const bubble = { alignSelf: "flex-start", maxWidth: "88%", padding: "11px 14px", borderRadius: 16, background: CARD, border: `1px solid ${EDGE}`, color: "#fff", fontSize: 14.5, lineHeight: "21px", whiteSpace: "pre-line" };
   const lastEnzo = [...msgs].reverse().find(m => m.who === "enzo");
-  const say = (m, text) => <div data-enzo-msg="enzo" className="bt-enzo-in" style={bubble}>{lastEnzo && m.id === lastEnzo.id ? <TypeText key={m.id + (m.state || "")} text={text} cps={60} cursorColor={accent} /> : text}</div>;
+  // 27/12: l'ultimo messaggio di Enzo arriva una parola alla volta (StreamReply, disegno "Streaming reply"); gli altri, e
+  // tutti con "Rimuovi animazioni", sono testo normale come prima.
+  const say = (m, text) => <StreamReply key={m.id + (m.state || "")} live={!!lastEnzo && m.id === lastEnzo.id} text={text} data-enzo-msg="enzo" className="bt-enzo-in" style={bubble} />;
   return (
     <>
       <style>{ENZO_CSS}</style>
