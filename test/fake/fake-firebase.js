@@ -50,7 +50,7 @@
     if (s.plainTester && docs0['users/a@b.it'] && !(s.addDocs || {})['users/a@b.it'] && !(s.docs || {})['users/a@b.it']) delete docs0['users/a@b.it'].app2;
     save(FS_KEY, docs0);
     save(AUTH_KEY, { users: clone(s.users || d.users), current: null, resetSent: [], requireRecentLogin: !!s.requireRecentLogin, recent: false });
-    if (!s.freshInstall) ls().setItem('bt_bt-terms-accepted', JSON.stringify({ ts: 1 }));
+    if (!s.freshInstall) ls().setItem('bt_bt-terms-accepted', JSON.stringify({ ts: 1, v: 2 }));
   })();
 
   let offline = false;

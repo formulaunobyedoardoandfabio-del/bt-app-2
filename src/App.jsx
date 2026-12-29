@@ -244,7 +244,8 @@ const F_BODY = "'Work Sans', sans-serif";
 /* ── PLAY STORE: privacy, contatti, dicitura F1, Premium (come nell'app vera) ── */
 // Pagine pubbliche richieste da Google Play (privacy policy ed eliminazione account).
 const SITE_URL = "https://formulaunobyedoardoandfabio-del.github.io/bt-app-flutter";
-const PRIVACY_URL = SITE_URL + "/privacy.html";
+// 28/12: la privacy di Sector 4 (public/privacy.html). Prima apriva quella della vecchia B&T App (bt-app-flutter).
+const PRIVACY_URL = "https://bt-app-2.vercel.app/privacy.html";
 const CONTACT_EMAIL = "bt.formula1@gmail.com";
 const APP_NAME = "Sector 4";   // nome dell'app (dal 10/10/2026); B&T resta il nome della squadra di Edoardo e Fabio
 const F1_DISCLAIMER = APP_NAME + " è un'app non ufficiale e non è associata in alcun modo alle società di Formula 1. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX e i marchi correlati sono marchi di Formula One Licensing B.V.";
@@ -10989,6 +10990,53 @@ function AdminNotifTab({ sent, onSend, onDelete }) {
   );
 }
 
+// 28/12 (Digital Services Act, art. 16 e 17): si segnala un messaggio scegliendo il motivo (anche "Contenuto illegale")
+// con una spiegazione facoltativa; il moderatore decide e chi ha scritto e chi ha segnalato lo vengono a sapere
+// nell'app (ModNoticeSheet), col motivo.
+const REPORT_WHY = [["offesa", "Insulti o offese"], ["odio", "Odio o discriminazione"], ["spam", "Spam o pubblicità"], ["privacy", "Dati personali di altri"], ["illegale", "Contenuto illegale"], ["altro", "Altro"]];
+const reportWhyLabel = id => (REPORT_WHY.find(x => x[0] === id) || [0, "Regole della chat"])[1];
+function ReportSheet({ m, onSend, onClose }) {
+  const [why, setWhy] = useState(""), [note, setNote] = useState("");
+  return (
+    <div data-report-sheet="" role="dialog" aria-modal="true" aria-labelledby="repTitle" onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "absolute", inset: 0, zIndex: 880, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "flex-end" }}>
+      <div className="scrollcol" style={{ width: "100%", maxHeight: "90%", boxSizing: "border-box", background: C.card, borderRadius: "22px 22px 0 0", padding: "18px 18px 22px" }}>
+        <h2 id="repTitle" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text, margin: "0 0 4px" }}>SEGNALA IL MESSAGGIO</h2>
+        <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, margin: "0 0 12px", overflowWrap: "anywhere" }}>Di {m.from}: “{String(m.text || "").slice(0, 120)}”</p>
+        <div role="radiogroup" aria-label="Perché lo segnali" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {REPORT_WHY.map(([id, l]) => <button key={id} type="button" className="press" role="radio" aria-checked={why === id} data-report-why={id} onClick={() => setWhy(id)} style={{ minHeight: 44, padding: "0 14px", borderRadius: 12, textAlign: "left", background: why === id ? alpha(C.accentInk, .18) : "rgba(255,255,255,.05)", border: `1.5px solid ${why === id ? C.accentInk : "transparent"}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text }}>{l}</button>)}
+        </div>
+        <label htmlFor="repNote" style={{ display: "block", fontFamily: F_BODY, fontSize: 12.5, fontWeight: 700, color: C.text, margin: "14px 0 6px" }}>{why === "illegale" ? "Perché è illegale? Più sei preciso, prima decidiamo" : "Vuoi aggiungere qualcosa? (facoltativo)"}</label>
+        <textarea id="repNote" data-report-note="" value={note} maxLength={300} rows={3} onChange={e => setNote(e.target.value)} style={{ width: "100%", boxSizing: "border-box", borderRadius: 12, padding: 10, background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, color: C.text, fontFamily: F_BODY, fontSize: 16, resize: "none" }} />
+        <p style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.5, margin: "8px 0 12px" }}>La segnalazione la controlla una persona del Team B&T e ti diciamo qui nell'app com'è finita. Chi ha scritto il messaggio non vede il tuo nome.</p>
+        <button type="button" className="press" data-report-send="" disabled={!why} onClick={() => onSend(why, note)} style={{ width: "100%", height: 48, borderRadius: 14, background: why ? C.accent : "rgba(255,255,255,.1)", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: why ? "#fff" : C.dim }}>INVIA SEGNALAZIONE</button>
+        <button type="button" className="press" onClick={onClose} style={{ width: "100%", height: 44, marginTop: 6, fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.muted }}>Annulla</button>
+      </div>
+    </div>
+  );
+}
+const MOD_NOTICE = {
+  removed: ["Abbiamo tolto un tuo messaggio", "Andava contro le regole della chat (punto 7 dei Termini)."],
+  suspended: ["Non puoi più scrivere in chat", "Hai scritto messaggi contro le regole della chat (punto 7 dei Termini). Puoi ancora leggere la chat e usare il resto dell'app."],
+  "report-removed": ["Abbiamo tolto il messaggio che hai segnalato", "L'abbiamo controllato: andava contro le regole. Grazie della segnalazione."],
+  "report-kept": ["Il messaggio che hai segnalato resta", "L'abbiamo controllato e per noi non va contro le regole della chat. Se pensi che sia un reato puoi rivolgerti anche alla Polizia Postale."],
+};
+function ModNoticeSheet({ n, onClose }) {
+  const [title, body] = MOD_NOTICE[n.kind] || MOD_NOTICE.removed, mine = n.kind === "removed" || n.kind === "suspended";
+  const p = { fontFamily: F_BODY, fontSize: 13.5, color: C.text, lineHeight: 1.55, margin: "0 0 10px" };
+  return (
+    <div data-mod-notice={n.kind} role="dialog" aria-modal="true" aria-labelledby="modTitle" style={{ position: "absolute", inset: 0, zIndex: 875, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "flex-end" }}>
+      <div style={{ width: "100%", boxSizing: "border-box", background: C.card, borderRadius: "22px 22px 0 0", padding: "20px 18px 22px" }}>
+        <h2 id="modTitle" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text, margin: "0 0 10px" }}>{title}</h2>
+        <p style={p}>{body}</p>
+        {n.why && n.kind !== "report-kept" && <p style={p}>Motivo: <b>{reportWhyLabel(n.why)}</b></p>}
+        {n.txt && <p style={{ ...p, color: C.muted, overflowWrap: "anywhere" }}>Il messaggio: “{n.txt}”</p>}
+        <p style={{ ...p, fontSize: 12, color: C.dim }}>Lo ha deciso una persona del Team B&T il {new Date(n.t || Date.now()).toLocaleDateString("it-IT")}.{mine ? ` Se pensi che sia un errore scrivi a ${CONTACT_EMAIL}: lo ricontrolliamo.` : ""}</p>
+        <button type="button" className="press" data-mod-notice-ok="" onClick={onClose} style={{ width: "100%", height: 48, borderRadius: 14, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: "#fff" }}>HO CAPITO</button>
+      </div>
+    </div>
+  );
+}
+
 // Moderazione chat (richiesta da Google Play per le app dove gli utenti si scrivono).
 function AdminChatTab({ chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnore }) {
   const [room, setRoom] = useState(chats[0] ? chats[0].id : null);
@@ -11005,6 +11053,7 @@ function AdminChatTab({ chats, reports, banned, onDeleteMsg, onSuspend, onUnsusp
           <div key={r.id} style={aCard}>
             <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.muted, marginBottom: 6 }}>{chat ? chat.name : r.chatId} · scritto da <b style={{ color: C.text }}>{r.author}</b></div>
             <div style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.text, marginBottom: 6 }}>“{r.text}”</div>
+            {(r.why || r.note) && <div data-admin-report-why={r.why || ""} style={{ fontFamily: F_BODY, fontSize: 12, color: r.why === "illegale" ? C.accentInk : C.text, marginBottom: 6, overflowWrap: "anywhere" }}>Motivo: <b>{reportWhyLabel(r.why)}</b>{r.note ? ` · “${r.note}”` : ""}</div>}
             <div style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.dim, marginBottom: 10 }}>Segnalato da {r.by}</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button className="press" onClick={() => onDeleteMsg(r.chatId, r.msgId)} style={small("red")}>ELIMINA MESSAGGIO</button>
@@ -11169,17 +11218,18 @@ function TermsSheet({ review, onAccept, onClose, cookies = null, onCookies = nul
     return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", check); };
   }, []);
   const S = [
-    ["1. Accettazione dei Termini", `Utilizzando l'app ${APP_NAME} (“l'App”), l'utente accetta di essere vincolato ai presenti Termini e Condizioni. Se non si accettano questi termini, si prega di non utilizzare l'App.`],
-    ["2. Descrizione del Servizio", `${APP_NAME} è un'app di informazione e intrattenimento dedicata alla Formula 1. Offre notizie, classifiche, dati live delle gare tramite OpenF1 API, una sezione community (chat) e funzionalità Fanta F1.`],
-    ["3. Account Utente", "Per accedere a tutte le funzionalità è necessario creare un account. L'utente è responsabile della riservatezza delle proprie credenziali. Ogni attività effettuata dall'account è responsabilità dell'utente."],
-    ["4. Abbonamento Premium", PAYMENTS_ENABLED ? "L'abbonamento Premium (6 € a stagione, ogni stagione dopo 1 € in meno, fino a 1 €) sblocca funzionalità avanzate e rimuove la pubblicità. Nell'app si paga con Google Play, sul sito con Stripe. Il rinnovo è automatico e si può disdire in qualsiasi momento: nell'app da Google Play → Pagamenti e abbonamenti, sul sito dal link nella ricevuta di Stripe. Il Premium resta attivo fino alla fine del periodo già pagato; per i rimborsi valgono le regole di Google Play o di Stripe. \"Offrici un caffè\" è un'offerta libera: non sblocca niente." : "L'abbonamento Premium non è ancora disponibile. Quando verrà attivato, prezzi, rinnovo e modalità di disdetta saranno indicati in questa sezione e nella schermata di acquisto."],
-    ["5. Contenuti e Proprietà Intellettuale", "Tutti i contenuti pubblicati dal Team B&T (articoli, immagini, video) sono di proprietà del Team B&T. I dati di gara sono forniti da OpenF1 API. I loghi e i marchi di Formula 1, FIA e team sono di proprietà dei rispettivi titolari. Le foto di piloti e monoposto vengono da Wikimedia Commons con licenza libera e i crediti dell'autore (Profilo → Info su B&T). Se pensi che un contenuto dell'app violi un tuo diritto d'autore, scrivici a bt.formula1@gmail.com con il link o la descrizione del contenuto: lo controlliamo e, se serve, lo togliamo.", `${F1_DISCLAIMER} ${APP_NAME} non è associata nemmeno alla FIA, alle scuderie o ai piloti.`],
-    ["6. Condotta degli Utenti", "Nella chat community è vietato pubblicare contenuti offensivi, discriminatori, sessualmente espliciti, spam, materiale illegale, informazioni personali altrui o contenuti di altri (testi, foto, video) senza il loro permesso. Con il tasto ⋯ su ogni messaggio puoi segnalarlo o bloccare chi l'ha scritto: i messaggi segnalati vengono controllati dai moderatori e rimossi se violano queste regole. Le violazioni possono comportare la sospensione dalla chat o dell'account."],
-    ["7. Pubblicità", "Gli utenti non abbonati visualizzeranno annunci pubblicitari forniti tramite Google AdMob. Nell'Unione Europea ti chiediamo il consenso con il messaggio di Google e puoi cambiare le tue scelte in qualsiasi momento da Profilo → Preferenze privacy annunci."],
-    ["8. Privacy e Cookie", null],
-    ["9. Limitazione di Responsabilità", `${APP_NAME} non garantisce l'accuratezza assoluta dei dati live di gara. L'App è fornita “così com'è”. Non siamo responsabili per interruzioni del servizio, perdita di dati o danni derivanti dall'uso dell'App.`],
-    ["10. Modifiche ai Termini", "Ci riserviamo il diritto di modificare questi termini. Gli utenti saranno notificati tramite l'App. L'uso continuato dopo le modifiche costituisce accettazione dei nuovi termini."],
-    ["11. Legge Applicabile", `I presenti Termini sono regolati dalla legge italiana. Per qualsiasi controversia è competente il Foro di Milano. Per contatti: ${CONTACT_EMAIL}`],
+    ["1. Chi siamo", `${APP_NAME} è gestita da Edoardo Barettini, che risponde del servizio e dei tuoi dati. Per qualsiasi cosa scrivi a ${CONTACT_EMAIL}.`],
+    ["2. Accettazione dei Termini", `Usando ${APP_NAME} (“l'App”) accetti questi Termini e Condizioni. Se non sei d'accordo, non usarla: puoi eliminare l'account quando vuoi da Profilo → Elimina account.`],
+    ["3. Cosa offre l'App", `${APP_NAME} è un'app di informazione e intrattenimento sulla Formula 1: notizie scritte dal Team B&T, classifiche, dati delle sessioni (da OpenF1 e Jolpica, che ci hanno dato il permesso), chat tra tifosi, FantaF1 con premi solo virtuali (trofei e titoli, mai soldi o oggetti) e l'assistente Enzo. Quando non sa rispondere da solo, Enzo usa servizi di intelligenza artificiale e può sbagliare: controlla le informazioni importanti.`],
+    ["4. Account", "Per creare un account devi avere almeno 14 anni: per questo chiediamo la data di nascita. Alcune funzioni sono solo per i maggiorenni (per esempio Enzo con Google Gemini). Tieni riservata la password: quello che succede con il tuo account è sotto la tua responsabilità."],
+    ["5. Abbonamento Premium", PAYMENTS_ENABLED ? "Il Premium toglie la pubblicità e sblocca le funzioni Pro. Prova gratuita: 14 giorni, una volta per account, senza carta e senza addebiti: finisce da sola. Prezzi: Mensile 0,99 € al mese; Stagione 6 € la prima stagione, poi a ogni rinnovo 1 € in meno, fino a 1 €. Il prezzo esatto, con le tasse, è quello che vedi prima di confermare. Nell'app si paga con Google Play, sul sito con Stripe. Rinnovo: l'abbonamento si rinnova da solo alla fine di ogni periodo, al prezzo in vigore in quel momento, finché non lo disdici. Se il pagamento del rinnovo non va a buon fine, Google Play o Stripe riprovano per qualche giorno; se non riesce, il Premium si ferma. Disdetta: nell'app da Il tuo Premium → Gestisci abbonamento (cioè Google Play → Pagamenti e abbonamenti), sul sito dal link nella ricevuta di Stripe o scrivendoci; il Premium resta attivo fino alla fine del periodo già pagato. Recesso: hai 14 giorni dall'acquisto per recedere senza dire perché, da Il tuo Premium → Recedi dal contratto qui. Quando ti abboni chiedi che il Premium parta subito: se recedi entro i 14 giorni ti rimborsiamo il prezzo meno la parte dei giorni già usati, entro 14 giorni dal recesso e con lo stesso metodo di pagamento. Valgono anche i rimborsi di Google Play e di Stripe. \"Offrici un caffè\" è un pagamento volontario per sostenere l'app: non sblocca niente e non è una donazione a un ente; la ricevuta arriva da Google Play o da Stripe." : "L'abbonamento Premium non è ancora disponibile. Quando verrà attivato, prezzi, rinnovo, disdetta e recesso saranno indicati in questa sezione e nella schermata di acquisto."],
+    ["6. Contenuti e diritti", "Gli articoli, i testi, i disegni dei piloti e le grafiche dell'App sono del Team B&T. I ritratti dei piloti sono disegni nostri: non sono foto e non sono approvati dai piloti. Dati delle sessioni: OpenF1; risultati e classifiche: Jolpica; mappe: Mapbox; tracciati: f1-circuits di Tomislav Bacinger (licenza MIT); icone e caratteri con le loro licenze (Profilo → Info su B&T). I post di Instagram, X e YouTube si vedono dentro i loro riquadri ufficiali e restano dei loro autori. Se pensi che un contenuto dell'App violi un tuo diritto, scrivici a bt.formula1@gmail.com con il link o la descrizione: lo controlliamo e, se serve, lo togliamo.", `${F1_DISCLAIMER} ${APP_NAME} non è associata nemmeno alla FIA, alle scuderie o ai piloti.`],
+    ["7. Regole della chat e moderazione", "Nella chat è vietato pubblicare contenuti offensivi, discriminatori, sessualmente espliciti, spam, contenuti illegali, informazioni personali di altri o contenuti di altri (testi, foto, video) senza il loro permesso. Con il tasto ⋯ su ogni messaggio puoi segnalarlo, scegliendo il motivo (anche \"Contenuto illegale\") e aggiungendo una spiegazione, oppure bloccare chi l'ha scritto. Le segnalazioni le controllano le persone del Team B&T, non un programma; non leggiamo ogni messaggio, ma controlliamo quelli segnalati e quelli che vediamo. Se un messaggio va contro queste regole lo togliamo; chi le viola più volte o in modo grave non può più scrivere in chat. Diciamo nell'App a chi ha scritto il messaggio e a chi l'ha segnalato cosa abbiamo deciso e perché. Se non sei d'accordo con una decisione scrivici a bt.formula1@gmail.com: la ricontrolliamo. Per i reati puoi rivolgerti anche alla Polizia Postale."],
+    ["8. Pubblicità", "Chi non ha il Premium vede annunci di Google AdMob. Nell'Unione Europea ti chiediamo il consenso con il messaggio di Google e puoi cambiare le tue scelte quando vuoi da Profilo → Preferenze privacy annunci. Chi ha meno di 18 anni riceve solo annunci non personalizzati."],
+    ["9. Privacy e Cookie", null],
+    ["10. Responsabilità", `Facciamo il possibile perché ${APP_NAME} funzioni e i dati siano giusti, ma i dati delle gare arrivano da altri servizi e possono avere ritardi o errori: non usarli per scommesse o decisioni importanti. L'App può fermarsi per manutenzione o guasti. Non rispondiamo dei danni causati da servizi di altri o da usi diversi da quelli previsti. Restano sempre la nostra responsabilità per dolo o colpa grave e i diritti che la legge dà ai consumatori e che non si possono togliere.`],
+    ["11. Modifiche ai Termini", "Possiamo cambiare questi Termini per nuove funzioni o nuove regole. Le modifiche piccole valgono da quando le pubblichiamo. Per quelle importanti (prezzi, tuoi diritti, uso dei dati) ti avvisiamo nell'App prima che valgano e ti chiediamo di accettarle di nuovo; se non sei d'accordo puoi disdire il Premium ed eliminare l'account. Un prezzo nuovo vale dal rinnovo successivo all'avviso."],
+    ["12. Legge e giudice", `Questi Termini sono regolati dalla legge italiana. Se sei un consumatore, per le controversie è competente il giudice del luogo dove risiedi o hai il domicilio (art. 66-bis del Codice del consumo) e restano le tutele della legge del tuo Paese. Prima di andare dal giudice scrivici a ${CONTACT_EMAIL}: proviamo a risolvere insieme.`],
   ];
   const pStyle = { fontFamily: F_BODY, fontSize: 13, color: "#D8D8DA", lineHeight: 1.65, margin: "0 0 14px" };
   return (
@@ -11194,14 +11244,14 @@ function TermsSheet({ review, onAccept, onClose, cookies = null, onCookies = nul
             <div key={h}>
               <h3 style={{ fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: C.accentInk, margin: "4px 0 6px" }}>{h}</h3>
               {b !== null ? <p style={pStyle}>{b}</p> : (
-                <p style={pStyle}>Raccogliamo solo i dati necessari al funzionamento del servizio (email, nome, "Su di te" cioè data o anno di nascita, da quanti anni segui la F1 e che tifoso sei, messaggi in chat, segnalazioni, feedback con la tua email, preferenze) e li conserviamo su Firebase (Google). Per mandarti le notifiche sul telefono usiamo Firebase Cloud Messaging (Google), che dà al telefono un codice per riceverle: le spegni da Profilo → Personalizza l'app o dalle impostazioni del telefono. Le domande libere che fai a Enzo (quelle a cui non sa rispondere da solo) vengono mandate a servizi di intelligenza artificiale (Groq, Cloudflare, Google, OpenAI) senza il tuo nome né la tua email, e non le salviamo. Per alcune domande ("chi era...", "cos'è...") Enzo può cercare su Wikipedia in italiano: il soggetto della domanda viene mandato a Wikipedia (Wikimedia Foundation) senza il tuo nome né la tua email. Non vendiamo i dati a terzi. Puoi eliminare l'account e i tuoi dati in qualsiasi momento da Profilo → Elimina account. Tutti i dettagli sono nella <button className="press" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy" style={{ font: "inherit", color: C.accentInk, textDecoration: "underline", padding: 0 }}>Privacy Policy</button>.</p>
+                <p style={pStyle}>Raccogliamo solo i dati necessari al funzionamento del servizio (email, nome, "Su di te" cioè data o anno di nascita, da quanti anni segui la F1 e che tifoso sei, messaggi in chat, segnalazioni, feedback con la tua email, preferenze) e li conserviamo su Firebase (Google). Per mandarti le notifiche sul telefono usiamo Firebase Cloud Messaging (Google), che dà al telefono un codice per riceverle: le spegni da Profilo → Personalizza l'app o dalle impostazioni del telefono. Le domande libere che fai a Enzo (quelle a cui non sa rispondere da solo) vengono mandate a servizi di intelligenza artificiale (Groq, Cloudflare, Google Gemini solo per i maggiorenni, OpenAI) senza il tuo nome né la tua email, e non le salviamo, salvo quando voti una risposta col pollice. Per alcune domande ("chi era...", "cos'è...") Enzo può cercare su Wikipedia in italiano: il soggetto della domanda viene mandato a Wikipedia (Wikimedia Foundation) senza il tuo nome né la tua email. Non vendiamo i dati a terzi. Puoi eliminare l'account e i tuoi dati in qualsiasi momento da Profilo → Elimina account. Tutti i dettagli sono nella <button className="press" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy" style={{ font: "inherit", color: C.accentInk, textDecoration: "underline", padding: 0 }}>Privacy Policy</button>.</p>
               )}
               {b === null && (
                 // 27/12 (banner dei cookie): cosa resta sul telefono e quali parti di altri ci sono, con la scelta fatta.
                 <div data-privacy-cookies="">
                   <p style={pStyle}>{tl("priv.cookies1", "Cookie e dati sul telefono. L'app non usa strumenti di statistica. Sul telefono (o nel browser, sul sito) salviamo solo quello che serve: l'accesso al tuo account (Firebase Authentication di Google), le tue preferenze e una copia dei contenuti per usarli anche senza rete. Questa parte resta sempre attiva.")}</p>
                   <p style={pStyle}>{tl("priv.cookies2", "Con Accetta permetti anche due parti di altri: gli annunci personalizzati di Google AdMob (solo nell'app) e le copertine dei video di YouTube negli Highlights. Con No grazie gli annunci restano ma sono chiesti non personalizzati (per chi ha meno di 18 anni lo sono sempre) e le copertine di YouTube si caricano solo se tocchi Carica le copertine. I post di Instagram e X si caricano solo quando li tocchi.")}</p>
-                  <p style={pStyle}>{tl("priv.cookies3", "Altri servizi che l'app contatta quando usi quella parte: le mappe di Mapbox (solo quando apri una mappa), le foto di Wikimedia Commons, i dati delle sessioni di OpenF1, le classifiche di Jolpica, il carattere della Lettera a Babbo Natale da Google Fonts e Trackside di I Built Things (solo se lo apri). Sul sito i pagamenti si fanno sulla pagina di Stripe, con i cookie di Stripe.")}</p>
+                  <p style={pStyle}>{tl("priv.cookies3", "Altri servizi che l'app contatta quando usi quella parte: le mappe di Mapbox (solo quando apri una mappa), i dati delle sessioni di OpenF1, le classifiche di Jolpica, il carattere della Lettera a Babbo Natale da Google Fonts e Trackside di I Built Things (solo se lo apri). Sul sito i pagamenti si fanno sulla pagina di Stripe, con i cookie di Stripe.")}</p>
                   <p data-cookie-choice={cookies ? cookies.v : "none"} style={{ ...pStyle, color: C.text }}>{cookies ? tl(cookies.v === "all" ? "priv.choiceAll" : "priv.choiceEss", cookies.v === "all" ? "La tua scelta: Accetta, dal {d}." : "La tua scelta: No grazie, dal {d}.", { d: new Date(cookies.at).toLocaleDateString(Lang.get() === "en" ? "en-GB" : "it-IT") }) : tl("priv.choiceNone", "Non hai ancora scelto sui cookie.")}</p>
                   {onCookies && <button type="button" className="press" data-cookie-change="" onClick={onCookies} style={{ display: "inline-flex", alignItems: "center", minHeight: 44, padding: "0 16px", margin: "0 0 14px", borderRadius: 12, background: "rgba(255,255,255,.08)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: C.text }}>{tl("priv.change", "Cambia la scelta sui cookie")}</button>}
                 </div>
@@ -12291,10 +12341,13 @@ ACCOUNT_CLEANUPS.push(u => FantaL.cleanupFor(u));   // 31/10: leghe FantaF1
 // Profilo pubblico (31/10 sera): tifo, casco e trofei di ognuno, visibili nel profilo veloce della chat.
 const Profiles = createProfiles({ store: local, now: nowMs });
 ACCOUNT_CLEANUPS.push(u => Profiles.cleanupFor(u));
-const TERMS_KEY = "bt-terms-accepted";   // Termini accettati: solo su questo telefono, {ts}, come oggi
+const TERMS_KEY = "bt-terms-accepted";   // Termini accettati: solo su questo telefono, {ts, v}, come oggi
+// 28/12: Termini nuovi (venditore, recesso, foro del consumatore, moderazione): chi aveva accettato i vecchi li rivede.
+const TERMS_VER = 2;
 // Richiesta di feedback come notifica nella campanella, al 5° accesso (solo su questo telefono, come oggi i Termini):
 // un accesso è un'apertura dell'app o un ritorno dopo almeno 30 minuti in secondo piano.
 const OPENS_KEY = "bt-opens", FEEDBACK_ASK_KEY = "bt-feedback-ask";
+const WD_KEY = "bt-premium-withdraw", MOD_SEEN_KEY = "bt-mod-notices-seen";   // 28/12: recesso dal Premium; avvisi della moderazione già visti
 const FEEDBACK_ASK_AFTER = 5, NEW_VISIT_AWAY_MS = 30 * 60 * 1000;
 // Conta un accesso; al 5° crea la richiesta di feedback (una volta sola). Restituisce la richiesta se è appena nata.
 const countVisit = () => {
@@ -12980,13 +13033,13 @@ function App() {
   // segnalarlo ed eliminarlo (moderazione).
   const [chatMsgs, setChatMsgs] = useState({});
   const chats = CHAT_ROOMS.map(r => ({ ...r, messages: chatMsgs[r.id] || [] }));
-  const [termsAccepted, setTermsAccepted] = useState(() => !!local.get(TERMS_KEY));   // al primo avvio no: Termini prima di tutto
+  const [termsAccepted, setTermsAccepted] = useState(() => { const t = local.get(TERMS_KEY); return !!t && (Number(t.v) || 1) >= TERMS_VER; });   // al primo avvio no: Termini prima di tutto
   const [termsOpen, setTermsOpen] = useState(false);         // rilettura dal profilo
   // 27/12: banner dei cookie (CookieBanner) al primo avvio finché non si sceglie; "Cambia la scelta sui cookie" lo riapre.
   const cookieNow = useConsent();
   const [cookieBanner, setCookieBanner] = useState(() => !Consent.get());
   const chooseCookies = v => Consent.set({ v, at: nowMs() });
-  const acceptTerms = () => { local.set(TERMS_KEY, { ts: Date.now() }); setTermsAccepted(true); setTermsOpen(false); };
+  const acceptTerms = () => { local.set(TERMS_KEY, { ts: Date.now(), v: TERMS_VER }); setTermsAccepted(true); setTermsOpen(false); };
   const [splash, setSplash] = useState(true);                // avvio: logo e "Caricamento…"
   const [sharedReady, setSharedReady] = useState(false);     // prima lettura dei contenuti di Firebase finita (anche senza rete)
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -12999,6 +13052,8 @@ function App() {
     return r;
   });
   const [reports, setReports] = useState([]);   // segnalazioni per il moderatore (shared/bt-chat-reports)
+  const [reportFor, setReportFor] = useState(null);   // 28/12: il messaggio che si sta segnalando (ReportSheet)
+  const [modNotes, setModNotes] = useState([]);   // 28/12: avvisi della moderazione per me, non ancora visti
   const [banned, setBanned] = useState([]);     // utenti sospesi dalla chat (shared/bt-chat-banned)
   const [blocked, setBlocked] = useState(() => Chat.blocked());   // utenti che ho bloccato (solo su questo telefono)
   const [saved, setSaved] = useState(USER_INIT.saved);       // articoli salvati tra i preferiti (id)
@@ -14631,10 +14686,15 @@ function App() {
     else if (k.t === "question") goTab("fanta");
   };
   // Moderazione chat, come nell'app di oggi.
-  const reportMessage = (chatId, m) => {
-    if (!chatMe()) return;
-    withProfile(() => { const u = Account.current(); return Chat.report(chatId, m, { name: u.name, aid: u.aid }).then(() => showToast(CHAT_MSG.reported), () => showToast(CHAT_MSG["report-failed"])); });
+  const reportMessage = (chatId, m) => { if (chatMe()) setReportFor({ chatId, m }); };
+  const sendReport = (why, note) => {
+    const r = reportFor;
+    setReportFor(null);
+    if (!r) return;
+    withProfile(() => { const u = Account.current(); return Chat.report(r.chatId, r.m, { name: u.name, aid: u.aid }, { why, note }).then(() => showToast(CHAT_MSG.reported), () => showToast(CHAT_MSG["report-failed"])); });
   };
+  // 28/12: gli avvisi della moderazione (Chat.notify, li scrive l'admin) a chi ha scritto e a chi ha segnalato.
+  const modNotify = items => { Chat.notify(items).catch(() => showToast("Avviso della moderazione non inviato: riprova")); };
   const blockUser = (m) => {
     Chat.block(m);
     const bl = Chat.blocked();
@@ -14643,15 +14703,27 @@ function App() {
     showToast(`Non vedrai più i messaggi di ${m.from}. Puoi sbloccarlo dal Profilo.`);
   };
   const unblockUser = (entry) => { Chat.unblock(entry); setBlocked(Chat.blocked()); setChatTick(n => n + 1); };
+  useEffect(() => {
+    if (!account || !account.email) return undefined;
+    let off = false;
+    const t = setTimeout(() => {
+      const u = Account.current(), aid = u && u.aid;
+      if (!aid) return;
+      Chat.myNotices(aid).then(list => { if (off) return; const seen = local.get(MOD_SEEN_KEY) || []; setModNotes(list.filter(n => !seen.includes(n.id)).sort((a, b) => (a.t || 0) - (b.t || 0))); }, () => {});
+    }, 4000);
+    return () => { off = true; clearTimeout(t); };
+  }, [account ? account.email : ""]);
   const reloadModeration = () => { Chat.loadReports().then(setReports, () => {}); Chat.loadBanned().then(setBanned, () => {}); };
   const deleteChatMsg = (chatId, msgId) => Chat.deleteMessage(chatId, msgId).then(() => {
+    const msg = (chatMsgs[chatId] || []).find(m => m.id === msgId), reps = reports.filter(r => r.msgId === msgId), r0 = reps[0] || {};
+    modNotify([{ aid: (msg && msg.aid) || r0.aid, kind: "removed", why: (reps.find(r => r.why) || {}).why || "", txt: (msg && msg.text) || r0.text || "" }, ...reps.map(r => ({ aid: r.byAid, kind: "report-removed", txt: r.text }))]);
     setChatMsgs(x => ({ ...x, [chatId]: (x[chatId] || []).filter(m => m.id !== msgId) }));
     setReports(rs => rs.filter(r => r.msgId !== msgId));
     showToast("Messaggio eliminato");
   }, () => showToast(NOT_SAVED));
-  const suspendUser = (who) => Chat.suspend(who).then(() => { reloadModeration(); showToast(`${who.name} non può più scrivere in chat`); }, e => showToast(e && e.code === "no-aid" ? CHAT_MSG["no-aid"] : NOT_SAVED));
+  const suspendUser = (who) => Chat.suspend(who).then(() => { modNotify([{ aid: who.aid, kind: "suspended" }]); reloadModeration(); showToast(`${who.name} non può più scrivere in chat`); }, e => showToast(e && e.code === "no-aid" ? CHAT_MSG["no-aid"] : NOT_SAVED));
   const unsuspendUser = (entry) => Chat.unsuspend(entry).then(reloadModeration, () => showToast(NOT_SAVED));
-  const ignoreReport = (id) => Chat.ignoreReport(id).then(() => setReports(rs => rs.filter(r => r.id !== id)), () => showToast(NOT_SAVED));
+  const ignoreReport = (id) => Chat.ignoreReport(id).then(() => { const r = reports.find(x => x.id === id); if (r) modNotify([{ aid: r.byAid, kind: "report-kept", txt: r.text }]); setReports(rs => rs.filter(x => x.id !== id)); }, () => showToast(NOT_SAVED));
   // Elimina account (richiesto da Google Play): profilo, dati personali, account Authentication e dati del telefono
   // (src/services/account.js). Con la password sbagliata o senza rete lancia l'errore: lo mostra la finestra di conferma.
   // 27/12 (design "Pagina che finisce nel cestino"): prima confirmDelete (password o Google/GitHub, non cancella niente),
@@ -14768,6 +14840,13 @@ function App() {
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       return "web";
     } catch (e) { showToast("Ricevuta non salvata: riprova"); return null; }
+  };
+  // 28/12 (art. 54-bis Codice del consumo): "Recedi dal contratto qui" nel Premium. Il recesso va all'admin come un
+  // feedback (kind "recesso"); la conferma con data e ora resta su questo telefono (WD_KEY) e si vede nel Premium.
+  const doWithdraw = () => {
+    const rec = premium.receipt || {};
+    return Feedback.sendWithdraw({ email: account ? account.email : "", source: premSource || "", plan: premium.plan || "", orderId: rec.orderId || "", price: rec.price || "", since: rec.at || null })
+      .then(fb => { const w = { at: fb.t, id: fb.id }; local.set(WD_KEY, w); return w; });
   };
   const saveReceiptPdf = rec => { shareReceipt(rec, { title: "Ricevuta B&T Premium", dialogTitle: "Salva o invia la ricevuta" }); };
   const helpReceipt = rec => {
@@ -16120,7 +16199,7 @@ function App() {
         {premiumOpen && <PremiumFlow now={nowMs()} isPaid={isPaid} source={premSource} trial={trial} trialUsed={!!trial} prices={premPrices} plan={plan} setPlan={setPlan}
           payVia={Billing.where() || "play"} sale={premSale} onTrial={doTrial} onSubscribe={doSubscribe} onAdPro={Ads.canReward() ? () => watchAdPro() : null} adBusy={adBusy} adPro={adPro}
           trophyHave={premTrophies.have} trophyNeed={premTrophies.need} trophyMissing={premTrophies.missing} trophyCount={premTrophies.won} nextRace={premNext.race} racesLeft={premNext.left}
-          receipt={premium.receipt || null} memberPlan={premium.plan || null} onSavePdf={saveReceiptPdf} onHelp={helpReceipt} supportEmail={CONTACT_EMAIL} onManage={Billing.where() === "play" ? () => Billing.manage() : null}
+          receipt={premium.receipt || null} memberPlan={premium.plan || null} onSavePdf={saveReceiptPdf} onWithdraw={account && (premSource === "play" || premSource === "stripe") ? doWithdraw : null} withdrawn={local.get(WD_KEY) || null} onHelp={helpReceipt} supportEmail={CONTACT_EMAIL} onManage={Billing.where() === "play" ? () => Billing.manage() : null}
           onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} onGoRace={() => { closePremium(); goTab("race"); }} onClose={closePremium} />}
         {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} />}
         {liveTrackOpen && <LiveMapView race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} onClose={() => setLiveTrackOpen(false)} />}
@@ -16152,6 +16231,8 @@ function App() {
         {flash && <FlashSpot key={flash.n} sel={flash.sel} accent={C.accent} onDone={() => setFlash(null)} />}
         {duoOn && <DuoGuide steps={NOVITA_DUO} accent={C.accent} useBack={useBack} onGo={tourGo} onDone={duoDone} />}
         {tourOn && (guest || !!account) && <AppGuide steps={APP_TOUR} where={view + ":" + tab} useBack={useBack} onGo={tourGo} onDone={tourDone} onRegister={guest ? () => { tourDone(); setLoginReason(null); setLoginMode("register"); setLoginOpen(true); } : null} />}
+        {reportFor && <ReportSheet m={reportFor.m} onSend={sendReport} onClose={() => setReportFor(null)} />}
+        {modNotes.length > 0 && !reportFor && termsAccepted && <ModNoticeSheet n={modNotes[0]} onClose={() => setModNotes(ns => { const [n, ...rest] = ns; if (n) local.set(MOD_SEEN_KEY, [...(local.get(MOD_SEEN_KEY) || []), n.id].slice(-200)); return rest; })} />}
         {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} onCookies={() => setCookieBanner(true)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
         {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}

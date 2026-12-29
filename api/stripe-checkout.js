@@ -36,7 +36,7 @@ function createCheckout({ fetchImpl = fetchT, env = process.env } = {}) {
       locale: "it",
       ...(okEmail ? { customer_email: email, client_reference_id: email } : {}),
       metadata: { kind, ...(month ? { plan: "mese" } : {}), ...(okEmail ? { email } : {}) },
-      ...(kind === "premium" ? { subscription_data: { metadata: { email } } } : { submit_type: "donate" }),
+      ...(kind === "premium" ? { subscription_data: { metadata: { email } } } : { submit_type: "pay" }),   // 28/12: pagamento volontario, non una donazione
       ...(coupon ? { discounts: [{ coupon }] } : {}),
     };
     let r, j = null;

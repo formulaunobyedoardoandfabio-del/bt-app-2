@@ -74,6 +74,18 @@ function createFeedback({ ss = FB.ss, sg = FB.sg, dbQuery = FB.dbQuery, dbDelete
     catch (e) { throw mkErr("offline"); }
     return fb;
   }
+  // 28/12 (art. 54-bis Codice del consumo): "Recedi dal contratto qui". Il recesso arriva all'admin come un feedback.
+  async function sendWithdraw({ email = "", source = "", plan = "", orderId = "", price = "", since = null } = {}) {
+    if (!email) throw mkErr("msg");
+    const at = now(), fb = {
+      id: C.uid(), kind: "recesso", category: "altro", user: email, t: at, date: new Date(at).toISOString(), appVersion: APP_VERSION,
+      source: String(source).slice(0, 12), plan: String(plan).slice(0, 12), orderId: String(orderId || "").slice(0, 60),
+      msg: "RECESSO dal Premium (" + (source === "stripe" ? "Stripe, sito" : "Google Play") + (plan ? ", " + plan : "") + ")" + (orderId ? ", ordine " + orderId : "") + (since ? ", acquistato il " + new Date(since).toLocaleDateString("it-IT") : "") + (price ? ", " + price : "") + ". Da rimborsare entro 14 giorni se l'acquisto ha meno di 14 giorni.",
+    };
+    try { await ss(PREFIX + fb.id, fb, true); }
+    catch (e) { throw mkErr("offline"); }
+    return fb;
+  }
   async function sendEnzo(o = {}) {
     const fb = buildEnzoFeedback({ ...o, now: now() });
     if (!fb) throw mkErr("msg");
@@ -116,7 +128,7 @@ function createFeedback({ ss = FB.ss, sg = FB.sg, dbQuery = FB.dbQuery, dbDelete
       .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 40)
       .map(f => ({ id: String(f.id), category: f.category || "generale", msg: String(f.msg || ""), date: f.date, where: f.where || null, status: FEEDBACK_STATUS[f.status] ? f.status : "ricevuto" }));
   }
-  return { send, sendEnzo, listEnzo, cleanupFor, listPublic, hide, listMine };
+  return { send, sendEnzo, sendWithdraw, listEnzo, cleanupFor, listPublic, hide, listMine };
 }
 
 module.exports = { buildEnzoFeedback, APP_VERSION, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_STATUS, FEEDBACK_MSG, createFeedback };

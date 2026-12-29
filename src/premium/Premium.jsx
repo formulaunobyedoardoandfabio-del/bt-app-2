@@ -186,7 +186,7 @@ function Plans({ plan, setPlan, prices, sale = null }) {
 export default function PremiumFlow(props) {
   const { isPaid = false, source = null, trial = null, trialUsed = false, prices, plan = "annual", setPlan, payVia = "play", sale = null,
     onTrial, onSubscribe, onAdPro = null, adBusy = false, adPro = false, trophyHave = 0, trophyNeed = 0, trophyMissing = [], nextRace = null, racesLeft = null,
-    trophyCount = 0, receipt = null, memberPlan = null, onSavePdf, onHelp = null, supportEmail = null, onManage = null, onCoffee = null, coffeePrice = null, onGoRace, onClose, now = Date.now() } = props;
+    trophyCount = 0, receipt = null, memberPlan = null, onSavePdf, onWithdraw = null, withdrawn = null, onHelp = null, supportEmail = null, onManage = null, onCoffee = null, coffeePrice = null, onGoRace, onClose, now = Date.now() } = props;
   const trialOn = !!trial && now < trial.end && source === "trial";
   const first = isPaid ? (trialOn ? "trial" : "member") : "home";
   const [screen, setScreen] = useState(first);
@@ -194,6 +194,7 @@ export default function PremiumFlow(props) {
   const [phase, setPhase] = useState(0);
   const [err, setErr] = useState(null);
   const [stack, setStack] = useState([]);
+  const [wd, setWd] = useState(null), [wdBusy, setWdBusy] = useState(false);   // 28/12: recesso
   const scroller = useRef(null);
   const go = s => { setStack(st => [...st, screen]); setScreen(s); setErr(null); };
   const back = () => setStack(st => { const n = st.slice(); const prev = n.pop(); setScreen(prev || first); return n; });
@@ -344,6 +345,8 @@ export default function PremiumFlow(props) {
       <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
         {receipt && receipt.orderId && <Secondary data-premium-receipt-open="" onClick={() => go("receipt")}>Vedi la ricevuta</Secondary>}
         {onManage && source === "play" && <Secondary data-premium-manage="" onClick={onManage}>Gestisci abbonamento</Secondary>}
+        {withdrawn && withdrawn.at ? <Muted style={{ textAlign: "center" }}><span data-premium-withdrawn="">Recesso chiesto il {new Date(withdrawn.at).toLocaleDateString("it-IT")}.</span></Muted>
+          : onWithdraw && <Secondary data-premium-withdraw="" onClick={() => go("withdraw")}>Recedi dal contratto qui</Secondary>}
       </div>
       {onCoffee && <button type="button" className="pm-btn" data-premium-coffee="" onClick={onCoffee} style={{ margin: "14px auto 6px", display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", color: P.text, fontFamily: P.font, fontSize: 14, fontWeight: 800 }}><Svg d="M4 8h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z M16 10h2a2 2 0 0 1 0 4h-2 M8 3v2 M12 3v2" size={20} />Offrici un caffè{coffeePrice ? ` · ${coffeePrice}` : ""}</button>}
     </>);
@@ -396,6 +399,7 @@ export default function PremiumFlow(props) {
       {err && <div role="alert" data-premium-error="" style={{ marginTop: 10, fontSize: 13, fontWeight: 700, color: "#FF6B5E" }}>{err}</div>}
       <div style={{ marginTop: "auto", paddingTop: 20 }}>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}><span style={{ fontSize: 14, fontWeight: 600, color: P.muted }}>Totale oggi</span><span data-premium-total="" style={{ fontSize: 30, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{trialPath ? "0,00 €" : price}</span></div>
+        {!trialPath && <Muted style={{ textAlign: "center", marginBottom: 10 }}><span data-start-now="">Con il tasto chiedi che il Premium parta subito. Entro 14 giorni puoi recedere da Il tuo Premium → Recedi dal contratto qui: paghi solo i giorni usati.</span></Muted>}
         <Primary data-confirm-cta="" onClick={run}>{trialPath ? "Inizia la prova gratis" : payVia === "stripe" ? "Vai al pagamento" : "Abbonati con Google Play"}</Primary>
         <Muted style={{ textAlign: "center", marginTop: 8 }}>{trialPath ? "Nessun abbonamento parte da solo." : "Disdici quando vuoi da Google Play → Abbonamenti."}</Muted>
       </div>
@@ -449,6 +453,49 @@ export default function PremiumFlow(props) {
     </>);
   }
 
+  // 28/12 (art. 54-bis Codice del consumo): "Recedi dal contratto qui" → "Conferma recesso" → conferma con data e ora.
+  if (screen === "withdraw") {
+    const confirmWd = () => {
+      if (wdBusy || !onWithdraw) return;
+      setWdBusy(true); setErr(null);
+      Promise.resolve(onWithdraw()).then(r => { setWd(r || { at: Date.now() }); setStack([]); setScreen("withdrawn"); }, () => setErr("Recesso non inviato: controlla la connessione e riprova.")).then(() => setWdBusy(false));
+    };
+    return wrap(<>
+      <Head title="Recesso" onBack={back} />
+      <Card style={{ marginTop: 10, padding: 16 }}>
+        <div style={{ fontSize: 15, fontWeight: 800 }}>B&amp;T Premium {memberPlan === "month" ? "Mensile" : "Stagione"}</div>
+        <Muted style={{ marginTop: 4 }}>{source === "stripe" ? "Pagato con Stripe" : "Pagato con Google Play"}{receipt && receipt.orderId ? ` · ordine ${receipt.orderId} del ${RP.dayIt(receipt.at)}` : ""}</Muted>
+      </Card>
+      <div style={{ marginTop: 14, fontSize: 14, lineHeight: "21px", fontWeight: 600 }}>
+        <p style={{ margin: "0 0 10px" }}>Entro 14 giorni dall'acquisto puoi recedere senza dire perché: ti rimborsiamo il prezzo meno la parte dei giorni in cui hai già avuto il Premium, entro 14 giorni e con lo stesso metodo di pagamento.</p>
+        <p style={{ margin: 0 }}>Dopo i 14 giorni il recesso ferma il rinnovo: il Premium resta fino alla fine del periodo già pagato.</p>
+      </div>
+      {err && <div role="alert" data-premium-error="" style={{ marginTop: 10, fontSize: 13, fontWeight: 700, color: "#FF6B5E" }}>{err}</div>}
+      <div style={{ marginTop: "auto", paddingTop: 20 }}>
+        <Primary data-withdraw-confirm="" disabled={wdBusy} onClick={confirmWd}>Conferma recesso</Primary>
+        <Muted style={{ textAlign: "center", marginTop: 8 }}>Subito dopo vedi la conferma, con data e ora.</Muted>
+      </div>
+    </>);
+  }
+  if (screen === "withdrawn") {
+    const at = (wd && wd.at) || (withdrawn && withdrawn.at) || now;
+    return wrap(<>
+      <Head title="Recesso registrato" onClose={onClose} />
+      <Card data-withdraw-receipt="" style={{ marginTop: 10, padding: 16 }}>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, color: P.muted }}>CONFERMA DI RECESSO</div>
+        <div style={{ fontSize: 18, fontWeight: 800, marginTop: 6 }}>{new Date(at).toLocaleString("it-IT", { dateStyle: "long", timeStyle: "short" })}</div>
+        <Muted style={{ marginTop: 4 }}>B&amp;T Premium {memberPlan === "month" ? "Mensile" : "Stagione"}{receipt && receipt.orderId ? ` · ordine ${receipt.orderId}` : ""}{wd && wd.id ? ` · codice ${wd.id}` : ""}</Muted>
+      </Card>
+      <div style={{ marginTop: 14, fontSize: 14, lineHeight: "21px", fontWeight: 600 }}>
+        <p style={{ margin: "0 0 10px" }}>Abbiamo ricevuto il tuo recesso. Se l'acquisto ha meno di 14 giorni ti scriviamo all'email del tuo account per il rimborso.</p>
+        <p style={{ margin: 0 }}>Fai uno screenshot di questa pagina: è la tua ricevuta.</p>
+      </div>
+      <div style={{ marginTop: "auto", paddingTop: 20, display: "flex", flexDirection: "column", gap: 10 }}>
+        {source === "play" && onManage && <Secondary data-withdraw-play="" onClick={onManage}>Ferma subito il rinnovo su Google Play</Secondary>}
+        <Primary onClick={onClose}>Chiudi</Primary>
+      </div>
+    </>);
+  }
   if (screen === "receipt" && receipt) {
     // Codice a barre vero (Code 128) del numero d'ordine di Google Play: lo stesso del PDF. 10 moduli bianchi per lato.
     const mods = RP.code128(receipt.orderId), Q = 10;

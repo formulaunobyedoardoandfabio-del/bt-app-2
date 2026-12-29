@@ -130,7 +130,7 @@ const STR = {
   "cookie.ytLoad": "Load thumbnails",
   "priv.cookies1": "Cookies and data on your phone. The app uses no analytics tools. On your phone (or in the browser, on the website) we store only what is needed: your account login (Firebase Authentication by Google), your preferences and a copy of the content so you can use it offline. This part is always on.",
   "priv.cookies2": "With Accept you also allow two third-party parts: personalised ads from Google AdMob (in the app only) and YouTube video thumbnails in Highlights. With No thanks ads stay but are requested non-personalised (for under-18s they always are) and YouTube thumbnails load only if you tap Load thumbnails. Instagram and X posts load only when you tap them.",
-  "priv.cookies3": "Other services the app contacts when you use that part: Mapbox maps (only when you open a map), photos from Wikimedia Commons, session data from OpenF1, standings from Jolpica, the font of the Letter to Santa from Google Fonts and Trackside by I Built Things (only if you open it). On the website, payments happen on Stripe's page, with Stripe's cookies.",
+  "priv.cookies3": "Other services the app contacts when you use that part: Mapbox maps (only when you open a map), session data from OpenF1, standings from Jolpica, the font of the Letter to Santa from Google Fonts and Trackside by I Built Things (only if you open it). On the website, payments happen on Stripe's page, with Stripe's cookies.",
   "priv.choiceAll": "Your choice: Accept, since {d}.",
   "priv.choiceEss": "Your choice: No thanks, since {d}.",
   "priv.choiceNone": "You have not chosen about cookies yet.",

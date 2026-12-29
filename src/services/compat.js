@@ -474,12 +474,14 @@ function chatMsgToStore(text, me, now = Date.now(), link = null) {
 }
 // 13/12 (QA): il testo segnalato al massimo di 500 caratteri, come vogliono le regole di Firestore: un messaggio vecchio
 // più lungo (di prima del limite) si segnala lo stesso, col suo inizio.
-function reportToStore(roomId, msg, me, now = Date.now()) {
-  return { id: uid(), room: ROOM_OLD_KEY[roomId] || roomId, msgId: msg.id, txt: String(msg.text || "").slice(0, 500), author: msg.from, aid: msg.aid || "", by: me.name, byAid: me.aid || "", t: now };
+// 28/12 (Digital Services Act, art. 16): il motivo (why) e, se c'è, la spiegazione di chi segnala (note, max 300).
+function reportToStore(roomId, msg, me, now = Date.now(), { why = "", note = "" } = {}) {
+  const w = String(why || "").slice(0, 20), n = String(note || "").trim().slice(0, 300);
+  return { id: uid(), room: ROOM_OLD_KEY[roomId] || roomId, msgId: msg.id, txt: String(msg.text || "").slice(0, 500), author: msg.from, aid: msg.aid || "", by: me.name, byAid: me.aid || "", t: now, ...(w ? { why: w } : {}), ...(n ? { note: n } : {}) };
 }
 function reportFromStore(r) {
   const chatId = Object.keys(ROOM_OLD_KEY).find(k => ROOM_OLD_KEY[k] === r.room) || r.room;
-  return { id: r.id, chatId, msgId: r.msgId, text: r.txt || "", author: r.author || "", aid: r.aid || "", by: r.by || "", byAid: r.byAid || "", t: r.t || 0 };
+  return { id: r.id, chatId, msgId: r.msgId, text: r.txt || "", author: r.author || "", aid: r.aid || "", by: r.by || "", byAid: r.byAid || "", t: r.t || 0, why: r.why || "", note: r.note || "" };
 }
 
 // ── Account (users/<email>) ────────────────────────────────────────────
