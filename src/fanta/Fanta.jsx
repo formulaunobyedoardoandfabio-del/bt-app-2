@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ClassificaLega from "./ClassificaLega";
+import DeltaPoints from "./DeltaPoints";
 import { qZones, zoneOf } from "../logic/qzones";
 import BtLogic from "../logic/bt-logic";
 import { fx } from "../services/fx";
@@ -570,7 +571,7 @@ const LEAGUE_ZONES = {
   q1: { label: "ZONA Q1", bg: "rgba(255,24,1,.13)", line: "rgba(255,90,95,.45)", ink: "#FF5A5F" },
   q2: { label: "ZONA Q2", bg: "rgba(255,210,31,.11)", line: "rgba(255,210,31,.45)", ink: "#FFD23F" },
 };
-function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null, oscar = null, onOscar = null }) {
+function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null, oscar = null, onOscar = null, seasonSlot = "pre", delta = null }) {
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick(n => n + 1), 30000); return () => clearInterval(iv); }, []);
   const bonusPts = bonus.reduce((a, b) => a + b.pts, 0);
@@ -634,6 +635,8 @@ function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap
   // della lega e l'ingresso alla serata dei premi (src/oscar/FantaOscar.jsx), solo se la lega ha almeno un premio coi
   // dati veri; la squadra resta in parc fermé. Senza lega niente di nuovo.
   const frozen = oscar ? String(oscar.year || "") : null;
+  // 30/12: nello slot del Fanta Oscar, prima e dopo le sue due settimane, la Classifica B&T (src/config/seasonalModules.js).
+  const deltaOn = !!delta && (seasonSlot === "pre" || seasonSlot === "delta_return");
   const oscarKey = oscar && league ? [league.code, league.members.map(m => m.aid + ":" + m.log.length + ":" + m.pts).join(","), (oscar.rounds || []).length, meAid].join("|") : "";
   const oscarN = useMemo(() => (oscarKey ? FO.computeOscar({ members: league.members, rounds: oscar.rounds, lockOf: oscar.lockOf, meAid }).awards.length : 0), [oscarKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (fullTable && league) {
@@ -693,15 +696,17 @@ function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap
               {rows.slice(0, 3).map((u, i) => leagueRow(u, i))}
               {myPos > 3 && <><div className="gap" aria-hidden="true">…</div>{leagueRow(rows[myPos - 1], myPos - 1)}</>}
             </div>
-            {oscarN > 0 && onOscar && (
+            {seasonSlot === "oscar" && oscarN > 0 && onOscar && (
               <button type="button" className="oscar" data-oscar-entry={league.code} onClick={() => onOscar(league.code)} aria-label={`Fanta Oscar ${frozen} di ${league.name}: ${oscarN} premi`}>
                 <span className="cup"><Icon name="trophy" size={19} color="#1C1405" /></span>
                 <span className="t"><b>FANTA OSCAR {frozen}</b><small>La serata dei premi della lega · {oscarN} {oscarN === 1 ? "premio" : "premi"}</small></span>
                 <Icon name="chevron" size={14} color="#F5B83D" />
               </button>
             )}
+            {deltaOn && <DeltaPoints {...delta} />}
           </section>
         )}
+        {!(frozen && league) && deltaOn && <DeltaPoints {...delta} />}
         <section className="hero" data-fanta-hero="" aria-label="Riepilogo del Fanta">
           <div className="row">
             <div className="kpi"><small>Punti stagione</small><b data-fanta-total=""><RollNumber value={total} /></b>{bonusPts ? <em>+{bonusPts} bonus</em> : null}</div>

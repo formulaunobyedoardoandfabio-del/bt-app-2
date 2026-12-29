@@ -1,0 +1,107 @@
+// 30/12 (Edoardo): "Classifica B&T", i punti guadagnati o persi in gara rispetto alla griglia (Delta Points).
+// Per ogni gara: punti della posizione d'arrivo meno punti della posizione di partenza, con la scala F1 (25-18-15-12-
+// 10-8-6-4-2-1; dall'11° in giù, ritiri e squalifiche 0). Partenza dalla pit lane o senza griglia = 0 punti di partenza.
+// Solo dati veri: i risultati di Jolpica che l'app ha già (FantaSeason.roundsFromJolpica → race.order).
+// Prove in test/unit/delta-points.test.js.
+
+/** @typedef {'front_runner' | 'midfield' | 'backmarker'} TeamTier */
+/**
+ * @typedef {Object} RaceEntry
+ * @property {number} season
+ * @property {number} round
+ * @property {string} driver
+ * @property {string} team
+ * @property {TeamTier | null} team_tier
+ * @property {number | null} grid_pos   null = pit lane o griglia sconosciuta
+ * @property {number | 'DNF'} finish_pos   'DNF' anche per squalifica e non classificato
+ * @property {number} grid_pts
+ * @property {number} finish_pts
+ * @property {number} delta_pts
+ */
+/**
+ * @typedef {Object} DriverSummary
+ * @property {string} driver
+ * @property {string} team
+ * @property {TeamTier | null} team_tier
+ * @property {number} total_delta_pts
+ * @property {number | null} avg_grid_pos
+ * @property {number | null} avg_finish_pos   media sulle gare finite
+ * @property {number} races_count
+ * @property {number} dnf_count
+ */
+
+const POINTS = { 1: 25, 2: 18, 3: 15, 4: 12, 5: 10, 6: 8, 7: 6, 8: 4, 9: 2, 10: 1 };
+const TIERS = ["front_runner", "midfield", "backmarker"];
+
+/** Punti F1 di una posizione; 'DNF', null e dall'11° in giù = 0. */
+const pointsFor = pos => (Number.isInteger(pos) && POINTS[pos]) || 0;
+
+/** Delta di una gara: punti(arrivo) - punti(partenza). */
+const deltaOf = (grid, finish) => pointsFor(finish) - pointsFor(grid);
+
+/**
+ * Fascia della squadra dalla classifica costruttori vera: prime 3 front_runner, ultime 3 backmarker, il resto midfield.
+ * teams: [{ id, position }]. Senza classifica: mappa vuota (filtro per fascia spento).
+ * @returns {Record<string, TeamTier>}
+ */
+function tiersFromStandings(teams) {
+  const t = (teams || []).filter(x => x && x.id && Number.isFinite(x.position)).slice().sort((a, b) => a.position - b.position);
+  if (t.length < 6) return {};
+  return Object.fromEntries(t.map((x, i) => [x.id, i < 3 ? "front_runner" : i >= t.length - 3 ? "backmarker" : "midfield"]));
+}
+
+/**
+ * Gare della stagione → RaceEntry. rounds: [{ round, race: { order: [{ id, pos, grid, dnf }] } }].
+ * @returns {RaceEntry[]}
+ */
+function entriesFromRounds(rounds, { season, teamOf = {}, tiers = {} } = {}) {
+  const out = [];
+  (rounds || []).forEach(r => {
+    const order = r && r.race && Array.isArray(r.race.order) ? r.race.order : [];
+    order.forEach(x => {
+      if (!x || !x.id) return;
+      const team = teamOf[x.id] || "";
+      const grid = Number.isInteger(x.grid) && x.grid > 0 ? x.grid : null;
+      const finish = x.dnf || !Number.isInteger(x.pos) ? "DNF" : x.pos;
+      const gp = pointsFor(grid), fp = pointsFor(finish);
+      out.push({ season, round: r.round, driver: x.id, team, team_tier: tiers[team] || null, grid_pos: grid, finish_pos: finish, grid_pts: gp, finish_pts: fp, delta_pts: fp - gp });
+    });
+  });
+  return out;
+}
+
+const avg = a => (a.length ? Math.round((a.reduce((s, v) => s + v, 0) / a.length) * 10) / 10 : null);
+
+/**
+ * Somma per pilota, dal più alto al più basso (a parità: meno gare prima, poi nome).
+ * includeDnf false: le gare non finite non contano. tier: solo quella fascia ('all' = tutte).
+ * @returns {DriverSummary[]}
+ */
+function summarize(entries, { includeDnf = true, tier = "all" } = {}) {
+  const by = new Map();
+  (entries || []).forEach(e => {
+    if (!includeDnf && e.finish_pos === "DNF") return;
+    if (tier !== "all" && e.team_tier !== tier) return;
+    const s = by.get(e.driver) || { driver: e.driver, team: e.team, team_tier: e.team_tier, total: 0, grids: [], finishes: [], races: 0, dnf: 0 };
+    s.total += e.delta_pts; s.races += 1;
+    if (e.grid_pos != null) s.grids.push(e.grid_pos);
+    if (e.finish_pos === "DNF") s.dnf += 1; else s.finishes.push(e.finish_pos);
+    by.set(e.driver, s);
+  });
+  return [...by.values()].map(s => ({ driver: s.driver, team: s.team, team_tier: s.team_tier, total_delta_pts: s.total, avg_grid_pos: avg(s.grids), avg_finish_pos: avg(s.finishes), races_count: s.races, dnf_count: s.dnf }))
+    .sort((a, b) => b.total_delta_pts - a.total_delta_pts || a.races_count - b.races_count || a.driver.localeCompare(b.driver));
+}
+
+/** Etichetta breve per il riquadro del pilota. */
+function tagOf(s) {
+  if (s.total_delta_pts > 0) return "Massimizza la domenica";
+  if (s.total_delta_pts === 0) return "La domenica come il sabato";
+  if (s.avg_grid_pos != null && s.avg_grid_pos <= 4) return "Forte al sabato, penalizzato dal tetto dei punti";
+  if (s.dnf_count >= 2) return "Domeniche sfortunate: tanti ritiri";
+  return "Perde posizioni in gara";
+}
+
+/** "+55", "-98", "0". */
+const signed = n => (n > 0 ? "+" + n : String(n));
+
+module.exports = { POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };
