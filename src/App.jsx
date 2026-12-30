@@ -959,6 +959,8 @@ const TABS = [
   { id: "race", label: "Race", icon: "flag" },
 ];
 const TAB_IDS = TABS.map(t => t.id);
+const NOTIF_GONE_KEY = "bt-notif-gone";
+const installTapSlop = () => { document.addEventListener("click", onSlopClick, true); return () => document.removeEventListener("click", onSlopClick, true); };
 // G29: un gesto che parte da qui è dell'elemento, non dello swipe tra le schede: data-swipe-own (notizie, manettini,
 // grafici da scorrere…), campi di testo, cursori e righe che scorrono davvero di lato.
 function ownGesture(el, root) {
@@ -1066,6 +1068,37 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false,
   };
   const holdMove = e => { const h = hold.current; if (h.on && Math.hypot(e.clientX - h.x, e.clientY - h.y) > MENU_SLOP) holdCancel(); };   // 15/11: tre tocchi sulla scheda dove sei già → pallino rosso
   const idx = Math.max(0, TAB_IDS.indexOf(active)), cur = TABS[idx];
+  // 30/12 (Edoardo): il pallino rosso si tiene premuto e si trascina: segue il dito lungo la barra e, lasciandolo sopra
+  // un'altra scheda, si va lì (vibrazione a ogni scheda attraversata). Usa --nav-drag e .dragging come lo swipe della pagina.
+  const drag = useRef(null);
+  const ballDown = (e, id) => {
+    if (id !== active || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const nav = e.currentTarget.closest("nav"), bar = e.currentTarget.parentElement;
+    if (!nav || !bar) return;
+    drag.current = { x: e.clientX, pid: e.pointerId, el: e.currentTarget, nav, w: bar.getBoundingClientRect().width / TABS.length, on: false, at: idx };
+  };
+  const ballMove = e => {
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.x;
+    if (!d.on) {
+      if (Math.abs(dx) < 12) return;
+      d.on = true; holdCancel(); skipClick.current = true;
+      try { d.el.setPointerCapture(d.pid); } catch (err) { /* niente */ }
+      d.nav.classList.add("dragging");
+    }
+    const off = Math.max(-idx, Math.min(TABS.length - 1 - idx, dx / d.w));
+    d.nav.style.setProperty("--nav-drag", String(off));
+    const near = Math.round(idx + off);
+    if (near !== d.at) { d.at = near; fx.buzz("select"); }
+  };
+  const ballEnd = (e, go) => {
+    const d = drag.current; drag.current = null;
+    if (!d || !d.on) return;
+    d.nav.classList.remove("dragging"); d.nav.style.setProperty("--nav-drag", "0");
+    setTimeout(() => { skipClick.current = false; }, 150);
+    const to = TABS[d.at];
+    if (go && to && to.id !== active) { fx.play("tick"); onChange(to.id); }
+  };
   const move = { position: "absolute", top: 0, left: 0, width: 100 / TABS.length + "%", transform: "translateX(calc((var(--nav-i) + var(--nav-drag, 0)) * 100%))" };
   return (
     <nav ref={pillRef} aria-label="Sezioni" data-bottom-nav="" data-nav-pill="" className="nav-root" aria-hidden={hidden ? "true" : undefined} style={{ opacity: hidden ? 0 : 1, pointerEvents: hidden ? "none" : undefined, transition: "opacity 160ms ease", "--nav-i": idx, position: "relative", zIndex: 2, padding: "14px 12px 10px", background: "#000000", flexShrink: 0 }}>
@@ -1089,10 +1122,10 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false,
             const on = t.id === active;
             return (
               <button key={t.id} ref={el => { btns.current[t.id] = el; }} className="press" data-nav-tab={t.id} aria-current={on ? "page" : undefined} aria-haspopup={menuOf ? "menu" : undefined} aria-expanded={menuOf ? (menu && menu.id === t.id ? "true" : "false") : undefined}
-                onPointerDown={e => holdStart(e, t.id)} onPointerMove={holdMove} onPointerUp={holdCancel} onPointerCancel={holdCancel} onPointerLeave={holdCancel}
+                onPointerDown={e => { holdStart(e, t.id); ballDown(e, t.id); }} onPointerMove={e => { holdMove(e); ballMove(e); }} onPointerUp={e => { holdCancel(); ballEnd(e, true); }} onPointerCancel={e => { holdCancel(); ballEnd(e, false); }} onPointerLeave={holdCancel}
                 onContextMenu={e => { if (!menuOf) return; e.preventDefault(); holdCancel(); if (!menu && openMenu(t.id)) swallowRelease(); }}
                 onKeyDown={e => { if (menuOf && ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu")) { e.preventDefault(); openMenu(t.id); } }}
-                onClick={() => { if (skipClick.current) return; const r = taps.current, now = Date.now(); if (on && onTriple) { r.n = now - r.t < 700 ? r.n + 1 : 1; r.t = now; if (r.n >= 3) { r.n = 0; onTriple(t.id); return; } } else { r.n = 0; } onChange(t.id); }} style={{ position: "relative", flex: 1, height: "100%", padding: 0, border: 0, borderRadius: 18, background: menu && menu.id === t.id ? "rgba(255,255,255,.12)" : "transparent", WebkitTouchCallout: "none", userSelect: "none" }}>
+                onClick={() => { if (skipClick.current) return; const r = taps.current, now = Date.now(); if (on && onTriple) { r.n = now - r.t < 700 ? r.n + 1 : 1; r.t = now; if (r.n >= 3) { r.n = 0; onTriple(t.id); return; } } else { r.n = 0; } onChange(t.id); }} style={{ position: "relative", flex: 1, height: "100%", padding: 0, border: 0, borderRadius: 18, background: menu && menu.id === t.id ? "rgba(255,255,255,.12)" : "transparent", WebkitTouchCallout: "none", userSelect: "none", touchAction: on ? "none" : undefined }}>
                 <span className="nav-ico" style={{ position: "absolute", left: "50%", top: NAV_H / 2 - 11, marginLeft: -11, opacity: on ? 0 : 1 }}><NavGlyph name={t.icon} color={NAV_OFF} /></span>
                 {on && <span key={"r" + active} aria-hidden="true" className="nav-ripple" style={{ position: "absolute", left: "50%", top: NAV_H / 2 - 20, width: 40, height: 40, marginLeft: -20, borderRadius: "50%", boxShadow: "inset 0 0 0 2px rgba(255,255,255,.55)" }} />}
                 <span key={on ? "on" : "off"} className={on ? "nav-label" : ""} style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center", fontFamily: NAV_FONT, fontWeight: 800, fontSize: 11, lineHeight: 1.2, color: NAV_ON, opacity: on ? 1 : 0 }}>{t.label}</span>
@@ -3177,7 +3210,7 @@ function NewsBinFx({ fx: f, bottom, onUndo }) {
         )}
         {ph === "undo" && (
           <div role="status" className="cst-soft" style={{ ...pill, pointerEvents: "auto", animation: "cst-fade .3s both" }}>
-            <span style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.text }}>{tl("news.hidden", "Notizia nascosta")}</span>
+            <span style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.text }}>{f.kind === "notif" ? tl("notif.deleted", "Notifica eliminata") : tl("news.hidden", "Notizia nascosta")}</span>
             <button type="button" className="press" data-news-undo="" onClick={onUndo} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 16px", borderRadius: 999, border: 0, background: "#fff", color: "#000", fontFamily: F_BODY, fontWeight: 700, fontSize: 13 }}><UndoGlyph size={14} sw={2.4} />{tl("news.undo", "Annulla")}</button>
           </div>
         )}
@@ -9794,7 +9827,43 @@ function QuietSheet({ quiet, onSave, onClose }) {
   );
 }
 
-function NotificheScreen({ onBack, notifs, onReadAll, favTeam, favDriver, prefs, onPrefs, onGoProfilo, onAction, guest = false, reminders = true, onReminders = null, news = true, onNews = null, halfway = true, onHalfway = null, quiet = null, onQuiet = null, startPage = "list" }) {
+// 30/12 (Edoardo): le notifiche si eliminano come si nascondono le notizie: swipe a sinistra (oltre 110 px o di
+// slancio), la riga si accartoccia e cade nel cestino, poi per 5 secondi "Notifica eliminata · Annulla".
+function SwipeAway({ id, onAway, children }) {
+  const ref = useRef(null), st = useRef(null), dragged = useRef(false);
+  const [dx, setDx] = useState(0), [gone, setGone] = useState(false);
+  if (!onAway) return children;
+  const down = e => { if (gone || (e.button != null && e.button > 0)) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, h: null }; dragged.current = false; };
+  const move = e => {
+    const s = st.current; if (!s) return;
+    const ddx = e.clientX - s.x, ddy = e.clientY - s.y;
+    if (s.h == null && (Math.abs(ddx) > 8 || Math.abs(ddy) > 8)) { s.h = Math.abs(ddy) < Math.abs(ddx) * SWIPE.ratio; if (s.h) { try { ref.current.setPointerCapture(s.pid); } catch (err) { /* niente */ } } }
+    if (s.h) { dragged.current = true; setDx(ddx < 0 ? ddx : ddx * .2); } else if (s.h === false) st.current = null;
+  };
+  const up = e => {
+    const s = st.current; st.current = null; setDx(0);
+    if (!s || !s.h) return;
+    const ddx = e.clientX - s.x, fast = -ddx > 40 && -ddx / Math.max(1, e.timeStamp - s.t) > .6;
+    if (-ddx < 110 && !fast) return;
+    const box = ref.current ? ref.current.getBoundingClientRect() : null;
+    if (onAway(id, box, "notif") === false) return;
+    fx.buzz("light");
+    if (!prefersReduced()) setGone(true);
+  };
+  return (
+    <div ref={ref} data-swipe-away={id} data-swipe-own="" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { st.current = null; setDx(0); }}
+      onClickCapture={e => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false; } }} style={{ position: "relative", touchAction: "pan-y" }}>
+      {dx < 0 && (
+        <div aria-hidden="true" data-delete-lane="" style={{ position: "absolute", inset: "1px 0 0", borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingRight: 14, background: "#3a0d12", opacity: Math.min(1, -dx / 90) }}>
+          <BinGlyph color="#ff8a93" />
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, letterSpacing: .7, color: "#ff8a93" }}>{tl("notif.deleteLane", "ELIMINA")}</span>
+        </div>
+      )}
+      <div data-swipe-fx={gone ? "crumple" : undefined} className={gone ? "cst-anim" : undefined} style={{ position: "relative", background: NX.bg, transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : "transform .25s cubic-bezier(.3,1.3,.5,1)", animation: gone ? "nh-crumple .5s cubic-bezier(.55,0,.45,1) forwards" : undefined }}>{children}</div>
+    </div>
+  );
+}
+function NotificheScreen({ onDelete = null, onBack, notifs, onReadAll, favTeam, favDriver, prefs, onPrefs, onGoProfilo, onAction, guest = false, reminders = true, onReminders = null, news = true, onNews = null, halfway = true, onHalfway = null, quiet = null, onQuiet = null, startPage = "list" }) {
   const [quietOpen, setQuietOpen] = useState(false);
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
@@ -9902,7 +9971,7 @@ function NotificheScreen({ onBack, notifs, onReadAll, favTeam, favDriver, prefs,
                 const Row = n.action ? "button" : "div";
                 const delay = Math.min(idx++, 8) * 0.05;
                 return (
-                  <Row key={n.id} data-nx-row="" data-notif-id={n.id} {...(n.action ? { className: "press", "data-notif-action": n.action, onClick: () => onAction && onAction(n.action) } : {})} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 68, padding: "10px 0", boxSizing: "border-box", textAlign: "left", borderTop: `1px solid ${NX.line}`, animationDelay: delay + "s", opacity: n.unread ? 1 : .62 }}>
+                  <SwipeAway key={n.id} id={n.id} onAway={onDelete}><Row data-nx-row="" data-notif-id={n.id} {...(n.action ? { className: "press", "data-notif-action": n.action, onClick: () => onAction && onAction(n.action) } : {})} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 68, padding: "10px 0", boxSizing: "border-box", textAlign: "left", borderTop: `1px solid ${NX.line}`, animationDelay: delay + "s", opacity: n.unread ? 1 : .62 }}>
                     <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: alpha(color, .14), flexShrink: 0 }}><Icon name={k[2]} size={20} color={Colors.contrast(color, "#000000") >= 3 ? color : NX.text} /></span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "block", fontFamily: F_BODY, fontSize: 15, fontWeight: 800, color: NX.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{n.title}</span>
@@ -9912,7 +9981,7 @@ function NotificheScreen({ onBack, notifs, onReadAll, favTeam, favDriver, prefs,
                       <span style={{ fontFamily: F_BODY, fontSize: 12, fontWeight: 700, color: NX.muted, fontVariantNumeric: "tabular-nums" }}>{nxTime(n, now)}</span>
                       {n.unread ? <span data-nx-unread="" aria-label="Da leggere" style={{ width: 8, height: 8, borderRadius: "50%", background: NX.red }} /> : <span style={{ height: 8 }} />}
                     </span>
-                  </Row>
+                  </Row></SwipeAway>
                 );
               })}
             </div>
@@ -9981,6 +10050,9 @@ const APP_TOUR = [
 const BT_LOGO_W = "data:image/png;base64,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";
 
 const CHANGELOG = [
+  { date: "30/12", title: "Notifiche: scorri a sinistra per eliminarle", tag: "Nuovo", go: { view: "notifiche" } },
+  { date: "30/12", title: "Barra in basso: trascina il pallino rosso per cambiare scheda", tag: "Nuovo", go: { tab: "home", sel: "[data-bottom-nav]" } },
+  { date: "30/12", title: "Bottoni più facili da toccare in tutta l'app" },
   { date: "30/12", title: "Notizie: a destra le salvi, a sinistra le nascondi", tag: "Nuovo" },
   { date: "30/12", title: "Rivedi nella scheda pilota: riguarda l'ultima gara" },
   { date: "30/12", title: "Nuove classifiche nella Classifica B&T", tag: "Nuovo" },
@@ -13027,6 +13099,39 @@ function DuelsCard({ duels, onPlay }) {
   );
 }
 
+// 30/12 (Edoardo: "aumenta in tutta l'app le hitbox"): un tocco che cade nel vuoto a meno di 12 px da un bottone
+// visibile vale per quel bottone. Solo se sotto il dito non c'è niente che reagisce al tocco (nessun bottone, link o
+// campo e nessun contenitore React con onClick: card, finestre), e solo per bottoni non coperti da altro.
+const TAP_SLOP = 12;
+const TAPPABLE = 'button, a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], input, select, textarea, label, summary, [contenteditable="true"]';
+const reactProps = n => { const k = Object.keys(n).find(x => x.startsWith("__reactProps$")); return k ? n[k] : null; };
+function hasTapHandler(n) {
+  for (let el = n; el && el !== document.body; el = el.parentElement) { const p = reactProps(el); if (p && (p.onClick || p.onPointerUp || p.onMouseUp)) return true; }
+  return false;
+}
+function nearTap(x, y) {
+  let best = null, bd = Infinity;
+  document.querySelectorAll('button:not([disabled]), a[href], [role="button"]:not([aria-disabled="true"])').forEach(el => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0, dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    const d = Math.hypot(dx, dy);
+    if (!d || d > TAP_SLOP || d >= bd) return;
+    const top = document.elementFromPoint(Math.min(Math.max(x, r.left + 1), r.right - 1), Math.min(Math.max(y, r.top + 1), r.bottom - 1));
+    if (top && (top === el || el.contains(top))) { best = el; bd = d; }
+  });
+  return best;
+}
+function onSlopClick(e) {
+  if (!e.isTrusted || e.defaultPrevented || e.button !== 0 || e.detail === 0) return;   // tastiera e .click() non contano
+  const t = e.target;
+  if (!t || !t.closest || t.closest(TAPPABLE) || hasTapHandler(t)) return;
+  const el = nearTap(e.clientX, e.clientY);
+  if (!el) return;
+  e.preventDefault(); e.stopPropagation();
+  el.click();
+}
+
 function App() {
   // Account: undefined finché Authentication non dice se c'è una sessione salvata, null = nessun account.
   const [account, setAccount] = useState(undefined);
@@ -13034,6 +13139,7 @@ function App() {
   const [signInVia, setSignInVia] = useState("password");
   const viaEmail = account && account.email;
   useEffect(() => { if (viaEmail) Account.signInMethod().then(v => setSignInVia(v || "password"), () => {}); }, [viaEmail]);
+  useEffect(installTapSlop, []);   // 30/12: tocchi a meno di 12 px da un bottone valgono per il bottone
   const authed = !!account;
   const [loginHold, setLoginHold] = useState(false);   // G24: la Shift Light dell'accesso finisce prima di entrare
   useEffect(() => {
@@ -14198,13 +14304,16 @@ function App() {
     .map(n => ({ id: n.id, action: `res:${n.kind}:${n.round}`, icon: RES_LOOK[n.kind][0], bg: RES_LOOK[n.kind][1], stroke: "#fff", title: n.title, body: n.body, date: n.date,
       time: Compat.relTime(n.date, nowMs()), unread: Date.parse(n.date) > (notifSeenAt || 0) && !resRead.includes(n.id) }));
   resNotifsRef.current = resNotifs;
+  // 30/12 (Edoardo): notifiche eliminate con lo swipe a sinistra (come le notizie nascoste), salvate sul telefono.
+  const [notifGone, setNotifGone] = useState(() => { try { const a = JSON.parse(localStorage.getItem(NOTIF_GONE_KEY) || "[]"); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; } });
+  useEffect(() => { try { localStorage.setItem(NOTIF_GONE_KEY, JSON.stringify(notifGone.slice(-300))); } catch (e) { /* niente */ } }, [notifGone]);
   const notifs = [
     ...resNotifs,
     ...(feedbackAsk && !feedbackAsk.done ? [{ id: "feedback-ask", action: "feedback", icon: "chat", bg: C.accent, stroke: "#fff", title: "Dicci cosa ne pensi dell'app",
       body: "Bastano 30 secondi: tocca qui per mandarci un feedback.", time: Compat.relTime(new Date(feedbackAsk.at).toISOString(), Date.now()), unread: !feedbackAsk.read }] : []),
     ...localNotifs,
     ...Compat.notifsFromStore(notifsRaw, notifSeenAt, nowMs()).map(n => ({ icon: "bell", bg: C.accent, stroke: "#fff", ...n })),
-  ];
+  ].filter(n => !notifGone.includes(String(n.id)));
   // 7/11: notifica nuova (arrivata dopo l'apertura dell'app) → goccia in alto (DropNotice), una alla volta.
   const appOpenedAt = useRef(nowMs());
   const dropSeenIds = useRef(new Set());
@@ -14249,16 +14358,17 @@ function App() {
   // 27/12 (design "Notizie: scorri per nascondere"; dal 30/12 swipe a sinistra). La riga si accartoccia (SwipeRow), a 520 ms sparisce
   // e la pallina cade nel cestino, a 1150 ms il cestino diventa "Notizia nascosta · Annulla", che resta fino a 5,5 s.
   // box: il riquadro della riga (per far partire la pallina da lì). false = non nascosta (dati dell'account in arrivo).
-  const hideArticle = (id, box) => {
-    if (userDataWait()) return false;
+  // 30/12: lo stesso cestino per le notifiche eliminate (kind "notif").
+  const hideArticle = (id, box, kind = "news") => {
+    if (kind === "news" && userDataWait()) return false;
     binT.current.forEach(clearTimeout); binT.current = [];
     const at = (ms, fn) => binT.current.push(setTimeout(fn, ms));
-    const add = () => setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
+    const add = kind === "notif" ? () => setNotifGone(g => (g.includes(String(id)) ? g : [...g, String(id)])) : () => setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
     setToast(null);
-    if (prefersReduced() || !box) { add(); setBinFx({ id, phase: "undo" }); at(5000, () => setBinFx(null)); return true; }
+    if (prefersReduced() || !box) { add(); setBinFx({ id, kind, phase: "undo" }); at(5000, () => setBinFx(null)); return true; }
     const root = document.querySelector("[data-app-root]") || document.body, r = root.getBoundingClientRect();
     const cy = box.top + box.height / 2 - r.top, binCy = r.height - binBottom - 30;
-    setBinFx({ id, phase: "crumple", cy, dy: binCy - cy });
+    setBinFx({ id, kind, phase: "crumple", cy, dy: binCy - cy });
     at(520, () => { add(); setBinFx(f => f && { ...f, phase: "drop" }); });
     at(1150, () => setBinFx(f => f && { ...f, phase: "undo" }));
     at(5500, () => setBinFx(null));
@@ -14267,7 +14377,7 @@ function App() {
   const unhideLast = () => {
     const f = binFx; if (!f) return;
     binT.current.forEach(clearTimeout); binT.current = [];
-    const back = () => { setHidden(h => h.filter(x => x !== f.id)); setBinFx(null); };
+    const back = () => { if (f.kind === "notif") setNotifGone(g => g.filter(x => x !== String(f.id))); else setHidden(h => h.filter(x => x !== f.id)); setBinFx(null); };
     if (prefersReduced() || f.cy == null) { back(); return; }
     setBinFx({ ...f, phase: "rise" });
     binT.current.push(setTimeout(back, 450));
@@ -16122,7 +16232,7 @@ function App() {
   else if (view === "notifiche") body = !netOn
     // 22/11 (Edoardo): senza rete nella pagina Notifiche solo la schermata SENZA RETE
     ? <OfflineScreen news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={() => retryNet()} tryState={offTry} onClose={viewBack.notifiche} />
-    : <NotificheScreen guest={guest} reminders={notifPrefs.reminders !== false} onReminders={guest ? null : v => { if (userDataWait()) return; if (v) remAskRef.current = true; setNotifPrefs(x => ({ ...x, reminders: v })); fx.play("tick"); }}
+    : <NotificheScreen onDelete={guest ? null : hideArticle} guest={guest} reminders={notifPrefs.reminders !== false} onReminders={guest ? null : v => { if (userDataWait()) return; if (v) remAskRef.current = true; setNotifPrefs(x => ({ ...x, reminders: v })); fx.play("tick"); }}
     news={newsOn} onNews={guest ? null : v => {
       if (userDataWait()) return;
       setNotifPrefs(x => ({ ...x, news: v })); fx.play("tick");

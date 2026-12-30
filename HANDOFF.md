@@ -11,6 +11,23 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 30/12 notte (dopo le 19): (1) notifiche eliminabili con swipe a sinistra come le notizie nascoste: componente
+  SwipeAway sopra NotificheScreen, id salvati sul telefono in localStorage "bt-notif-gone" (max 300), stesso cestino
+  NewsBinFx con "Notifica eliminata · Annulla" (hideArticle ora ha kind "news"/"notif"); (2) BottomNav: il pallino
+  della scheda attiva si trascina (dopo 12 px, --nav-drag) e al rilascio cambia scheda, senza aprire il menù;
+  (3) tocco più facile: TAP_SLOP 12 px globale (installTapSlop, un clic nel vuoto a meno di 12 px da un bottone vale
+  per il bottone) e .press che si schiaccia di più (scale .95, ritorno a molla). Prova nuova run175-gesti 3/0
+  (pallino, tocco vicino, notifiche + Annulla + riavvio); run66 aggiornato alla direzione nuova dello swipe delle
+  notizie (sinistra nasconde, destra salva) 8/0. Novità con 3 voci nuove. Verificato anche: run136 5/0, run121 2/0,
+  run99 6/0, run56 3/0, run168 10/0, run62 3/0, run114 3/0, run159 4/0, run169 6/0, run173 3/0, unit lang 10/0.
+  NOTA: test/unit/weekend.test.js "Messico FP2" fallisce già prima di questo lavoro: l'aggiornamento automatico dei
+  dati (public/data/f1/weekend.json, "Dati F1 aggiornati da TracingInsights") non ha più la sessione FP2 di mx-1962.
+  Da sistemare a parte (fixture fissa per la prova), non toccato.
+- 30/12 sera (dopo il logo): fatte e pubblicate anche Qualifiche, Overtake Masters, Last Lap Heroes, Giant Killers,
+  Underdog, Rain Masters, Tire Whisperers, Sandwich (al posto di Coppie perfette); dati gara per gara da
+  /api/race-stats (api/_lib/race-stats.js, Jolpica + OpenF1, cache 30 giorni; dopo ogni pubblicazione si riscalda con
+  tools/warm-race-stats.sh). Manca solo Pit Stop Kings. Swipe delle notizie invertito, "Rivedi" della scheda pilota
+  apre il replay dell'ultima gara già in riproduzione.
 - 30/12 sera: logo B&T bianco (BT_LOGO_W, base64 44x48, 18 px a schermo, ombra sottile per i temi chiari) al posto
   della scritta "B&T" nella scelta Mondiale (aria-label "Classifica B&T"); run173 3/0 controlla il logo.
   Fatte dopo: Classifica della costanza e Coppie perfette (D.consistency, D.partnership; riquadri data-dp-cons e

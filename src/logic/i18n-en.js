@@ -115,6 +115,8 @@ const STR = {
   // ── Notizie: scorri a destra per nascondere (27/12) ──
   "news.hideLane": "HIDE",
   "news.hidden": "Story hidden",
+  "notif.deleted": "Notification deleted",
+  "notif.deleteLane": "DELETE",
   "news.undo": "Undo",
   "news.showHidden": "Show hidden stories ({n})",
   // ── Banner dei cookie e Privacy e Cookie nei Termini (27/12) ──
