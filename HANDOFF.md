@@ -2598,3 +2598,5 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
 - 30/12 18:10: /api/race-stats dal vivo dava 502: Cloudflare di Jolpica rifiuta (403) lo User-Agent "node" di serie.
   Ora le chiamate si presentano come "Sector4/1.0"; 403/429 si riprovano (2-4-8 s), pagine di Jolpica ogni 500 ms.
   Provato in locale contro Jolpica e OpenF1 veri (Cina 2025: 200, completo, 15 s).
+- 30/12 18:25: il telefono riprova le gare che non arrivano (20 s di attesa dopo un errore, fino a 3 giri): Jolpica
+  ogni tanto rifiuta per qualche secondo anche col nostro nome. Dal vivo: 2026 gare 1-3 → 200 complete.

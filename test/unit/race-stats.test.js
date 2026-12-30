@@ -105,6 +105,20 @@ t('servizio /api/race-stats: con la rete finta risponde coi dati della gara e la
   assert.strictEqual(bad.code, 400);
 });
 
+t('telefono: una gara che non arriva (Jolpica dice di no) si riprova dopo le altre', async () => {
+  const S = require('../../src/services/race-stats');
+  const calls = [];
+  let first = true;
+  const fake = async url => {
+    const r = +new URL(url).searchParams.get('round'); calls.push(r);
+    if (r === 2 && first) { first = false; return { ok: false, status: 502, json: async () => ({ ok: false }) }; }
+    return { ok: true, status: 200, json: async () => ({ ok: true, complete: true, stats: { wet: false, interrupted: false, drivers: { ['d' + r]: { g: r, l: 0, last: 0, rain: null, tyre: [] } } } }) };
+  };
+  const got = await new Promise(resolve => { S.loadSeason(2099, [1, 2, 3], by => { if (Object.keys(by).length === 3) resolve(by); }, fake, 1); setTimeout(() => resolve(null), 2000); });
+  assert.ok(got && got[2], 'la gara 2 arriva al secondo giro: ' + JSON.stringify(calls));
+  assert.deepStrictEqual(calls, [1, 2, 3, 2]);
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {
