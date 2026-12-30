@@ -35,15 +35,17 @@ function AltCard({ id, kind, title, desc, rows, rowAttr, open, onToggle }) {
 }
 
 export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, shortOf = nameOf, teamName = t => t, theme }) {
-  const [openAlt, setOpenAlt] = useState(null), [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
+  const [full, setFull] = useState(false), [openAlt, setOpenAlt] = useState(null), [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
   const entries = useMemo(() => D.entriesFromRounds(rounds, { season, teamOf, tiers }), [rounds, season, teamOf, tiers]);
   const rows = useMemo(() => D.summarize(entries, { includeDnf: withDnf, tier }), [entries, withDnf, tier]);
-  const quali = useMemo(() => D.qualifying(rounds), [rounds]), cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.partnership(entries), [entries]);
+  const quali = useMemo(() => D.qualifying(rounds), [rounds]), cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.sandwich(entries), [entries]);
   const cMax = Math.max(0, ...cons.map(r => r.spread)), pMax = Math.max(0, ...pairs.map(r => r.points));
   if (!entries.length) return null;
   const hasTiers = Object.keys(tiers || {}).length > 0;
   const max = Math.max(1, ...rows.map(r => Math.abs(r.total_delta_pts)));
-  const selIdx = rows.findIndex(r => r.driver === sel), cur = selIdx >= 0 ? rows[selIdx] : null;
+  const short = !full && rows.length > 7;
+  const vis = short ? [...rows.slice(0, 3).map((r, i) => [r, i]), null, ...rows.slice(-3).map((r, i) => [r, rows.length - 3 + i])] : rows.map((r, i) => [r, i]);
+  const selIdx = vis.findIndex(x => x && x[0].driver === sel), cur = selIdx >= 0 ? vis[selIdx][0] : null;
   const name = id => nameOf(id) || id;
   return (
     <div className="dp-wrap" style={{ "--dp-card": theme.card, "--dp-border": theme.border, "--dp-text": theme.text, "--dp-muted": theme.muted, "--dp-faint": theme.dim, "--dp-chip": "rgba(255,255,255,.08)", "--dp-gold": theme.gold, "--dp-font": "inherit" }}>
@@ -57,10 +59,11 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
         </div>}
         <label className="dp-dnf"><input type="checkbox" data-dp-dnf="" checked={withDnf} onChange={e => { setWithDnf(e.target.checked); setSel(null); }} /> Conta i ritiri</label>
       </div>
-      <div className="dp-chart" role="list" aria-label="Punti guadagnati o persi per pilota" style={{ height: rows.length * ROW_H }}>
+      <div className="dp-chart" role="list" aria-label="Punti guadagnati o persi per pilota" style={{ height: vis.length * ROW_H }}>
         <span className="dp-zero" aria-hidden="true" />
-        {rows.map((r, i) => {
-          const v = r.total_delta_pts, k = Math.abs(v) / max;
+        {vis.map((x, j) => {
+          if (!x) return <div key="gap" className="dp-gap" aria-hidden="true">…</div>;
+          const [r, i] = x, v = r.total_delta_pts, k = Math.abs(v) / max;
           return (
             <button key={r.driver} type="button" role="listitem" className="dp-row" data-dp-row={r.driver} data-dp-value={v} aria-label={`${name(r.driver)}: ${D.signed(v)} punti`}
               onMouseEnter={() => setSel(r.driver)} onMouseLeave={() => setSel(null)} onFocus={() => setSel(r.driver)} onBlur={() => setSel(null)} onClick={() => setSel(s => (s === r.driver ? null : r.driver))}>
@@ -71,7 +74,7 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
           );
         })}
         {cur && (
-          <div className="dp-tip" role="status" data-dp-tip={cur.driver} style={{ top: Math.min((selIdx + 1) * ROW_H, Math.max(0, rows.length * ROW_H - 112)) }}>
+          <div className="dp-tip" role="status" data-dp-tip={cur.driver} style={{ top: Math.min((selIdx + 1) * ROW_H, Math.max(0, vis.length * ROW_H - 112)) }}>
             <b>{name(cur.driver)} · {D.signed(cur.total_delta_pts)} pt</b>
             <span>Griglia media {posIt(cur.avg_grid_pos)} · arrivo medio {posIt(cur.avg_finish_pos)}</span>
             <span>{cur.races_count} {cur.races_count === 1 ? "gara" : "gare"} · {cur.dnf_count} {cur.dnf_count === 1 ? "ritiro" : "ritiri"}</span>
@@ -80,6 +83,7 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
         )}
       </div>
       {!rows.length && <p className="dp-sub">Nessun pilota con questi filtri.</p>}
+      {rows.length > 7 && <button type="button" className="dp-more" data-dp-full="" aria-expanded={full} onClick={() => { setFull(f => !f); setSel(null); }}>{full ? "Mostra solo i primi e gli ultimi 3" : `Vedi classifica completa (${rows.length})`}</button>}
       <div className="dp-leg" aria-hidden="true"><span className="pos">Rimonte e passo gara</span><span className="neg">Forte al sabato, sfortuna o errori</span></div>
       <details className="dp-info" data-dp-info="">
         <summary>Perché chi parte davanti va spesso sotto lo zero</summary>
@@ -93,8 +97,8 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
         title="Classifica della costanza" desc="Chi arriva sempre più o meno nello stesso posto. Scarto medio dei piazzamenti nelle gare finite (almeno 3): più è basso, più è costante."
         rows={cons.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: "media " + posIt(r.avg) + " · " + r.races + " gare", k: cMax > 0 ? 1 - (r.spread / cMax) * 0.85 : 1, v: "±" + fmt1(r.spread) }))} rowAttr="data-dp-cons-row" />}
       {pairs.length > 0 && <AltCard id="pairs" kind="teal" open={openAlt === "pairs"} onToggle={() => setOpenAlt(o => (o === "pairs" ? null : "pairs"))}
-        title="Coppie perfette" desc="Le scuderie per punti veri dei due piloti sommati. Sotto, quanto sono vicini i loro arrivi medi: più è basso, più la coppia è alla pari."
-        rows={pairs.map(r => ({ key: r.team, name: teamName(r.team) || r.team, sub: r.gap == null ? "un solo pilota con gare finite" : "scarto " + fmt1(r.gap) + " posizioni", k: pMax > 0 ? r.points / pMax : 0, v: r.points + " pt" }))} rowAttr="data-dp-pair-row" />}
+        title="Classifica sandwich" desc="Il contrario delle coppie perfette: in ogni gara si sommano i punti dei piloti arrivati in mezzo ai due compagni di squadra. Un ritiro conta come arrivato ultimo. Più punti, più i due compagni sono lontani."
+        rows={pairs.map(r => ({ key: r.team, name: teamName(r.team) || r.team, sub: "record in una gara " + r.best + " pt · " + r.races + " gare", k: pMax > 0 ? r.points / pMax : 0, v: r.points + " pt" }))} rowAttr="data-dp-sand-row" />}
     </div>
   );
 }
@@ -105,6 +109,7 @@ const DP_CSS = `
 .dp-list li b{margin-left:8px;font-variant-numeric:tabular-nums}
 .dp-list li em{margin-left:8px;color:var(--dp-muted);font-style:normal;font-size:11.5px}
 .dp-wrap{display:grid;gap:12px}
+.dp .dp-gap{height:${ROW_H}px;display:flex;align-items:center;padding-left:4px;font-weight:900;color:var(--dp-muted)}
 .dp .dp-p{font-family:var(--dp-font);font-size:11px;font-weight:800;color:var(--dp-muted);font-variant-numeric:tabular-nums}
 .dp-alt{position:relative;overflow:hidden}
 .dp-alt::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--dp-acc)}

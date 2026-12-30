@@ -101,6 +101,16 @@ t('classifica delle qualifiche: media, pole e Q3 dai dati di qualifica', () => {
   assert.strictEqual(D.qualifying(rounds.slice(0, 2)).length, 0, 'meno di 3 qualifiche: nessuno');
 });
 
+t('classifica sandwich: punti di chi arriva in mezzo ai compagni, anche con un ritiro', () => {
+  const e = (driver, team, finish, round = 1) => ({ round, driver, team, finish_pos: finish, finish_pts: D.pointsFor(finish) });
+  const ents = [e('a1', 'A', 1), e('b1', 'B', 2), e('c1', 'C', 3), e('a2', 'A', 4), e('b2', 'B', 'DNF'), e('c2', 'C', 'DNF'), e('x', 'X', 5), e('y', 'Y', 6),
+    e('c1', 'C', 'DNF', 2), e('c2', 'C', 'DNF', 2), e('a1', 'A', 1, 2), e('a2', 'A', 2, 2)];
+  const r = Object.fromEntries(D.sandwich(ents).map(x => [x.team, x.points]));
+  assert.strictEqual(r.A, 18 + 15, 'A: in mezzo b1 (2°) e c1 (3°)');
+  assert.strictEqual(r.B, 15 + 12 + 10 + 8, 'B: b2 ritirato = ultimo, in mezzo c1, a2, x, y');
+  assert.strictEqual(r.C, 12 + 10 + 8, 'C: gara 2 doppio ritiro vale 0');
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {

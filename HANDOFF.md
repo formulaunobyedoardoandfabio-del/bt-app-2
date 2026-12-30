@@ -2561,3 +2561,8 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   sotto due schede AltCard (costanza oro, coppie turchese) coi primi 3 e "Vedi tutti" (data-dp-more) che apre la lista
   intera. Logo B&T centrato nella capsula. Poi scheda rossa "Classifica delle qualifiche" (D.qualifying, dai dati
   quali di Jolpica: media, pole, Q3, almeno 3). Pit Stop Kings NON fatta: servono i pit di OpenF1 per ogni gara.
+- 30/12 16:55: Classifica B&T parte coi primi 3 e gli ultimi 3 ("…" in mezzo), tasto data-dp-full per vederla intera.
+  Coppie perfette sostituita dalla Classifica sandwich (D.sandwich: punti di chi arriva tra i due compagni, ritiro =
+  dopo l'ultimo classificato; D.partnership resta col suo test). Prove: unit 9/0, run173 3/0. Non pubblicato.
+  In attesa: analisi di fattibilità di Overtake Masters, Last Lap Heroes, Tire Whisperers, Rain Masters, Giant Killers,
+  Underdog (documento di Edoardo del 30/12): nessun codice finché non approva le correzioni.

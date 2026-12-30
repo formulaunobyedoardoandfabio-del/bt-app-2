@@ -151,4 +151,31 @@ const qualifying = (rounds, minSessions = 3) => {
     .sort((a, b) => a.avg - b.avg || b.poles - a.poles);
 };
 
-module.exports = { qualifying, consistency, partnership, POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };
+// 30/12 (Edoardo): Classifica sandwich = il contrario delle coppie perfette. Gara per gara, per ogni scuderia, si
+// sommano i punti veri dei piloti arrivati IN MEZZO ai due compagni. Un compagno ritirato conta come arrivato dopo
+// l'ultimo classificato, quindi stanno "in mezzo" tutti quelli dietro l'altro compagno. Due ritiri: 0.
+const sandwich = entries => {
+  const rounds = new Map();
+  (entries || []).forEach(e => { if (!e.team) return; const a = rounds.get(e.round) || []; a.push(e); rounds.set(e.round, a); });
+  const by = new Map();
+  rounds.forEach(list => {
+    const last = Math.max(0, ...list.map(e => (e.finish_pos === "DNF" ? 0 : e.finish_pos)));
+    const teams = new Map();
+    list.forEach(e => { const a = teams.get(e.team) || []; a.push(e); teams.set(e.team, a); });
+    teams.forEach((pair, team) => {
+      if (pair.length !== 2) return;
+      const pos = pair.map(e => (e.finish_pos === "DNF" ? last + 1 : e.finish_pos));
+      const t = by.get(team) || { team, points: 0, races: 0, best: 0 };
+      t.races += 1;
+      if (pos[0] <= last || pos[1] <= last) {
+        const lo = Math.min(...pos), hi = Math.max(...pos);
+        const mid = list.filter(e => e.team !== team && e.finish_pos !== "DNF" && e.finish_pos > lo && e.finish_pos < hi).reduce((x, e) => x + e.finish_pts, 0);
+        t.points += mid; t.best = Math.max(t.best, mid);
+      }
+      by.set(team, t);
+    });
+  });
+  return [...by.values()].sort((a, b) => b.points - a.points || b.races - a.races || b.best - a.best);
+};
+
+module.exports = { sandwich, qualifying, consistency, partnership, POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };

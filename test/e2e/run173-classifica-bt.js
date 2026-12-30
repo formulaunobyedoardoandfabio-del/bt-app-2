@@ -36,6 +36,8 @@ run({
     const logo = await p.evaluate(() => { const i = document.querySelector('[data-champ-pick="bt"] img[data-bt-logo]'), r = i && i.getBoundingClientRect(); return i ? { h: Math.round(r.height), ok: i.complete && i.naturalWidth > 0, lab: i.parentElement.getAttribute('aria-label') } : null; });
     await tapSel(p, '[data-champ-pick="bt"]'); await w(p, 600);
     const table = await has(p, '[data-champ-row]');
+    const short = await values(p), gapRow = await has(p, '.dp-gap');
+    await tapSel(p, '[data-dp-full]'); await w(p, 300);
     const v0 = await values(p);
     const first = await p.evaluate(() => { const e = document.querySelector('[data-dp-row] .dp-v'); return e ? e.textContent : ''; });
     const last = await p.evaluate(() => { const l = [...document.querySelectorAll('[data-dp-row] .dp-v')]; return l.length ? l[l.length - 1].textContent : ''; });
@@ -47,7 +49,7 @@ run({
     const v2 = await values(p);
     await tapSel(p, '[data-dp-info] summary'); await w(p, 200);
     const info = await p.evaluate(() => { const e = document.querySelector('[data-dp-info]'); return e.open ? e.innerText : ''; });
-    const extra = await p.evaluate(() => ({ quali: document.querySelectorAll('[data-dp-quali-row]').length, cons: document.querySelectorAll('[data-dp-cons-row]').length, pairs: document.querySelectorAll('[data-dp-pair-row]').length }));
+    const extra = await p.evaluate(() => ({ quali: document.querySelectorAll('[data-dp-quali-row]').length, cons: document.querySelectorAll('[data-dp-cons-row]').length, pairs: document.querySelectorAll('[data-dp-sand-row]').length }));
     const more = await p.evaluate(() => { const b = document.querySelector('[data-dp-more="cons"]'); if (!b) return null; b.click(); return true; }); await w(p, 300);
     const full = await p.evaluate(() => ({ n: document.querySelectorAll('[data-dp-cons-row]').length, exp: document.querySelector('[data-dp-more="cons"]')?.getAttribute('aria-expanded'), trunc: [...document.querySelectorAll('[data-dp-row] .dp-n')].filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.textContent) }));
     await tapSel(p, '[data-champ-pick="piloti"]'); await w(p, 400);
@@ -59,6 +61,7 @@ run({
     assert(extra.cons > 0 && extra.pairs > 0, 'costanza e coppie perfette ci sono: ' + JSON.stringify(extra));
     assert(logo && logo.ok && logo.h >= 14 && logo.h <= 24 && logo.lab === 'Classifica B&T', 'logo B&T piccolo ma visibile al posto della scritta: ' + JSON.stringify(logo));
     assert(!table, 'con B&T la tabella del mondiale non c\'è');
+    assert(short.length === 6 && gapRow && short[0] === v0[0] && short[5] === v0[v0.length - 1], 'all\'inizio primi 3 e ultimi 3: ' + short.join(','));
     assert(v0.length >= 10 && v0.every((x, i) => i === 0 || v0[i - 1] >= x), 'dal più alto al più basso: ' + v0.join(','));
     assert(v0.some(x => x > 0) && v0.some(x => x < 0), 'ci sono positivi e negativi: ' + v0.join(','));
     assert(/^\+\d+$/.test(first) && /^-\d+$/.test(last), 'segno esplicito: ' + first + ' ' + last);
