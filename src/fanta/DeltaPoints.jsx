@@ -9,10 +9,13 @@ const ROW_H = 30;
 
 const posIt = v => (v == null ? "n.d." : "P" + String(v).replace(".", ","));
 
-export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, shortOf = nameOf, theme }) {
+const fmt1 = n => n.toFixed(1).replace(".", ",");
+
+export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, shortOf = nameOf, teamName = t => t, theme }) {
   const [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
   const entries = useMemo(() => D.entriesFromRounds(rounds, { season, teamOf, tiers }), [rounds, season, teamOf, tiers]);
   const rows = useMemo(() => D.summarize(entries, { includeDnf: withDnf, tier }), [entries, withDnf, tier]);
+  const cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.partnership(entries), [entries]);
   if (!entries.length) return null;
   const hasTiers = Object.keys(tiers || {}).length > 0;
   const max = Math.max(1, ...rows.map(r => Math.abs(r.total_delta_pts)));
@@ -53,6 +56,16 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
       </div>
       {!rows.length && <p className="dp-sub">Nessun pilota con questi filtri.</p>}
       <div className="dp-leg" aria-hidden="true"><span className="pos">Rimonte e passo gara</span><span className="neg">Forte al sabato, sfortuna o errori</span></div>
+      {cons.length > 0 && <details className="dp-info" data-dp-cons="">
+        <summary>Classifica della costanza</summary>
+        <p>Chi arriva sempre più o meno nello stesso posto. Scarto medio dei piazzamenti nelle gare finite (almeno 3): più è basso, più è costante.</p>
+        <ol className="dp-list">{cons.map(r => <li key={r.driver} data-dp-cons-row={r.driver}><span>{shortOf(r.driver) || r.driver}</span><b>±{fmt1(r.spread)}</b><em>media {posIt(r.avg)} · {r.races} gare</em></li>)}</ol>
+      </details>}
+      {pairs.length > 0 && <details className="dp-info" data-dp-pairs="">
+        <summary>Coppie perfette</summary>
+        <p>Le scuderie per punti veri dei due piloti sommati. Lo scarto dice quanto sono vicini i loro arrivi medi: più è basso, più la coppia è alla pari.</p>
+        <ol className="dp-list">{pairs.map(r => <li key={r.team} data-dp-pair-row={r.team}><span>{teamName(r.team) || r.team}</span><b>{r.points} pt</b><em>{r.gap == null ? "un solo pilota con gare finite" : "scarto " + fmt1(r.gap) + " posizioni"}</em></li>)}</ol>
+      </details>}
       <details className="dp-info" data-dp-info="">
         <summary>Perché chi parte davanti va spesso sotto lo zero</summary>
         <p>La scala dei punti non è lineare: chi parte 1° vale già 25 punti, quindi può guadagnare al massimo 0 e perdere fino a 25 con un ritiro. Chi parte 11° o più indietro parte da 0: può solo guadagnare. I primi della griglia hanno poco margine in positivo e tanto rischio in negativo.</p>
@@ -62,6 +75,10 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
 }
 
 const DP_CSS = `
+.dp-list{margin:8px 0 0;padding-left:20px;display:grid;gap:4px;font-size:12.5px}
+.dp-list li span{font-weight:700}
+.dp-list li b{margin-left:8px;font-variant-numeric:tabular-nums}
+.dp-list li em{margin-left:8px;color:var(--dp-muted);font-style:normal;font-size:11.5px}
 .dp{padding:14px;border-radius:18px;background:var(--dp-card);border:1px solid var(--dp-border)}
 .dp .dp-h{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
 .dp .dp-h h3{margin:0;font-size:16px;font-weight:900;font-style:italic;text-transform:uppercase;color:var(--dp-text)}

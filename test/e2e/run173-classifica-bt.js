@@ -47,10 +47,12 @@ run({
     const v2 = await values(p);
     await tapSel(p, '[data-dp-info] summary'); await w(p, 200);
     const info = await p.evaluate(() => { const e = document.querySelector('[data-dp-info]'); return e.open ? e.innerText : ''; });
+    const extra = await p.evaluate(() => ({ cons: document.querySelectorAll('[data-dp-cons-row]').length, pairs: document.querySelectorAll('[data-dp-pair-row]').length }));
     await tapSel(p, '[data-champ-pick="piloti"]'); await w(p, 400);
     const back = await has(p, '[data-champ-row]') && !(await has(p, '[data-delta-points]'));
     await ctx.close();
     assert(picks.join() === 'piloti,costruttori,bt', 'scelte: ' + picks.join());
+    assert(extra.cons > 0 && extra.pairs > 0, 'costanza e coppie perfette ci sono: ' + JSON.stringify(extra));
     assert(logo && logo.ok && logo.h >= 14 && logo.h <= 24 && logo.lab === 'Classifica B&T', 'logo B&T piccolo ma visibile al posto della scritta: ' + JSON.stringify(logo));
     assert(!table, 'con B&T la tabella del mondiale non c\'è');
     assert(v0.length >= 10 && v0.every((x, i) => i === 0 || v0[i - 1] >= x), 'dal più alto al più basso: ' + v0.join(','));

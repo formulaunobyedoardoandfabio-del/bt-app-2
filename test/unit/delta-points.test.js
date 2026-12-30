@@ -78,6 +78,19 @@ t('slot del Fanta Oscar: pre, oscar 14 giorni, poi niente; override solo se vali
   assert.strictEqual(S.seasonEndMs([{ t: NaN }, { t: 1 }], r => r.t), null);
 });
 
+t('costanza e coppie perfette: calcoli giusti su dati di prova', () => {
+  const e = (driver, team, finish) => ({ driver, team, finish_pos: finish, finish_pts: D.pointsFor(finish) });
+  const ents = [e('a', 'x', 1), e('a', 'x', 1), e('a', 'x', 1), e('b', 'x', 1), e('b', 'x', 9), e('b', 'x', 5), e('c', 'y', 2), e('c', 'y', 'DNF'), e('c', 'y', 2)];
+  const c = D.consistency(ents);
+  assert.deepStrictEqual(c.map(r => r.driver), ['a', 'b'], 'c ha solo 2 gare finite: fuori');
+  assert.strictEqual(c[0].spread, 0);
+  const p = D.partnership(ents);
+  assert.strictEqual(p[0].team, 'x');
+  assert.strictEqual(p[0].points, 25 * 4 + 2 + 10);
+  assert.strictEqual(p[0].gap, 4);
+  assert.strictEqual(p[1].gap, null, 'un solo pilota: niente scarto');
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {

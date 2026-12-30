@@ -104,4 +104,31 @@ function tagOf(s) {
 /** "+55", "-98", "0". */
 const signed = n => (n > 0 ? "+" + n : String(n));
 
-module.exports = { POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };
+
+// 30/12 (Edoardo): Classifica della costanza = scarto medio dei piazzamenti (gare finite, almeno 3), più basso è meglio.
+// Coppie perfette = per scuderia, punti veri dei due piloti sommati e scarto tra i loro arrivi medi.
+const sd = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) * (y - m), 0) / a.length); };
+const consistency = (entries, minRaces = 3) => {
+  const by = new Map();
+  (entries || []).forEach(e => { if (e.finish_pos === "DNF") return; const a = by.get(e.driver) || []; a.push(e.finish_pos); by.set(e.driver, a); });
+  return [...by.entries()].filter(([, a]) => a.length >= minRaces)
+    .map(([driver, a]) => ({ driver, races: a.length, avg: a.reduce((x, y) => x + y, 0) / a.length, spread: sd(a) }))
+    .sort((x, y) => x.spread - y.spread || x.avg - y.avg);
+};
+const partnership = entries => {
+  const by = new Map();
+  (entries || []).forEach(e => {
+    if (!e.team) return;
+    const t = by.get(e.team) || { team: e.team, points: 0, drivers: new Map() };
+    t.points += e.finish_pts;
+    if (e.finish_pos !== "DNF") { const a = t.drivers.get(e.driver) || []; a.push(e.finish_pos); t.drivers.set(e.driver, a); }
+    by.set(e.team, t);
+    return;
+  });
+  return [...by.values()].map(t => {
+    const avgs = [...t.drivers.values()].map(a => a.reduce((x, y) => x + y, 0) / a.length);
+    return { team: t.team, points: t.points, gap: avgs.length === 2 ? Math.abs(avgs[0] - avgs[1]) : null };
+  }).sort((a, b) => b.points - a.points || (a.gap ?? 99) - (b.gap ?? 99));
+};
+
+module.exports = { consistency, partnership, POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };

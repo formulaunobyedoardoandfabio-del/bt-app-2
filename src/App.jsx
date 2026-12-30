@@ -15985,7 +15985,7 @@ function App() {
   const osOver = seasonOver(races, nowMs(), raceStartMs);
   // 30/12: Fanta Oscar per 2 settimane dalla fine della stagione, poi niente. Classifica B&T in RACE a stagione finita.
   const seasonSlot = Seasonal.resolveSeasonalSlot(nowMs(), { seasonEnd: Seasonal.seasonEndMs(races, raceStartMs), ...Seasonal.SEASONAL, override: Seasonal.devSlotOverride() });
-  const deltaProps = fantaRounds.length && races.length ? { rounds: fantaRounds, season: new Date(raceStartMs(races[0])).getFullYear(), teamOf: FantaSeason.TEAM_OF, tiers: DeltaP.tiersFromStandings(shownStandings && shownStandings.teams), nameOf: id => (driverById(id) || {}).full || null, shortOf: id => (driverById(id) || {}).name || null } : null;
+  const deltaProps = fantaRounds.length && races.length ? { rounds: fantaRounds, season: new Date(raceStartMs(races[0])).getFullYear(), teamOf: FantaSeason.TEAM_OF, tiers: DeltaP.tiersFromStandings(shownStandings && shownStandings.teams), nameOf: id => (driverById(id) || {}).full || null, teamName: id => (teamById(id) || {}).name || id, shortOf: id => (driverById(id) || {}).name || null } : null;
   const fsData = osOver ? fsMemo([races.length, JSON.stringify((shownStandings && shownStandings.drivers || []).slice(0, 3)), (shownStandings && shownStandings.teams || []).length, favDriver, account ? account.aid : "", Object.keys(trophies || {}).length, Object.keys(predAnswers || {}).length].join("|"), () => {
     const guests = (shownStandings && shownStandings.guests) || {};
     const who = id => driverById(id) || guests[id] || null;
