@@ -38,7 +38,7 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
   const [openAlt, setOpenAlt] = useState(null), [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
   const entries = useMemo(() => D.entriesFromRounds(rounds, { season, teamOf, tiers }), [rounds, season, teamOf, tiers]);
   const rows = useMemo(() => D.summarize(entries, { includeDnf: withDnf, tier }), [entries, withDnf, tier]);
-  const cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.partnership(entries), [entries]);
+  const quali = useMemo(() => D.qualifying(rounds), [rounds]), cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.partnership(entries), [entries]);
   const cMax = Math.max(0, ...cons.map(r => r.spread)), pMax = Math.max(0, ...pairs.map(r => r.points));
   if (!entries.length) return null;
   const hasTiers = Object.keys(tiers || {}).length > 0;
@@ -86,6 +86,9 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
         <p>La scala dei punti non è lineare: chi parte 1° vale già 25 punti, quindi può guadagnare al massimo 0 e perdere fino a 25 con un ritiro. Chi parte 11° o più indietro parte da 0: può solo guadagnare. I primi della griglia hanno poco margine in positivo e tanto rischio in negativo.</p>
       </details>
       </section>
+      {quali.length > 0 && <AltCard id="quali" kind="red" open={openAlt === "quali"} onToggle={() => setOpenAlt(o => (o === "quali" ? null : "quali"))}
+        title="Classifica delle qualifiche" desc="Chi parte più avanti al sabato: posizione media in qualifica (almeno 3), con le pole e le volte in Q3."
+        rows={quali.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.poles + " pole" + " · " + r.q3 + " volte in Q3 · " + r.sessions + " qualifiche", k: 1 - (r.avg - 1) / 21, v: posIt(r.avg) }))} rowAttr="data-dp-quali-row" />}
       {cons.length > 0 && <AltCard id="cons" kind="gold" open={openAlt === "cons"} onToggle={() => setOpenAlt(o => (o === "cons" ? null : "cons"))}
         title="Classifica della costanza" desc="Chi arriva sempre più o meno nello stesso posto. Scarto medio dei piazzamenti nelle gare finite (almeno 3): più è basso, più è costante."
         rows={cons.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: "media " + posIt(r.avg) + " · " + r.races + " gare", k: cMax > 0 ? 1 - (r.spread / cMax) * 0.85 : 1, v: "±" + fmt1(r.spread) }))} rowAttr="data-dp-cons-row" />}
@@ -107,6 +110,7 @@ const DP_CSS = `
 .dp-alt::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--dp-acc)}
 .dp-alt.gold{--dp-acc:var(--dp-gold)}
 .dp-alt.teal{--dp-acc:#22D3B5}
+.dp-alt.red{--dp-acc:#FF3B30}
 .dp-alt h3{margin:0 0 8px;font-size:15px;font-weight:900;font-style:italic;text-transform:uppercase;color:var(--dp-text)}
 .dp-al{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .dp-al li{display:grid;grid-template-columns:20px minmax(0,1fr) 30% 58px;align-items:center;gap:8px;min-height:36px}

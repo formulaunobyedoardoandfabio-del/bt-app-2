@@ -131,4 +131,24 @@ const partnership = entries => {
   }).sort((a, b) => b.points - a.points || (a.gap ?? 99) - (b.gap ?? 99));
 };
 
-module.exports = { consistency, partnership, POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };
+// 30/12 (Edoardo): Classifica delle qualifiche = posizione media in qualifica (almeno 3), con pole e volte in Q3.
+// rounds come per entriesFromRounds: [{ round, quali: { order: [{ id, pos, out }] } }].
+const qualifying = (rounds, minSessions = 3) => {
+  const by = new Map();
+  (rounds || []).forEach(r => {
+    const order = r && r.quali && Array.isArray(r.quali.order) ? r.quali.order : [];
+    order.forEach(x => {
+      if (!x || !x.id || !Number.isInteger(x.pos) || x.pos < 1) return;
+      const d = by.get(x.id) || { driver: x.id, sessions: 0, sum: 0, poles: 0, q3: 0 };
+      d.sessions += 1; d.sum += x.pos;
+      if (x.pos === 1) d.poles += 1;
+      if (x.out == null) d.q3 += 1;
+      by.set(x.id, d);
+    });
+  });
+  return [...by.values()].filter(d => d.sessions >= minSessions)
+    .map(d => ({ driver: d.driver, sessions: d.sessions, avg: d.sum / d.sessions, poles: d.poles, q3: d.q3 }))
+    .sort((a, b) => a.avg - b.avg || b.poles - a.poles);
+};
+
+module.exports = { qualifying, consistency, partnership, POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };

@@ -2559,4 +2559,5 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
 
 - 30/12 16:40: Classifica B&T a schede (DeltaPoints.jsx): la principale resta intera (numero di posizione, nomi più larghi),
   sotto due schede AltCard (costanza oro, coppie turchese) coi primi 3 e "Vedi tutti" (data-dp-more) che apre la lista
-  intera. Logo B&T centrato nella capsula. run173 controlla primi 3, apertura e nomi non tagliati. Non pubblicato.
+  intera. Logo B&T centrato nella capsula. Poi scheda rossa "Classifica delle qualifiche" (D.qualifying, dai dati
+  quali di Jolpica: media, pole, Q3, almeno 3). Pit Stop Kings NON fatta: servono i pit di OpenF1 per ogni gara.

@@ -91,6 +91,16 @@ t('costanza e coppie perfette: calcoli giusti su dati di prova', () => {
   assert.strictEqual(p[1].gap, null, 'un solo pilota: niente scarto');
 });
 
+t('classifica delle qualifiche: media, pole e Q3 dai dati di qualifica', () => {
+  const q = (...o) => ({ quali: { order: o.map(([id, pos, out]) => ({ id, pos, out: out || null })) } });
+  const rounds = [q(['a', 1], ['b', 3], ['c', 2]), q(['a', 2], ['b', 15, 'Q1'], ['c', 1]), q(['a', 1], ['b', 4], ['c', 3]), { quali: null }];
+  const r = D.qualifying(rounds);
+  assert.deepStrictEqual(r.map(x => x.driver), ['a', 'c', 'b']);
+  assert.strictEqual(r[0].poles, 2);
+  assert.strictEqual(r[2].q3, 2);
+  assert.strictEqual(D.qualifying(rounds.slice(0, 2)).length, 0, 'meno di 3 qualifiche: nessuno');
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {
