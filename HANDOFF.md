@@ -2600,3 +2600,7 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   Provato in locale contro Jolpica e OpenF1 veri (Cina 2025: 200, completo, 15 s).
 - 30/12 18:25: il telefono riprova le gare che non arrivano (20 s di attesa dopo un errore, fino a 3 giri): Jolpica
   ogni tanto rifiuta per qualche secondo anche col nostro nome. Dal vivo: 2026 gare 1-3 → 200 complete.
+- 30/12 18:50: dal vivo tutte le 23 gare 2026 di /api/race-stats → 200 complete (attese 5-10-20 s quando Jolpica
+  rifiuta; una gara a freddo 15-55 s), poi dalla cache in 0,13 s. 2026: 1 gara bagnata, 0 interrotte.
+  ATTENZIONE: ogni pubblicazione su tappa-3 svuota la cache di Vercel. Dopo pubblicare: bash tools/warm-race-stats.sh
+  (circa 15 minuti). I telefoni intanto riprovano da soli e tengono le gare già scaricate.
