@@ -334,7 +334,7 @@ function DeleteButton({ busy, done, onClick, red }) {
   );
 }
 
-function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, onConfirmDelete = null, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
+function ProfiloScreen({ onExport = null, delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, onConfirmDelete = null, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
   const favRows = [
@@ -759,6 +759,13 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
           <Icon name="chevron" size={20} color={PF.muted} sw={2.2} />
         </button>
       </div>
+      {!guest && onExport && (
+        <button className="press" data-export-data="" onClick={onExport} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 18, background: PF.card, border: `1px solid ${PF.line}`, textAlign: "left" }}>
+          <Icon name="download" size={20} color={PF.text} />
+          <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: PF.text }}>Scarica i miei dati</span>
+          <Icon name="chevron" size={20} color={PF.muted} sw={2.2} />
+        </button>
+      )}
       {!guest && (
         <button className="press" data-delete-account="" onClick={() => setConfirmDel(true)} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 20, border: "1px solid rgba(255,24,1,.4)", textAlign: "left" }}>
           <Icon name="trash" size={20} color="#FF6B5C" />

@@ -75,6 +75,20 @@ run({
     assert(/6 € la prima stagione, poi a ogni rinnovo 1 € in meno, fino a 1 €/.test(t), 'prezzo della Stagione come nel Premium');
     assert(!errs.length, errs.join(' | '));
   },
+  async 'Profilo: "Scarica i miei dati" dà un file JSON col profilo, senza password (GDPR art. 15 e 20)'(b) {
+    const U = { 'users/a@b.it': { name: 'Tester', email: 'a@b.it', pw: 'vecchia', about: { birth: 1999, follow: 2, fan: 'vivo' }, app2: { lang: 'it' } } };
+    const { ctx, p, errs } = await open(b, { seed: { addDocs: U } }); await login(p); await w(p, 900);
+    await tapSel(p, '[aria-label="Profilo"]'); await w(p, 900);
+    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }), tapSel(p, '[data-export-data]')]);
+    const fs = require('fs'), file = await dl.path();
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    await ctx.close();
+    assert(dl.suggestedFilename() === 'sector4-miei-dati.json', dl.suggestedFilename());
+    assert(data.account && data.account.email === 'a@b.it' && data.account.about && data.account.about.birth === 1999, 'profilo: ' + JSON.stringify(data.account).slice(0, 200));
+    assert(!('pw' in data.account), 'niente password vecchie');
+    assert(data.preferenze_sul_telefono && typeof data.preferenze_sul_telefono === 'object' && /bt\.formula1@gmail\.com/.test(data.nota), 'preferenze e nota');
+    assert(!errs.length, errs.join(' | '));
+  },
   async 'Premium: "Recedi dal contratto qui" → "Conferma recesso" → conferma con data e ora, e arriva all\'admin'(b) {
     const PREM = { 'users/a@b.it': { name: 'Tester', email: 'a@b.it', about: { birth: 1999, follow: 2, fan: 'vivo' }, isPremium: true, premiumSource: 'play',
       app2: { premium: { plan: 'season', receipt: { orderId: 'GPA.1111-2222-3333-44444', at: T0 - 86400000, plan: 'season', price: '6 €' } } } } };

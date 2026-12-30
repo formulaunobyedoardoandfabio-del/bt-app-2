@@ -306,6 +306,16 @@ function createAccount({
   // questo telefono si toglie. "Esci" ed "Elimina account" lo tolgono sempre; se non c'è rete si riprova all'avvio
   // (PASS_DROP) e intanto l'app non rientra da sola (PASS_NONE).
   const passOk = () => !!(pass && pass.available && pass.available());
+  // 30/12 (GDPR art. 15 e 20): "Scarica i miei dati": il profilo com'è su Firebase (users/<email>), senza password vecchie.
+  async function exportData() {
+    const u = current;
+    if (!u || !u.email) throw mkErr("guest");
+    let doc;
+    try { doc = await dbGet("users", u.email); } catch (e) { throw mkErr("offline"); }
+    const out = { ...(doc || {}) };
+    ["pw", "password", "pass"].forEach(k => { delete out[k]; });
+    return out;
+  }
   // 12/12: rilegge il profilo già caricato (users/<email>): dopo un acquisto con Google Play il Premium lo scrive il server
   // (api/play-verify.js). Senza rete resta quello di prima.
   async function reload() {
@@ -682,7 +692,7 @@ function createAccount({
 
   return {
     login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount), confirmDelete: op(confirmDelete),
-    start, retry, reload, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
+    start, retry, reload, exportData, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
     loginWith: op(loginWith), completeSocial: op(completeSocial), cancelSocial: op(cancelSocial), signInMethod,
     socialAvailable: () => !!(social && social.available && social.available()),
     current: () => current,
