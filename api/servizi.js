@@ -7,6 +7,7 @@ const SERVIZI = {
   "gp-vote": () => require("./_lib/gp-vote"),
   "news-translate": () => require("./_lib/news-translate"),
   meteo: () => require("./_lib/meteo"),
+  "race-stats": () => require("./_lib/race-stats"),   // 30/12: classifiche alternative (giro per giro)
 };
 
 // Il nome del servizio: ?fn= della riscrittura, altrimenti l'ultima parte dell'indirizzo (/api/meteo → meteo).

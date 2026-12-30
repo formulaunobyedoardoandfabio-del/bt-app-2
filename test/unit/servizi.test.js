@@ -59,6 +59,7 @@ function fakeRes() {
     assert.strictEqual(S.SERVIZI['gp-vote'](), require('../../api/_lib/gp-vote'));
     assert.strictEqual(S.SERVIZI['news-translate'](), require('../../api/_lib/news-translate'));
     assert.strictEqual(S.SERVIZI.meteo(), require('../../api/_lib/meteo'));
+    assert.strictEqual(S.SERVIZI['race-stats'](), require('../../api/_lib/race-stats'));
     const res = fakeRes();
     await S({ query: { fn: 'toString' }, url: '/api/servizi?fn=toString', method: 'GET' }, res);
     assert.strictEqual(res.statusCode, 404);

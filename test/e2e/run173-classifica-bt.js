@@ -13,7 +13,13 @@ const FX = {
   '/2026/qualifying.json': shift(require('../fixtures/jolpica-2026-qualifying.json')),
   '/2026/sprint.json': shift(require('../fixtures/jolpica-2026-sprint.json')),
 };
-const routes = { 'https://api.jolpi.ca/**': r => { const p = new URL(r.request().url()).pathname.replace('/ergast/f1', ''); return FX[p] ? json(200, FX[p])(r) : json(404, {})(r); } };
+// 30/12: dati giro per giro (/api/race-stats): gare dispari = Australia 2025 (bagnata), pari = Cina 2025 (asciutta).
+const RS = require('../../src/logic/race-stats');
+const { driverIdOf } = require('../../src/services/compat');
+const rsOf = fx => RS.raceStats({ results: fx.results, laps: fx.laps, pits: fx.pits, of1: fx.of1 }, d => driverIdOf([d.givenName, d.familyName].join(' ')) || null);
+const RS_AUS = rsOf(require('../fixtures/race-stats/2025-01-australia.json')), RS_CHN = rsOf(require('../fixtures/race-stats/2025-02-cina.json'));
+const routes = { 'https://bt-app-2.vercel.app/api/race-stats**': r => { const round = +new URL(r.request().url()).searchParams.get('round'); return json(200, { ok: true, complete: true, round, stats: round % 2 ? RS_AUS : RS_CHN })(r); },
+  'https://api.jolpi.ca/**': r => { const p = new URL(r.request().url()).pathname.replace('/ergast/f1', ''); return FX[p] ? json(200, FX[p])(r) : json(404, {})(r); } };
 const END = Date.parse('2026-12-07T10:00:00Z'), DAY = 864e5;   // il giorno dopo l'ultima gara
 const LEAGUE = { 'fanta/lega-BT-M7AS': { name: 'Lega B&T', owner: 'uowner', created: 1, members: {
   uowner: { name: 'MarcoBox', team: 'Box Box', color: '#2E9E8F', log: [{ t: Date.parse('2026-09-01T10:00:00Z'), d: ['norris', 'leclerc', 'hamilton', 'sainz', 'gasly'], c: ['ferrari', 'alpine'], b: 'leclerc' }] },
@@ -51,7 +57,7 @@ run({
     const v2 = await values(p);
     await tapSel(p, '[data-dp-info] summary'); await w(p, 200);
     const info = await p.evaluate(() => { const e = document.querySelector('[data-dp-info]'); return e.open ? e.innerText : ''; });
-    const extra = await p.evaluate(() => ({ giants: document.querySelectorAll('[data-dp-giant-row]').length, under: document.querySelectorAll('[data-dp-under-row]').length, quali: document.querySelectorAll('[data-dp-quali-row]').length, cons: document.querySelectorAll('[data-dp-cons-row]').length, pairs: document.querySelectorAll('[data-dp-sand-row]').length }));
+    const extra = await p.evaluate(() => ({ over: document.querySelectorAll('[data-dp-over-row]').length, last: document.querySelectorAll('[data-dp-last-row]').length, rain: document.querySelectorAll('[data-dp-rain-row]').length, tyre: document.querySelectorAll('[data-dp-tyre-row]').length, progress: !!document.querySelector('[data-dp-rs-progress]'), giants: document.querySelectorAll('[data-dp-giant-row]').length, under: document.querySelectorAll('[data-dp-under-row]').length, quali: document.querySelectorAll('[data-dp-quali-row]').length, cons: document.querySelectorAll('[data-dp-cons-row]').length, pairs: document.querySelectorAll('[data-dp-sand-row]').length }));
     const more = await p.evaluate(() => { const b = document.querySelector('[data-dp-more="cons"]'); if (!b) return null; b.click(); return true; }); await w(p, 300);
     const full = await p.evaluate(() => ({ n: document.querySelectorAll('[data-dp-cons-row]').length, exp: document.querySelector('[data-dp-more="cons"]')?.getAttribute('aria-expanded'), trunc: [...document.querySelectorAll('[data-dp-row] .dp-n')].filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.textContent) }));
     await tapSel(p, '[data-champ-pick="piloti"]'); await w(p, 400);
@@ -59,6 +65,7 @@ run({
     await ctx.close();
     assert(picks.join() === 'piloti,costruttori,bt', 'scelte: ' + picks.join());
     assert(!ui.meteo && ui.band > 5 && ui.fig === 3 && ui.ring === 0 && ui.arrows === 0, 'stagione finita: niente barra Meteo; podio senza cerchio; righe con la fascia della scuderia: ' + JSON.stringify(ui));
+    assert(extra.over === 3 && extra.last === 3 && extra.rain === 3 && extra.tyre === 3 && !extra.progress, 'schede giro per giro: ' + JSON.stringify(extra));
     assert(extra.giants === 3 && extra.under === 3 && extra.quali === 3 && extra.cons === 3 && extra.pairs === 3 && more && full.n > 3 && full.exp === 'true', 'schede: primi 3, poi Vedi tutti apre la lista intera: ' + JSON.stringify({ extra, full }));
     assert(full.trunc.length === 0, 'nomi non tagliati nella Classifica B&T: ' + full.trunc.join());
     assert(extra.cons > 0 && extra.pairs > 0, 'costanza e coppie perfette ci sono: ' + JSON.stringify(extra));

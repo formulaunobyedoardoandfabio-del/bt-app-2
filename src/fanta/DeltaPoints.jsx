@@ -1,8 +1,10 @@
 // 30/12 (Edoardo): "Classifica B&T", i punti guadagnati o persi in gara rispetto alla griglia (Delta Points), coi
 // risultati veri della stagione (Jolpica). Calcoli in src/logic/delta-points.js. Sta in RACE → Mondiale come terza
 // scelta accanto a Piloti e Costruttori, solo a stagione finita. theme: i colori dell'app (C).
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import D from "../logic/delta-points";
+import RS from "../logic/race-stats";
+import RaceStats from "../services/race-stats";
 
 const TIER_LABEL = [["all", "Tutti"], ["front_runner", "Front Runner"], ["midfield", "Midfield"], ["backmarker", "Backmarker"]];
 const ROW_H = 30;
@@ -10,15 +12,17 @@ const ROW_H = 30;
 const posIt = v => (v == null ? "n.d." : "P" + String(v).replace(".", ","));
 
 const fmt1 = n => n.toFixed(1).replace(".", ",");
+const rangeK = (list, v) => { const a = list.map(x => x.total), lo = Math.min(...a), hi = Math.max(...a); return hi > lo ? (v - lo) / (hi - lo) : 1; };
 
 // 30/12 (Edoardo): ogni classifica alternativa è una scheda sua sotto la Classifica B&T: nome, cosa misura, i primi 3
 // con la barra, e "Vedi tutti" apre la lista completa lì sotto (niente schermate nuove). Solo dati calcolati dalle gare.
-function AltCard({ id, kind, title, desc, rows, rowAttr, open, onToggle }) {
+function AltCard({ id, kind, title, desc, rows, rowAttr, open, onToggle, empty = null }) {
   const shown = open ? rows : rows.slice(0, 3);
   return (
     <section className={"dp dp-alt " + kind} data-dp-alt={id} aria-labelledby={"dpAlt-" + id}>
       <h3 id={"dpAlt-" + id}>{title}</h3>
       <p className="dp-sub">{desc}</p>
+      {!rows.length && empty && <p className="dp-sub dp-empty" data-dp-empty={id}>{empty}</p>}
       <ol className="dp-al" id={"dpAltList-" + id}>
         {shown.map((r, i) => (
           <li key={r.key} {...{ [rowAttr]: r.key }}>
@@ -38,6 +42,11 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
   const [full, setFull] = useState(false), [openAlt, setOpenAlt] = useState(null), [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
   const entries = useMemo(() => D.entriesFromRounds(rounds, { season, teamOf, tiers }), [rounds, season, teamOf, tiers]);
   const rows = useMemo(() => D.summarize(entries, { includeDnf: withDnf, tier }), [entries, withDnf, tier]);
+  const done = useMemo(() => (rounds || []).filter(r => r && r.race && r.race.order && r.race.order.length).map(r => r.round), [rounds]);
+  const [rs, setRs] = useState({});
+  useEffect(() => (done.length ? RaceStats.loadSeason(season, done, setRs) : undefined), [season, done.join()]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const over = useMemo(() => RS.overtakeMasters(rs), [rs]), lastLap = useMemo(() => RS.lastLapHeroes(rs), [rs]), rain = useMemo(() => RS.rainMasters(rs), [rs]), tyres = useMemo(() => RS.tireWhisperers(rs), [rs]);
+  const rsN = Object.keys(rs).length;
   const quali = useMemo(() => D.qualifying(rounds), [rounds]), giants = useMemo(() => D.giantKillers(rounds, teamOf || {}), [rounds, teamOf]), under = useMemo(() => D.underdog(entries), [entries]), cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.sandwich(entries), [entries]);
   const gMax = Math.max(0, ...giants.map(r => r.total)), uMin = Math.min(0, ...under.map(r => r.total)), uMax = Math.max(0, ...under.map(r => r.total));
   const cMax = Math.max(0, ...cons.map(r => r.spread)), pMax = Math.max(0, ...pairs.map(r => r.points));
@@ -94,12 +103,26 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
       {quali.length > 0 && <AltCard id="quali" kind="red" open={openAlt === "quali"} onToggle={() => setOpenAlt(o => (o === "quali" ? null : "quali"))}
         title="Classifica delle qualifiche" desc="Chi parte più avanti al sabato: posizione media in qualifica (almeno 3), con le pole e le volte in Q3."
         rows={quali.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.poles + " pole" + " · " + r.q3 + " volte in Q3 · " + r.sessions + " qualifiche", k: 1 - (r.avg - 1) / 21, v: posIt(r.avg) }))} rowAttr="data-dp-quali-row" />}
+      {rsN < done.length && done.length > 0 && <p className="dp-sub" data-dp-rs-progress="">Dati giro per giro: {rsN} gare su {done.length}. Le classifiche qui sotto si completano mentre arrivano.</p>}
+      {over.length > 0 && <AltCard id="over" kind="teal" open={openAlt === "over"} onToggle={() => setOpenAlt(o => (o === "over" ? null : "over"))}
+        title="Overtake Masters" desc="Posizioni recuperate in pista, giro per giro dalla griglia: +2 per ogni posizione guadagnata, -1 per ogni persa. Non contano i cambi dovuti ai pit stop (propri e degli altri) né ai ritiri. Sono calcolate dalle posizioni a fine giro, non sono sorpassi verificati uno per uno."
+        rows={over.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.races + " gare · record " + D.signed(r.best), k: rangeK(over, r.total), v: D.signed(r.total) }))} rowAttr="data-dp-over-row" />}
+      {lastLap.length > 0 && <AltCard id="last" kind="gold" open={openAlt === "last"} onToggle={() => setOpenAlt(o => (o === "last" ? null : "last"))}
+        title="Last Lap Heroes" desc="L'ultimo giro: +5 per ogni posizione guadagnata, -2 per ogni posizione persa, tra la fine del penultimo giro e il traguardo. Le gare interrotte non contano, i pit stop e i ritiri degli altri nemmeno."
+        rows={lastLap.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.races + " gare finite", k: rangeK(lastLap, r.total), v: D.signed(r.total) }))} rowAttr="data-dp-last-row" />}
       {giants.length > 0 && <AltCard id="giants" kind="gold" open={openAlt === "giants"} onToggle={() => setOpenAlt(o => (o === "giants" ? null : "giants"))}
         title="Giant Killers" desc="Per ogni avversario battuto al traguardo che guida una macchina più in alto nel mondiale costruttori prima della gara: +2 per ogni posizione di differenza, al massimo +8. I compagni di squadra non contano, la 1ª gara si salta."
         rows={giants.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: "record in una gara " + r.best + " pt · " + r.races + " gare", k: gMax > 0 ? r.total / gMax : 0, v: r.total + " pt" }))} rowAttr="data-dp-giant-row" />}
       {under.length > 0 && <AltCard id="under" kind="red" open={openAlt === "under"} onToggle={() => setOpenAlt(o => (o === "under" ? null : "under"))}
         title="Underdog" desc="Gara per gara: griglia media dei due piloti della scuderia meno la posizione d'arrivo. Positivo se arriva meglio di quanto prometteva la macchina. Chi si ritira non conta in quella gara, chi parte dalla pit lane è ultimo in griglia."
         rows={under.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.races + " gare valide", k: uMax > uMin ? (r.total - uMin) / (uMax - uMin) : 0, v: (r.total > 0 ? "+" : "") + fmt1(r.total) }))} rowAttr="data-dp-under-row" />}
+      {rsN > 0 && <AltCard id="rain" kind="blue" open={openAlt === "rain"} onToggle={() => setOpenAlt(o => (o === "rain" ? null : "rain"))}
+        title="Rain Masters" desc="Solo le gare bagnate: più di metà dei piloti ha usato gomme intermedie o da bagnato per almeno un quarto dei giri. Punti 25-18-15-12-10-8-6-4-2-1 secondo l'ordine d'arrivo ufficiale."
+        empty={rsN >= done.length ? "Nessuna gara bagnata in questa stagione: classifica non disponibile." : "Nessuna gara bagnata tra quelle arrivate finora."}
+        rows={rain.rows.filter(r => r.total > 0).map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.races + (r.races === 1 ? " gara bagnata" : " gare bagnate"), k: rangeK(rain.rows, r.total), v: r.total + " pt" }))} rowAttr="data-dp-rain-row" />}
+      {tyres.length > 0 && <AltCard id="tyre" kind="red" open={openAlt === "tyre"} onToggle={() => setOpenAlt(o => (o === "tyre" ? null : "tyre"))}
+        title="Tire Whisperers" desc="Quanto calano i tempi negli stint su asciutto di almeno 8 giri: media degli ultimi 3 giri validi contro i primi 3. Esclusi giro di uscita e di rientro, Safety Car, VSC, bandiera rossa e giri oltre il 105% della mediana. Il calo della benzina non è corretto: sotto zero vuol dire più veloce a fine stint."
+        rows={tyres.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.stints + " stint", k: rangeK(tyres.map(x => ({ total: -x.deg })), -r.deg), v: (r.deg > 0 ? "+" : "") + fmt1(r.deg) + "%" }))} rowAttr="data-dp-tyre-row" />}
       {cons.length > 0 && <AltCard id="cons" kind="gold" open={openAlt === "cons"} onToggle={() => setOpenAlt(o => (o === "cons" ? null : "cons"))}
         title="Classifica della costanza" desc="Chi arriva sempre più o meno nello stesso posto. Scarto medio dei piazzamenti nelle gare finite (almeno 3): più è basso, più è costante."
         rows={cons.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: "media " + posIt(r.avg) + " · " + r.races + " gare", k: cMax > 0 ? 1 - (r.spread / cMax) * 0.85 : 1, v: "±" + fmt1(r.spread) }))} rowAttr="data-dp-cons-row" />}
@@ -123,6 +146,8 @@ const DP_CSS = `
 .dp-alt.gold{--dp-acc:var(--dp-gold)}
 .dp-alt.teal{--dp-acc:#22D3B5}
 .dp-alt.red{--dp-acc:#FF3B30}
+.dp-alt.blue{--dp-acc:#4DA3FF}
+.dp .dp-empty{margin:4px 0 0;color:var(--dp-text);font-weight:700}
 .dp-alt h3{margin:0 0 8px;font-size:15px;font-weight:900;font-style:italic;text-transform:uppercase;color:var(--dp-text)}
 .dp-al{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .dp-al li{display:grid;grid-template-columns:20px minmax(0,1fr) 30% 58px;align-items:center;gap:8px;min-height:36px}

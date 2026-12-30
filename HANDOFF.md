@@ -2586,3 +2586,12 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   colore del pilota come le card (shade .8/.55, riflesso bianco, sfumatura nera da sotto e da destra) e il volto (46 px),
   frecce delle posizioni nascoste a campionato finito (in stagione restano: run62). Prove: run173, run62, run16, run159,
   run169 verdi. Screenshot a mano: node .skipper/shot-mondiale.js (non committato).
+- 30/12 17:50: le 4 classifiche giro per giro (regole approvate da Edoardo, il via conta). Calcolo in
+  src/logic/race-stats.js (raceStats per gara + overtakeMasters, lastLapHeroes, rainMasters, tireWhisperers); server
+  api/_lib/race-stats.js via api/servizi.js (?fn=race-stats, rewrite /api/race-stats in vercel.json, sempre 12 funzioni):
+  Jolpica risultati+laps+pitstops, OpenF1 (dal 2023) stints+laps+race_control; cache Vercel 30 giorni se completa.
+  Telefono: src/services/race-stats.js (una gara alla volta, complete salvate in localStorage bt-race-stats-<anno>).
+  Scelte: posizioni recuperate contate avversario per avversario (escluse quelle con chi si ferma ai box o si ritira,
+  e i giri del proprio pit e quello dopo); ultimo giro dai dati giro per giro; gomme escluse nelle gare bagnate.
+  Prove: test/unit/race-stats.test.js (Australia e Cina 2025 vere in test/fixtures/race-stats), run173 (4 schede).
+  Nota: da questa macchina Node riceve 403 dal proxy verso Jolpica; il servizio è provato con la rete finta.
