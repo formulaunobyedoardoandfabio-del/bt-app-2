@@ -25,6 +25,7 @@ const values = p => p.evaluate(() => [...document.querySelectorAll('[data-dp-row
 async function fanta(b, now) {
   const o = await open(b, { now: new Date(now).toISOString(), routes, seed: { addDocs: LEAGUE }, init: SEEN }); await login(o.p); await w(o.p, 1200);
   await goTab(o.p, 'FANTA'); await w(o.p, 2500);
+  if (await has(o.p, '[data-final-league]')) { await tapSel(o.p, '[data-fanta-tab="leghe"]'); await w(o.p, 400); }   // 30/12: classifica finale nella scheda Leghe
   return o;
 }
 
@@ -38,7 +39,7 @@ run({
   },
   async 'le due settimane dopo: Classifica B&T al posto dell\'Oscar, ordinata, con filtri, riquadro e spiegazione'(b) {
     const { ctx, p, errs } = await fanta(b, END + 20 * DAY);
-    const oscar = await has(p, '[data-oscar-entry]'), inFin = await has(p, '[data-final-league] [data-delta-points]');
+    const oscar = await has(p, '[data-oscar-entry]'), inFin = await has(p, '[data-fanta-panel="leghe"] [data-final-league] [data-delta-points]');
     const v0 = await values(p);
     const first = await p.evaluate(() => { const e = document.querySelector('[data-dp-row] .dp-v'); return e ? e.textContent : ''; });
     const last = await p.evaluate(() => { const l = [...document.querySelectorAll('[data-dp-row] .dp-v')]; return l.length ? l[l.length - 1].textContent : ''; });

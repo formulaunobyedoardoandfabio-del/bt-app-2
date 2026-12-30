@@ -64,15 +64,39 @@ run({
     assert(!again, 'un avviso già visto non torna');
     assert(!errs.length, errs.join(' | '));
   },
-  async 'Termini nuovi: chi aveva accettato i vecchi li rivede; venditore, recesso e foro del consumatore'(b) {
-    const { ctx, p, errs } = await open(b, { seed: { freshInstall: true }, init: "try { localStorage.setItem('bt_bt-terms-accepted', JSON.stringify({ ts: 1 })); } catch (e) {}" });
-    await w(p, 600);
+  async 'Termini nuovi: chi aveva accettato i vecchi vede il biscotto "Termini aggiornati", non la pagina intera'(b) {
+    const { ctx, p, errs } = await open(b, { seed: { freshInstall: true }, init: "try { localStorage.setItem('bt_bt-terms-accepted', JSON.stringify({ ts: 1 })); localStorage.setItem('bt_bt-cookies', JSON.stringify({ v: 'ess', at: 1 })); } catch (e) {}" });
+    await w(p, 1500);
+    const full = await p.evaluate(() => !!document.querySelector('[data-terms-body]'));
+    const ban = await p.evaluate(() => { const e = document.querySelector('[data-terms-banner="open"]'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; });
+    await tapSel(p, '[data-terms-banner-read]'); await w(p, 700);
     const t = await p.evaluate(() => { const e = document.querySelector('[data-terms-body]'); return e ? e.innerText : ''; });
+    const hidden = await p.evaluate(() => !document.querySelector('[data-terms-banner]'));
+    await tapSel(p, '[data-terms-accept]'); await w(p, 600);
+    await tapSel(p, '[data-terms-banner-yes]'); await w(p, 1400);
+    const pill = await p.evaluate(() => { const e = document.querySelector('[data-terms-banner="pill"], [data-terms-banner="leave"]'); return e ? e.innerText : ''; });
+    const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('bt_bt-terms-accepted') || 'null'));
+    await w(p, 4000);
+    const gone = await p.evaluate(() => !document.querySelector('[data-terms-banner]'));
     await ctx.close();
-    assert(t, 'con i Termini vecchi accettati quelli nuovi si devono rivedere');
+    assert(!full, 'niente pagina intera dei Termini per chi li aveva già accettati');
+    assert(/Termini aggiornati/.test(ban) && /Leggi/.test(ban) && /Accetta/.test(ban), 'biscotto: ' + ban);
+    assert(hidden, 'mentre si leggono i Termini il biscotto non copre');
     assert(/Edoardo Barettini/.test(t) && /Recedi dal contratto qui/.test(t) && /66-bis/.test(t) && /14 anni/.test(t) && !/Foro di Milano/.test(t), 'Termini nuovi: ' + t.slice(0, 400));
     assert(!/Wikimedia Commons/.test(t), 'le foto di Wikimedia Commons non si usano più (dal 3/11)');
     assert(/6 € la prima stagione, poi a ogni rinnovo 1 € in meno, fino a 1 €/.test(t), 'prezzo della Stagione come nel Premium');
+    assert(/Termini accettati/.test(pill), 'pillola: ' + pill);
+    assert(saved && saved.v === 2, 'accettati nella versione nuova: ' + JSON.stringify(saved));
+    assert(gone, 'poi il biscotto se ne va');
+    assert(!errs.length, errs.join(' | '));
+  },
+  async 'Termini al primo avvio: pagina intera come prima (nessuna accettazione salvata)'(b) {
+    const { ctx, p, errs } = await open(b, { seed: { freshInstall: true } });
+    await w(p, 1200);
+    const full = await p.evaluate(() => !!document.querySelector('[data-terms-body]'));
+    const ban = await p.evaluate(() => !!document.querySelector('[data-terms-banner]'));
+    await ctx.close();
+    assert(full && !ban, 'pagina ' + full + ', biscotto ' + ban);
     assert(!errs.length, errs.join(' | '));
   },
   async 'Profilo: "Scarica i miei dati" dà un file JSON col profilo, senza password (GDPR art. 15 e 20)'(b) {

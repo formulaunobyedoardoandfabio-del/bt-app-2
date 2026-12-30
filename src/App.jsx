@@ -11139,7 +11139,9 @@ const moneyOf = (n, like) => { const cur = String(like || "€").replace(/[\d.,\
 // la pillola con la spunta ("Tutti i cookie" o "Solo necessari"), che dopo un attimo scende via; toccandola si riapre.
 // Nel design il riquadro cambiava larghezza e altezza: qui si rimpicciolisce (scale) mentre la pillola si stringe al suo
 // posto, solo transform e opacità. top: in cima (nella schermata di accesso, per non coprire i campi).
-function CookieBanner({ top = false, onChoose, onGone }) {
+// 30/12 (Edoardo): lo stesso biscotto per i Termini aggiornati (terms): chi li aveva già accettati non rivede tutta la
+// pagina ma questo riquadro: "Leggi" apre i Termini (il riquadro resta), "Accetta" li accetta (morsi e pillola).
+function CookieBanner({ top = false, onChoose, onGone, terms = false, onRead = null }) {
   const [mode, setMode] = useState("open");   // open | pill | leave
   const [bites, setBites] = useState(0);
   const [choice, setChoice] = useState(null);
@@ -11150,20 +11152,22 @@ function CookieBanner({ top = false, onChoose, onGone }) {
   const toPill = v => { setChoice(v); setBites(0); setMode("pill"); at(RM ? 1800 : 2600, () => setMode("leave")); at(RM ? 1900 : 2900, onGone); };
   const pick = v => {
     if (mode !== "open" || bites) return;
+    if (terms && v === "ess") { if (onRead) onRead(); return; }
     onChoose(v); fx.buzz("select");
     if (v === "ess" || RM) { toPill(v); return; }
     setBites(1); at(260, () => setBites(2)); at(520, () => setBites(3)); at(1050, () => toPill(v));
   };
-  const reopen = () => { tt.current.forEach(clearTimeout); tt.current = []; setBites(0); setMode("open"); };
-  const pillText = choice === "all" ? tl("cookie.pillAll", "Tutti i cookie") : tl("cookie.pillEss", "Solo necessari");
+  const reopen = () => { if (terms) return; tt.current.forEach(clearTimeout); tt.current = []; setBites(0); setMode("open"); };
+  const pillText = terms ? "Termini accettati" : choice === "all" ? tl("cookie.pillAll", "Tutti i cookie") : tl("cookie.pillEss", "Solo necessari");
+  const title = terms ? "Termini aggiornati" : tl("cookie.title", "Usiamo i cookie");
   const bite = [[46, 10], [46, 10], [50, 26], [42, 44]][bites];
   const btn = { minHeight: 44, borderRadius: 999, border: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 14 };
   const pos = top ? { top: "calc(env(safe-area-inset-top, 0px) + 10px)" } : { bottom: "calc(env(safe-area-inset-bottom, 0px) + 28px)" };
   return (
-    <div data-cookie-banner={mode} className="cst-anim" style={{ position: "absolute", left: 0, right: 0, ...pos, zIndex: 1000, display: "flex", justifyContent: "center", padding: "0 12px", pointerEvents: "none", animation: mode === "leave" ? "ck-leave .3s ease-in both" : top ? "none" : "ck-up .45s cubic-bezier(.32,.72,0,1) both" }}>
+    <div data-cookie-banner={terms ? undefined : mode} data-terms-banner={terms ? mode : undefined} className="cst-anim" style={{ position: "absolute", left: 0, right: 0, ...pos, zIndex: 1000, display: "flex", justifyContent: "center", padding: "0 12px", pointerEvents: "none", animation: mode === "leave" ? "ck-leave .3s ease-in both" : top ? "none" : "ck-up .45s cubic-bezier(.32,.72,0,1) both" }}>
       <div style={{ position: "relative", width: "100%", maxWidth: 342, display: "flex", justifyContent: "center", alignItems: top ? "flex-start" : "flex-end" }}>
         {(mode === "open" || !RM) && mode !== "leave" && (
-          <div role="dialog" aria-label={tl("cookie.title", "Usiamo i cookie")} aria-hidden={mode !== "open" ? "true" : undefined} className="cst-anim"
+          <div role="dialog" aria-label={title} aria-hidden={mode !== "open" ? "true" : undefined} className="cst-anim"
             style={{ position: mode === "open" ? "relative" : "absolute", [top ? "top" : "bottom"]: 0, width: "100%", boxSizing: "border-box", padding: 16, borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", transformOrigin: top ? "50% 0" : "50% 100%", pointerEvents: mode === "open" ? "auto" : "none", animation: mode === "pill" ? "ck-out .45s cubic-bezier(.32,.72,0,1) forwards" : "none" }}>
             <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
               <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52" className="cst-anim" style={{ flex: "none", overflow: "visible", animation: "ck-roll .6s cubic-bezier(.22,1,.36,1) both" }}>
@@ -11179,18 +11183,18 @@ function CookieBanner({ top = false, onChoose, onGone }) {
                 {bites > 0 && <g key={bites}>{[[10, -12, 1.6], [16, -2, 1.2], [12, 10, 2], [4, -16, 1.2], [18, 14, 1.5]].map(([x, y, r], i) => <circle key={i} className="cst-anim" cx={bite[0]} cy={bite[1]} r={r} fill={i === 2 ? "#C78522" : "#E9A93A"} style={{ "--x": x + "px", "--y": y + "px", animation: "ck-crumb .7s ease-out forwards" }} />)}</g>}
               </svg>
               <div className="cst-anim" style={{ minWidth: 0, animation: "ck-in .35s .15s both" }}>
-                <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 15.5, color: C.text }}>{tl("cookie.title", "Usiamo i cookie")}</div>
-                <div style={{ marginTop: 3, fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.muted }}>{tl("cookie.body", "Quelli necessari ti tengono collegato e ricordano le tue scelte. Con Accetta permetti anche gli annunci personalizzati nell'app e le copertine dei video di YouTube.")}</div>
+                <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 15.5, color: C.text }}>{title}</div>
+                <div style={{ marginTop: 3, fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.muted }}>{terms ? "Abbiamo aggiornato Termini e Privacy: chi gestisce l'app, recesso dal Premium, segnalazioni in chat. Leggili e accettali per continuare a usare l'app come prima." : tl("cookie.body", "Quelli necessari ti tengono collegato e ricordano le tue scelte. Con Accetta permetti anche gli annunci personalizzati nell'app e le copertine dei video di YouTube.")}</div>
               </div>
             </div>
             <div className="cst-anim" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginTop: 14, animation: "ck-in .35s .22s both" }}>
-              <button type="button" className="press" data-cookie-no="" onClick={() => pick("ess")} style={{ ...btn, background: "rgba(255,255,255,.14)", color: "#fff" }}>{tl("cookie.no", "No grazie")}</button>
-              <button type="button" className="press" data-cookie-yes="" onClick={() => pick("all")} style={{ ...btn, background: "#fff", color: "#000" }}>{tl("cookie.yes", "Accetta")}</button>
+              <button type="button" className="press" data-cookie-no="" data-terms-banner-read={terms ? "" : undefined} onClick={() => pick("ess")} style={{ ...btn, background: "rgba(255,255,255,.14)", color: "#fff" }}>{terms ? "Leggi" : tl("cookie.no", "No grazie")}</button>
+              <button type="button" className="press" data-cookie-yes="" data-terms-banner-yes={terms ? "" : undefined} onClick={() => pick("all")} style={{ ...btn, background: "#fff", color: "#000" }}>{tl("cookie.yes", "Accetta")}</button>
             </div>
           </div>
         )}
         {(mode === "pill" || mode === "leave") && (
-          <button type="button" className="press cst-anim" data-cookie-pill={choice} onClick={reopen} aria-label={pillText + ", " + tl("cookie.pillAria", "tocca per cambiare la scelta sui cookie")}
+          <button type="button" className="press cst-anim" data-cookie-pill={choice} onClick={reopen} aria-label={terms ? pillText : pillText + ", " + tl("cookie.pillAria", "tocca per cambiare la scelta sui cookie")}
             style={{ position: "relative", pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 20px", borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text, whiteSpace: "nowrap", transformOrigin: top ? "50% 0" : "50% 100%", animation: "ck-pill .45s cubic-bezier(.32,.72,0,1) both" }}>
             <svg className="cst-anim" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ animation: "ck-chk .4s .35s both" }}><path d="M5 12l5 5 9-10" /></svg>
             <span className="cst-anim" style={{ animation: "ck-in .3s .25s both" }}>{pillText}</span>
@@ -13035,7 +13039,9 @@ function App() {
   // segnalarlo ed eliminarlo (moderazione).
   const [chatMsgs, setChatMsgs] = useState({});
   const chats = CHAT_ROOMS.map(r => ({ ...r, messages: chatMsgs[r.id] || [] }));
-  const [termsAccepted, setTermsAccepted] = useState(() => { const t = local.get(TERMS_KEY); return !!t && (Number(t.v) || 1) >= TERMS_VER; });   // al primo avvio no: Termini prima di tutto
+  const [termsAccepted, setTermsAccepted] = useState(() => !!local.get(TERMS_KEY));
+  // 30/12: chi aveva accettato una versione vecchia non rivede la pagina intera ma il biscotto "Termini aggiornati".
+  const [termsBanner, setTermsBanner] = useState(() => { const t = local.get(TERMS_KEY); return !!t && (Number(t.v) || 1) < TERMS_VER; });   // al primo avvio no: Termini prima di tutto
   const [termsOpen, setTermsOpen] = useState(false);         // rilettura dal profilo
   // 27/12: banner dei cookie (CookieBanner) al primo avvio finché non si sceglie; "Cambia la scelta sui cookie" lo riapre.
   const cookieNow = useConsent();
@@ -15047,6 +15053,8 @@ function App() {
         {content}
         {!termsAccepted && <TermsSheet onAccept={acceptTerms} cookies={cookieNow} />}
         {cookieBanner && termsAccepted && !splash && <CookieBanner top={(!authed || loginHold) && !guest} onChoose={chooseCookies} onGone={() => setCookieBanner(false)} />}
+        {termsBanner && termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} />}
+        {termsBanner && termsAccepted && !cookieBanner && !splash && !termsOpen && <CookieBanner terms top={(!authed || loginHold) && !guest} onRead={() => setTermsOpen(true)} onChoose={acceptTerms} onGone={() => setTermsBanner(false)} />}
       </div>
       {splash && <SplashScreen holiday={holiday} ready={(sharedReady || bootCache.complete) && account !== undefined} onDone={() => setSplash(false)} />}
     </div>
@@ -16260,7 +16268,7 @@ function App() {
         {tourOn && (guest || !!account) && <AppGuide steps={APP_TOUR} where={view + ":" + tab} useBack={useBack} onGo={tourGo} onDone={tourDone} onRegister={guest ? () => { tourDone(); setLoginReason(null); setLoginMode("register"); setLoginOpen(true); } : null} />}
         {reportFor && <ReportSheet m={reportFor.m} onSend={sendReport} onClose={() => setReportFor(null)} />}
         {modNotes.length > 0 && !reportFor && termsAccepted && <ModNoticeSheet n={modNotes[0]} onClose={() => setModNotes(ns => { const [n, ...rest] = ns; if (n) local.set(MOD_SEEN_KEY, [...(local.get(MOD_SEEN_KEY) || []), n.id].slice(-200)); return rest; })} />}
-        {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} onCookies={() => setCookieBanner(true)} />}
+        {termsAccepted && termsOpen && !termsBanner && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} onCookies={() => setCookieBanner(true)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
         {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}
         {/* 27/12: spina della rete (senza rete e quando torna), dove compaiono gli avvisi; non si tocca */}
