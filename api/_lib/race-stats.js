@@ -16,14 +16,15 @@ const GAP = 500;   // tra una pagina e l'altra di Jolpica: 2 richieste al second
 const idOf = d => driverIdOf([d && d.givenName, d && d.familyName].filter(Boolean).join(" ")) || null;
 
 // Jolpica, quando riceve troppe richieste di fila, per qualche secondo risponde 429 o 403 (succede subito dai server
-// di Vercel, che condividono l'indirizzo con altri siti). Si aspetta e si riprova fino a 3 volte: 2, 4, 8 secondi.
+// di Vercel, che condividono l'indirizzo con altri siti). Si aspetta e si riprova fino a 3 volte: 5, 10, 20 secondi
+// (provato dal vivo il 30/12: con 2-4-8 secondi una gara su due non passava).
 async function getJson(url) {
   for (let i = 0; ; i++) {
     const r = await fetchT(url, { headers: { Accept: "application/json", "User-Agent": UA } }, 15000);
     if (r && r.ok) return r.json();
     const st = r && r.status;
     if (i >= 3 || !(st === 429 || st === 403 || st >= 500)) throw new Error("http " + st + " " + url);
-    await pause(2000 * 2 ** i);
+    await pause(5000 * 2 ** i);
   }
 }
 // Tutte le pagine di una lista di Jolpica (100 per pagina).
