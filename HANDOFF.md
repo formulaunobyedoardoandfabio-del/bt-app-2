@@ -2581,3 +2581,8 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   * Tire Whisperers: OpenF1 laps+stints+race_control (dal 2023); stint di almeno 8 giri, esclusi giro di uscita e di
     rientro, SC/VSC/rossa; media primi 3 vs ultimi 3 giri validi; nessuna correzione della benzina inventata (scriverlo in
     app: il degrado può risultare negativo).
+- 30/12 17:20: Mondiale a stagione finita: niente barra Mondiale/Meteo (RaceScreen seasonDone=osOver), podio piloti con
+  il busto (ChampFigure, foto -busto.webp) senza cerchio, righe piloti con la fascia a sinistra (data-champ-band) nel
+  colore del pilota come le card (shade .8/.55, riflesso bianco, sfumatura nera da sotto e da destra) e il volto (46 px),
+  frecce delle posizioni nascoste a campionato finito (in stagione restano: run62). Prove: run173, run62, run16, run159,
+  run169 verdi. Screenshot a mano: node .skipper/shot-mondiale.js (non committato).

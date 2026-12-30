@@ -26,13 +26,15 @@ async function openAt(b, now) {
   const o = await open(b, { now: new Date(now).toISOString(), routes, seed: { addDocs: LEAGUE }, init: SEEN }); await login(o.p); await w(o.p, 1200);
   return o;
 }
-async function mondiale(p) { await goTab(p, 'RACE'); await tapText(p, 'Mondiale', { exact: true }); await w(p, 2500); }
+// 30/12: a stagione finita la barra Mondiale/Meteo non c'è più (resta solo il Mondiale).
+async function mondiale(p) { await goTab(p, 'RACE'); await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Mondiale'); if (b) b.click(); }); await w(p, 2500); }
 
 run({
   async 'stagione finita: in RACE → Mondiale c\'è la terza scelta B&T, ordinata, con filtri, riquadro e spiegazione'(b) {
     const { ctx, p, errs } = await openAt(b, END + 20 * DAY);
     await mondiale(p);
     const picks = await p.evaluate(() => [...document.querySelectorAll('[data-champ-pick]')].map(e => e.getAttribute('data-champ-pick')));
+    const ui = await p.evaluate(() => ({ meteo: [...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Meteo'), band: document.querySelectorAll('[data-champ-band]').length, fig: document.querySelectorAll('[data-champ-figure]').length, ring: document.querySelectorAll('[data-podium] [data-img]').length, arrows: document.querySelectorAll('[data-champ-podium] [data-trend], [data-champ-row] [data-trend]').length }));
     const logo = await p.evaluate(() => { const i = document.querySelector('[data-champ-pick="bt"] img[data-bt-logo]'), r = i && i.getBoundingClientRect(); return i ? { h: Math.round(r.height), ok: i.complete && i.naturalWidth > 0, lab: i.parentElement.getAttribute('aria-label') } : null; });
     await tapSel(p, '[data-champ-pick="bt"]'); await w(p, 600);
     const table = await has(p, '[data-champ-row]');
@@ -56,6 +58,7 @@ run({
     const back = await has(p, '[data-champ-row]') && !(await has(p, '[data-delta-points]'));
     await ctx.close();
     assert(picks.join() === 'piloti,costruttori,bt', 'scelte: ' + picks.join());
+    assert(!ui.meteo && ui.band > 5 && ui.fig === 3 && ui.ring === 0 && ui.arrows === 0, 'stagione finita: niente barra Meteo; podio senza cerchio; righe con la fascia della scuderia: ' + JSON.stringify(ui));
     assert(extra.giants === 3 && extra.under === 3 && extra.quali === 3 && extra.cons === 3 && extra.pairs === 3 && more && full.n > 3 && full.exp === 'true', 'schede: primi 3, poi Vedi tutti apre la lista intera: ' + JSON.stringify({ extra, full }));
     assert(full.trunc.length === 0, 'nomi non tagliati nella Classifica B&T: ' + full.trunc.join());
     assert(extra.cons > 0 && extra.pairs > 0, 'costanza e coppie perfette ci sono: ' + JSON.stringify(extra));

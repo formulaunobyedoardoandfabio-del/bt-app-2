@@ -8584,7 +8584,7 @@ function EndSpy({ onEnd }) {
   }, []);
   return <div ref={ref} data-end-spy="" aria-hidden="true" style={{ height: 1 }} />;
 }
-function RaceScreen({ btRank = null, pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null }) {
+function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null }) {
   const [pitOpen, setPitOpen] = useState(null);   // 1/11 notte: pilota con le gomme dei pit aperte (scheda Gomme)
   const [trophyPage, setTrophyPage] = useState(false);   // 8/11: pagina dei B&T Trophies
   useBack(trophyPage, () => setTrophyPage(false));
@@ -8609,7 +8609,7 @@ function RaceScreen({ btRank = null, pregara = null, seasonEnd = null, onSeasonM
   // (a metà sessione, !st.finished, la si sta già rivedendo: per esempio da "Rivedi sulla mappa").
   const sessionTabs = !st || !isOf1Live(live) || !!live.ongoing || !!(replay && replay.started) || !st.finished;
   const tabs = st ? (sessionTabs ? [["classifica", "Tempi"], ["radio", "Radio"], ["meteo", "Meteo"], ["gomme", "Gomme"], ["messaggi", "Direzione gara"], ["mondiale", "Mondiale"]] : [])
-    : [["mondiale", "Mondiale"], ["meteo", "Meteo"]];
+    : [["mondiale", "Mondiale"], ...(seasonDone ? [] : [["meteo", "Meteo"]])];   // 30/12 (Edoardo): a stagione finita niente barra
   const curTab = tab && tabs.some(t => t[0] === tab) ? tab : tabs.length ? tabs[0][0] : null;
   const subDir = useSlideFrom(tabs.findIndex(t => t[0] === curTab));   // 25/10: da che parte entra il contenuto
   const liveRace = live ? races.find(r => r.id === live.raceId) : null;
@@ -8801,8 +8801,8 @@ function RaceScreen({ btRank = null, pregara = null, seasonEnd = null, onSeasonM
           {champ === "bt" && btRank && <DeltaPoints {...btRank} theme={C} />}
           {champ !== "bt" && !st && (() => {
             const top = (champ === "piloti" ? standings.drivers : standings.teams).slice().sort((a, b) => a.position - b.position).slice(0, 3);
-            const tr = r => ({ trend: <PosTrend pos={r.position} prev={r.prev} />, trendLabel: posTrendLabel(r.position, r.prev) });
-            const items = champ === "piloti" ? driverPodium(top.map(r => ({ id: r.id, value: r.points + " pt", ...tr(r) })), onSelectDriver)
+            const tr = r => (seasonDone ? {} : { trend: <PosTrend pos={r.position} prev={r.prev} />, trendLabel: posTrendLabel(r.position, r.prev) });   // 30/12: a campionato finito niente frecce
+            const items = champ === "piloti" ? driverPodium(top.map(r => ({ id: r.id, value: r.points + " pt", ...tr(r) })), onSelectDriver, true)
               : top.map((r, i) => { const t = teamById(r.id); return t ? { title: t.name, value: r.points + " pt", ...tr(r), figure: <TeamFigure team={t} place={i + 1} /> } : null; }).filter(Boolean);
             return (
               <div data-champ-podium={champ} style={{ padding: "14px 12px 0", marginBottom: 10, borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
@@ -8818,12 +8818,19 @@ function RaceScreen({ btRank = null, pregara = null, seasonEnd = null, onSeasonM
               if (!t) return null;
               return (
                 <div key={row.id} data-champ-row={row.position}>
-                  <button className="press" onClick={() => d && !d.guest && onSelectDriver(d)} disabled={!d || d.guest} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "10px 14px", textAlign: "left" }}>
+                  <button className="press" onClick={() => d && !d.guest && onSelectDriver(d)} disabled={!d || d.guest} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: d ? "0 14px 0 0" : "10px 14px", minHeight: d ? 54 : undefined, textAlign: "left" }}>
+                    {d ? <span data-champ-band={t.id} style={{ alignSelf: "stretch", width: 92, flexShrink: 0, display: "flex", alignItems: "center", paddingLeft: 10, boxSizing: "border-box", overflow: "hidden", background: `linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 44%, rgba(255,255,255,0) 50%), linear-gradient(0deg, rgba(0,0,0,.45), rgba(0,0,0,0) 62%), linear-gradient(90deg, rgba(0,0,0,0) 34%, rgba(0,0,0,.72)), linear-gradient(135deg, ${shade(d.color || t.color, .8)}, ${shade(d.color || t.color, .55)})` }}>
+                      <span style={{ width: 26, display: "flex", flexDirection: "column", alignItems: "flex-start", flexShrink: 0 }}>
+                        <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,.6)" }}>{row.position}</span>
+                        {!seasonDone && <PosTrend pos={row.position} prev={row.prev} size={9.5} />}
+                      </span>
+                      <span data-champ-face={d.id} style={{ marginLeft: "auto", alignSelf: "flex-end", display: "flex", width: 46, height: 46, overflow: "hidden" }}><DriverFace d={d} size={46} /></span>
+                    </span> : <>
                     <span style={{ width: 26, display: "flex", flexDirection: "column", alignItems: "flex-start", flexShrink: 0 }}>
                       <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: row.position <= 3 ? C.gold : C.text }}>{row.position}</span>
-                      <PosTrend pos={row.position} prev={row.prev} size={9.5} />
+                      {!seasonDone && <PosTrend pos={row.position} prev={row.prev} size={9.5} />}
                     </span>
-                    {d ? <Headshot driver={d} size={32} /> : <TeamBadge team={t} size={32} />}
+                    <TeamBadge team={t} size={32} /></>}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.text }}>{d ? d.full : t.name}{d && champion && champion.id === row.id && <span data-champ-tag="" style={{ marginLeft: 6, padding: "2px 6px", borderRadius: 6, background: C.gold, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 9.5, color: "#141414" }}>CAMPIONE</span>}</div>
                       <div style={{ fontFamily: F_BODY, fontSize: 10, color: C.dim }}>{d ? t.name : t.tag}</div>
@@ -9388,6 +9395,13 @@ function DriverFigure({ driver, place }) {
   if (false) return <img src={driver.photo} alt="" data-podium-photo={driver.id} style={{ height: h, maxWidth: "100%", objectFit: "contain", objectPosition: "bottom", display: "block" }} />;
   return <Headshot driver={driver} size={place === 1 ? 64 : 54} />;
 }
+// 30/12 (Edoardo): podio del mondiale piloti come un podio vero: il busto del pilota senza cerchio colorato, più grande
+// sul 1° gradino; senza foto il disegno. Largo quanto la colonna (overflow nascosto), così non si sovrappone.
+function ChampFigure({ driver, place }) {
+  if (!driver) return <Headshot driver={null} size={54} />;
+  const h = place === 1 ? 118 : place === 2 ? 100 : 92;
+  return <span data-champ-figure={driver.id} style={{ display: "flex", justifyContent: "center", alignItems: "flex-end", width: "100%", height: h, overflow: "hidden" }}>{hasPhoto(driver.id) ? <DriverFace d={driver} size={h} bust /> : <DriverDrawing d={driver} size={Math.round(h * .8)} />}</span>;
+}
 // Monoposto generica (non è la livrea vera) nel colore della scuderia.
 function CarSilhouette({ color, width = 132 }) {
   return (
@@ -9429,7 +9443,7 @@ function TeamMark({ team, size = 32 }) {
     </svg>
   );
 }
-const driverPodium = (ids, onSelect) => ids.slice(0, 3).map((x, i) => { const d = standingsDriver(x.id); return { title: d ? d.name : x.id, value: x.value, trend: x.trend, trendLabel: x.trendLabel, figure: <DriverFigure driver={d} place={i + 1} />, onClick: onSelect && d && !d.guest ? () => onSelect(d) : null }; });
+const driverPodium = (ids, onSelect, bare = false) => ids.slice(0, 3).map((x, i) => { const d = standingsDriver(x.id); return { title: d ? d.name : x.id, value: x.value, trend: x.trend, trendLabel: x.trendLabel, figure: bare ? <ChampFigure driver={d} place={i + 1} /> : <DriverFigure driver={d} place={i + 1} />, onClick: onSelect && d && !d.guest ? () => onSelect(d) : null }; });
 
 // Ultima gara: podio con le foto di chi ha vinto e classifica completa.
 function LastRaceCard({ race, onSelectDriver }) {
@@ -16119,7 +16133,7 @@ function App() {
       </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => openInstagram(ig && ig.handle)} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
-    else if (tab === "race") body = <RaceScreen btRank={osOver ? deltaProps : null} pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
+    else if (tab === "race") body = <RaceScreen seasonDone={osOver} btRank={osOver ? deltaProps : null} pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
