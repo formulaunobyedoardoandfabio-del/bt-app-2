@@ -11,6 +11,9 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 30/12 pomeriggio: Novità del Profilo (CHANGELOG in App.jsx) rifatte con le funzioni dal 19/12 al 30/12, tolte le
+  vecchie di novembre. run121 usa le voci nuove (Scarica i miei dati, Recesso dal Premium). Verificato: run121 2/0,
+  run116 4/0, run101 2/0, check e sem puliti. Il copione di Dot ed Enzo (bottone Novità in Home) non è stato toccato.
 - Done: Task 1-19 (commit 4fd7f86 … Task 19): colori e rosso LED, suoni e vibrazioni, icone Tabler e testi,
   avvio Pit Exit Launch, partenza abortita e cordoli, filtri a gomma e Pit Lane, swipe sulle notizie, barra ERS e
   Team Radio, tira giù per aggiornare, casco del profilo, contachilometri e manettino, Centro Notifiche e interruttori
