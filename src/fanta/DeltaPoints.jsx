@@ -1,6 +1,6 @@
 // 30/12 (Edoardo): "Classifica B&T", i punti guadagnati o persi in gara rispetto alla griglia (Delta Points), coi
-// risultati veri della stagione (Jolpica). Calcoli in src/logic/delta-points.js; quando si vede lo decide
-// src/config/seasonalModules.js (stesso posto del Fanta Oscar nella pagina FANTA).
+// risultati veri della stagione (Jolpica). Calcoli in src/logic/delta-points.js. Sta in RACE → Mondiale come terza
+// scelta accanto a Piloti e Costruttori, solo a stagione finita. theme: i colori dell'app (C).
 import React, { useMemo, useState } from "react";
 import D from "../logic/delta-points";
 
@@ -9,7 +9,7 @@ const ROW_H = 30;
 
 const posIt = v => (v == null ? "n.d." : "P" + String(v).replace(".", ","));
 
-export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, shortOf = nameOf }) {
+export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, shortOf = nameOf, theme }) {
   const [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
   const entries = useMemo(() => D.entriesFromRounds(rounds, { season, teamOf, tiers }), [rounds, season, teamOf, tiers]);
   const rows = useMemo(() => D.summarize(entries, { includeDnf: withDnf, tier }), [entries, withDnf, tier]);
@@ -19,9 +19,9 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
   const selIdx = rows.findIndex(r => r.driver === sel), cur = selIdx >= 0 ? rows[selIdx] : null;
   const name = id => nameOf(id) || id;
   return (
-    <section className="card dp" data-delta-points="" aria-labelledby="dpTitle">
+    <section className="dp" data-delta-points="" aria-labelledby="dpTitle" style={{ "--dp-card": theme.card, "--dp-border": theme.border, "--dp-text": theme.text, "--dp-muted": theme.muted, "--dp-faint": theme.dim, "--dp-chip": "rgba(255,255,255,.08)", "--dp-gold": theme.gold, "--dp-font": "inherit" }}>
       <style>{DP_CSS}</style>
-      <div className="ch"><h3 id="dpTitle">Classifica B&amp;T</h3><span className="r">{season}</span></div>
+      <div className="dp-h"><h3 id="dpTitle">Classifica B&amp;T</h3><span>{season}</span></div>
       <p className="dp-sub">Punti guadagnati o persi in gara rispetto alla griglia di partenza, su {new Set(entries.map(e => e.round)).size} gare.</p>
       <div className="dp-f">
         {hasTiers && <div className="dp-chips" role="group" aria-label="Fascia della squadra">
@@ -62,36 +62,38 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
 }
 
 const DP_CSS = `
-.fanta-short .dp{margin:4px 16px 12px}
-.fanta-short .fin .dp{margin:12px 0 0;padding:12px;background:var(--f-raised)}
-.fanta-short .dp-sub{margin:-4px 0 10px;font-family:var(--f-font);font-size:12px;line-height:1.45;color:var(--f-muted)}
-.fanta-short .dp-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
-.fanta-short .dp-chips{display:flex;flex-wrap:wrap;gap:6px}
-.fanta-short .dp-chips button{border:1px solid var(--f-border);background:transparent;border-radius:99px;padding:0 11px;min-height:32px;font-family:var(--f-font);font-size:12px;font-weight:700;color:var(--f-muted)}
-.fanta-short .dp-chips button[aria-pressed=true]{background:var(--f-chip);color:var(--f-strong);border-color:var(--f-faint)}
-.fanta-short .dp-dnf{display:flex;align-items:center;gap:6px;min-height:32px;font-family:var(--f-font);font-size:12px;font-weight:700;color:var(--f-muted)}
-.fanta-short .dp-dnf input{width:18px;height:18px;accent-color:#22D3B5}
-.fanta-short .dp-chart{position:relative}
-.fanta-short .dp-zero{position:absolute;top:0;bottom:0;left:calc(84px + (100% - 84px - 44px) / 2);width:1px;background:var(--f-faint)}
-.fanta-short .dp-row{display:grid;grid-template-columns:84px 1fr 44px;align-items:center;width:100%;height:${ROW_H}px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
-.fanta-short .dp-row:focus-visible{outline:2px solid var(--f-strong);outline-offset:-2px;border-radius:6px}
-.fanta-short .dp-n{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--f-font);font-size:12px;font-weight:700;color:var(--f-strong);padding-right:6px}
-.fanta-short .dp-bars{position:relative;height:14px}
-.fanta-short .dp-bars i{position:absolute;top:0;bottom:0;width:50%;border-radius:3px;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
-.fanta-short .dp-bars i.pos{left:50%;transform-origin:left center;background:#22D3B5}
-.fanta-short .dp-bars i.neg{right:50%;transform-origin:right center;background:#FF6B5E}
-.fanta-short .dp-v{text-align:right;font-family:var(--f-font);font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--f-strong)}
-.fanta-short .dp-v.pos{color:#22D3B5}
-.fanta-short .dp-v.neg{color:#FF8A80}
-.fanta-short .dp-tip{position:absolute;left:84px;right:44px;z-index:2;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:var(--f-chip);border:1px solid var(--f-border);box-shadow:0 6px 18px rgba(0,0,0,.45);font-family:var(--f-font);font-size:12px;color:var(--f-muted);pointer-events:none}
-.fanta-short .dp-tip b{color:var(--f-strong);font-size:13px}
-.fanta-short .dp-tip em{font-style:normal;font-weight:700;color:var(--f-gold)}
-.fanta-short .dp-leg{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-family:var(--f-font);font-size:11px;color:var(--f-muted)}
-.fanta-short .dp-leg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-.fanta-short .dp-leg .pos::before{background:#22D3B5}
-.fanta-short .dp-leg .neg::before{background:#FF6B5E}
-.fanta-short .dp-info{margin-top:10px;border-top:1px solid var(--f-border);padding-top:8px;font-family:var(--f-font);font-size:12px;color:var(--f-muted)}
-.fanta-short .dp-info summary{cursor:pointer;min-height:32px;display:flex;align-items:center;font-weight:700;color:var(--f-strong)}
-.fanta-short .dp-info p{margin:4px 0 0;line-height:1.5}
-@media (prefers-reduced-motion: reduce){.fanta-short .dp-bars i{transition:none}}
+.dp{padding:14px;border-radius:18px;background:var(--dp-card);border:1px solid var(--dp-border)}
+.dp .dp-h{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+.dp .dp-h h3{margin:0;font-size:16px;font-weight:900;font-style:italic;text-transform:uppercase;color:var(--dp-text)}
+.dp .dp-h span{font-size:12px;font-weight:700;color:var(--dp-muted)}
+.dp .dp-sub{margin:-4px 0 10px;font-family:var(--dp-font);font-size:12px;line-height:1.45;color:var(--dp-muted)}
+.dp .dp-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.dp .dp-chips{display:flex;flex-wrap:wrap;gap:6px}
+.dp .dp-chips button{border:1px solid var(--dp-border);background:transparent;border-radius:99px;padding:0 11px;min-height:32px;font-family:var(--dp-font);font-size:12px;font-weight:700;color:var(--dp-muted)}
+.dp .dp-chips button[aria-pressed=true]{background:var(--dp-chip);color:var(--dp-text);border-color:var(--dp-faint)}
+.dp .dp-dnf{display:flex;align-items:center;gap:6px;min-height:32px;font-family:var(--dp-font);font-size:12px;font-weight:700;color:var(--dp-muted)}
+.dp .dp-dnf input{width:18px;height:18px;accent-color:#22D3B5}
+.dp .dp-chart{position:relative}
+.dp .dp-zero{position:absolute;top:0;bottom:0;left:calc(84px + (100% - 84px - 44px) / 2);width:1px;background:var(--dp-faint)}
+.dp .dp-row{display:grid;grid-template-columns:84px 1fr 44px;align-items:center;width:100%;height:${ROW_H}px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
+.dp .dp-row:focus-visible{outline:2px solid var(--dp-text);outline-offset:-2px;border-radius:6px}
+.dp .dp-n{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--dp-font);font-size:12px;font-weight:700;color:var(--dp-text);padding-right:6px}
+.dp .dp-bars{position:relative;height:14px}
+.dp .dp-bars i{position:absolute;top:0;bottom:0;width:50%;border-radius:3px;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.dp .dp-bars i.pos{left:50%;transform-origin:left center;background:#22D3B5}
+.dp .dp-bars i.neg{right:50%;transform-origin:right center;background:#FF6B5E}
+.dp .dp-v{text-align:right;font-family:var(--dp-font);font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--dp-text)}
+.dp .dp-v.pos{color:#22D3B5}
+.dp .dp-v.neg{color:#FF8A80}
+.dp .dp-tip{position:absolute;left:84px;right:44px;z-index:2;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:var(--dp-chip);border:1px solid var(--dp-border);box-shadow:0 6px 18px rgba(0,0,0,.45);font-family:var(--dp-font);font-size:12px;color:var(--dp-muted);pointer-events:none}
+.dp .dp-tip b{color:var(--dp-text);font-size:13px}
+.dp .dp-tip em{font-style:normal;font-weight:700;color:var(--dp-gold)}
+.dp .dp-leg{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-family:var(--dp-font);font-size:11px;color:var(--dp-muted)}
+.dp .dp-leg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.dp .dp-leg .pos::before{background:#22D3B5}
+.dp .dp-leg .neg::before{background:#FF6B5E}
+.dp .dp-info{margin-top:10px;border-top:1px solid var(--dp-border);padding-top:8px;font-family:var(--dp-font);font-size:12px;color:var(--dp-muted)}
+.dp .dp-info summary{cursor:pointer;min-height:32px;display:flex;align-items:center;font-weight:700;color:var(--dp-text)}
+.dp .dp-info p{margin:4px 0 0;line-height:1.5}
+@media (prefers-reduced-motion: reduce){.dp .dp-bars i{transition:none}}
 `;

@@ -4,7 +4,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ClassificaLega from "./ClassificaLega";
-import DeltaPoints from "./DeltaPoints";
 import { qZones, zoneOf } from "../logic/qzones";
 import BtLogic from "../logic/bt-logic";
 import { fx } from "../services/fx";
@@ -571,7 +570,7 @@ const LEAGUE_ZONES = {
   q1: { label: "ZONA Q1", bg: "rgba(255,24,1,.13)", line: "rgba(255,90,95,.45)", ink: "#FF5A5F" },
   q2: { label: "ZONA Q2", bg: "rgba(255,210,31,.11)", line: "rgba(255,210,31,.45)", ink: "#FFD23F" },
 };
-function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null, oscar = null, onOscar = null, seasonSlot = "pre", delta = null }) {
+function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap = null, elo = null,squad, setSquad, base, freeTransfers, budget, stats, listing = null, race, lock, weekends = [], isPremium, onPremium, onToast, bonus = [], leagues = [], seasonPts = 0, realWeek = null, meAid = null, onCreateLeague, onJoinLeague, onLeaveLeague, onRenameLeague, needAccount, predictions = [], predAnswers = {}, predLockOf, onAnswerPrediction, standings, raceNameOf = null, oscar = null, onOscar = null, seasonSlot = "pre" }) {
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick(n => n + 1), 30000); return () => clearInterval(iv); }, []);
   const bonusPts = bonus.reduce((a, b) => a + b.pts, 0);
@@ -635,8 +634,6 @@ function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap
   // della lega e l'ingresso alla serata dei premi (src/oscar/FantaOscar.jsx), solo se la lega ha almeno un premio coi
   // dati veri; la squadra resta in parc fermé. Senza lega niente di nuovo.
   const frozen = oscar ? String(oscar.year || "") : null;
-  // 30/12: nello slot del Fanta Oscar, prima e dopo le sue due settimane, la Classifica B&T (src/config/seasonalModules.js).
-  const deltaOn = !!delta && (seasonSlot === "pre" || seasonSlot === "delta_return");
   const oscarKey = oscar && league ? [league.code, league.members.map(m => m.aid + ":" + m.log.length + ":" + m.pts).join(","), (oscar.rounds || []).length, meAid].join("|") : "";
   const oscarN = useMemo(() => (oscarKey ? FO.computeOscar({ members: league.members, rounds: oscar.rounds, lockOf: oscar.lockOf, meAid }).awards.length : 0), [oscarKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (fullTable && league) {
@@ -686,7 +683,6 @@ function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap
     <div className="fanta-short" data-fanta-root="" data-fanta-tabset={tab} style={{ position: "relative", height: "100%", overflow: "hidden", "--f-accent": C.accent }}>
       <style>{FANTA_CSS}</style>
       <div ref={scRef} className="scrollcol" style={{ height: "100%" }}>
-        {!(frozen && league) && deltaOn && <DeltaPoints {...delta} />}
         <section className="hero" data-fanta-hero="" aria-label="Riepilogo del Fanta">
           <div className="row">
             <div className="kpi"><small>Punti stagione</small><b data-fanta-total=""><RollNumber value={total} /></b>{bonusPts ? <em>+{bonusPts} bonus</em> : null}</div>
@@ -774,7 +770,7 @@ function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap
             <button type="button" data-league-new="" className="gold" onClick={() => openMode("create")}>{!isPremium && <Icon name="lock" size={11} color={C.gold} />} + Nuova lega</button>
             <button type="button" data-league-join="" onClick={() => openMode("join")}>Entra con un codice</button>
           </div>
-          {/* 30/12 (Edoardo): la classifica finale della lega (e lo slot Oscar/Classifica B&T) sta qui, non in cima alla pagina. */}
+          {/* 30/12 (Edoardo): la classifica finale della lega (col Fanta Oscar) sta qui, non in cima alla pagina. */}
             {frozen && league && (
             <section className="card fin" data-final-league={league.code} aria-label={`Classifica finale ${frozen} di ${league.name}`}>
               <div className="ch"><h3>Classifica finale {frozen}</h3><span className="r">{rows.length} {rows.length === 1 ? "squadra" : "squadre"}</span></div>
@@ -790,7 +786,6 @@ function FantaScreen({ tips = [], focusLeague = null, onInvite = null, onJoinTap
                   <Icon name="chevron" size={14} color="#F5B83D" />
                 </button>
               )}
-              {deltaOn && <DeltaPoints {...delta} />}
             </section>
           )}
           {mode && (

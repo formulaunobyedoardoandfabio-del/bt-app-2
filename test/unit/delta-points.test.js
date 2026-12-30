@@ -1,4 +1,4 @@
-// Prove della Classifica B&T (src/logic/delta-points.js) e dello slot a tempo (src/config/seasonalModules.js).
+// Prove della Classifica B&T (src/logic/delta-points.js) e dello slot a tempo del Fanta Oscar (src/config/seasonalModules.js).
 // I numeri di prova (Max +55, Liam +45, Franco +17, Ollie +14, Isaac -29, George -98) stanno solo qui: nell'app ci sono
 // solo i risultati veri di Jolpica.
 // Uso: node test/unit/delta-points.test.js [filtro]
@@ -63,15 +63,13 @@ t('fascia: solo i piloti di quella fascia; classifica costruttori → fasce', ()
   assert.deepStrictEqual(D.tiersFromStandings([]), {});
   assert.strictEqual(D.signed(55) + D.signed(-98) + D.signed(0), '+55-980');
 });
-t('slot: pre, oscar 14 giorni, classifica 14 giorni, poi niente; override solo se valido', () => {
+t('slot del Fanta Oscar: pre, oscar 14 giorni, poi niente; override solo se valido', () => {
   const end = Date.parse('2026-12-06T16:00:00Z'), DAY = 864e5;
   const at = d => S.resolveSeasonalSlot(new Date(end + d * DAY), { seasonEnd: end });
   assert.strictEqual(at(-1), 'pre');
   assert.strictEqual(at(0), 'oscar');
   assert.strictEqual(at(13.9), 'oscar');
-  assert.strictEqual(at(14), 'delta_return');
-  assert.strictEqual(at(27.9), 'delta_return');
-  assert.strictEqual(at(28), 'expired');
+  assert.strictEqual(at(14), 'expired');
   assert.strictEqual(S.resolveSeasonalSlot(end, { seasonEnd: null }), 'pre');
   assert.strictEqual(S.resolveSeasonalSlot(end, { seasonEnd: end, override: 'expired' }), 'expired');
   assert.strictEqual(S.resolveSeasonalSlot(end, { seasonEnd: end, override: 'boh' }), 'oscar');
