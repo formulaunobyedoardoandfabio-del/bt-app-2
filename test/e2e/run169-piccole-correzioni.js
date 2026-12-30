@@ -67,25 +67,29 @@ run({
     assert(saved && saved.published === true && saved.content.startsWith('Primo paragrafo.'), JSON.stringify(saved).slice(0, 200));
     assert(!errs.length, errs.join(' | '));
   },
-  async 'scheda pilota: "Rivedi" rifà la grafica senza tornare in cima'(b) {
-    const { ctx, p, errs } = await open(b, { now: '2026-11-25T12:00:00Z' }); await login(p);
-    await goTab(p, 'RACE'); await w(p, 400);
-    await tapSel(p, '[data-race-tab="mondiale"]'); await w(p, 600);
-    await p.evaluate(() => {
-      const rows = [...document.querySelectorAll('[data-champ-row], [data-champ-podium] button, [data-champ-podium] [role="button"]')];
-      const r = rows.find(e => e.innerText.toLowerCase().includes('hamilton'));
-      const btn = r && (r.matches('button, [role="button"]') ? r : r.querySelector('button'));
-      if (btn) btn.click();
-    });
-    await w(p, 2400);
-    const top = () => p.evaluate(() => { const e = document.querySelector('[data-driver-modal]'); return e ? e.scrollTop : null; });
-    await p.evaluate(() => { const e = document.querySelector('[data-driver-modal]'); if (e) e.scrollTop = e.scrollHeight; }); await w(p, 300);
-    const before = await top();
-    await tapSel(p, '[data-dp-replay]'); await w(p, 300);
-    const after = await top(); await ctx.close();
-    assert(before > 100, 'la scheda pilota non scorre: ' + before);
-    assert(after > 100, `dopo "Rivedi" la scheda è tornata in cima (${before} → ${after})`);
-    assert(!errs.length, errs.join(' | '));
+  // 30/12 (Edoardo): "Rivedi" nella scheda pilota fa riguardare l'ultima gara (Replay dell'archivio, Premium).
+  async 'scheda pilota: "Rivedi" apre il replay dell\'ultima gara (senza Premium, la finestra Premium)'(b) {
+    const openCard = async pro => {
+      const { ctx, p, errs } = await open(b, { now: '2026-11-25T12:00:00Z', seed: pro ? { pro: true } : undefined }); await login(p);
+      await goTab(p, 'RACE'); await w(p, 400);
+      await tapSel(p, '[data-race-tab="mondiale"]'); await w(p, 600);
+      await p.evaluate(() => {
+        const rows = [...document.querySelectorAll('[data-champ-row], [data-champ-podium] button, [data-champ-podium] [role="button"]')];
+        const r = rows.find(e => e.innerText.toLowerCase().includes('hamilton'));
+        const btn = r && (r.matches('button, [role="button"]') ? r : r.querySelector('button'));
+        if (btn) btn.click();
+      });
+      await w(p, 1200);
+      const card = await p.evaluate(() => !!document.querySelector('[data-driver-modal]'));
+      await tapSel(p, '[data-dp-replay]'); await w(p, 900);
+      const s = await p.evaluate(() => ({ card: !!document.querySelector('[data-driver-modal]'), sheet: !!document.querySelector('[data-premium-sheet]'), arch: !!document.querySelector('[data-archive], [data-race-replay], [data-map-replay], [data-map-loading]') }));
+      await ctx.close();
+      return { card, s, errs };
+    };
+    const free = await openCard(false), pro = await openCard(true);
+    assert(free.card && !free.s.card && free.s.sheet && !free.s.arch, 'senza Premium: si chiude la scheda e si apre la finestra Premium: ' + JSON.stringify(free));
+    assert(pro.card && !pro.s.card && pro.s.arch, 'con Premium: si apre il replay (archivio): ' + JSON.stringify(pro));
+    assert(!free.errs.length && !pro.errs.length, free.errs.concat(pro.errs).join(' | '));
   },
   async 'Natale: dal 26 dicembre la carta non c\'è più, anche con un "Sempre" salvato prima'(b) {
     const before = await natale(b, '2026-12-20T10:00:00Z');

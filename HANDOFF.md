@@ -2604,3 +2604,7 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   rifiuta; una gara a freddo 15-55 s), poi dalla cache in 0,13 s. 2026: 1 gara bagnata, 0 interrotte.
   ATTENZIONE: ogni pubblicazione su tappa-3 svuota la cache di Vercel. Dopo pubblicare: bash tools/warm-race-stats.sh
   (circa 15 minuti). I telefoni intanto riprovano da soli e tengono le gare già scaricate.
+- 30/12 19:05: Notizie, swipe invertito: a destra si salva (corsia d'oro a sinistra), a sinistra si nasconde (cestino a
+  destra); run56 e run168 aggiornate. "Rivedi" nella scheda pilota → replayLastRace: chiude la scheda e apre il Replay
+  dell'ultima gara (archivio con initRound, Premium; senza Premium la finestra Premium) che parte già da solo
+  (Archivio.jsx autoPlay, solo aperto da Rivedi o dalla notifica; tasti play con aria-pressed). run169, run99 verdi.

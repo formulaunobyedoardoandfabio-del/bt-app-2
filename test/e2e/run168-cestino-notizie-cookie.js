@@ -141,7 +141,7 @@ run({
 
   async '(b) notizie: swipe a destra nasconde col cestino, la scheda non cambia, Annulla la riporta'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS }, width: 360, height: 740 }); await require('./helpers').login(p);
-    await swipe(p, 'due', 200); await w(p, 160);
+    await swipe(p, 'due', -200); await w(p, 160);
     const mid = { fx: await p.evaluate(() => { const f = document.querySelector('[data-news-row="due"] [data-swipe-fx]'); return f ? f.getAttribute('data-swipe-fx') : null; }), bin: await binPhase(p) };
     await shot(p, 'notizie-meta');
     await w(p, 1300);
@@ -159,8 +159,8 @@ run({
 
   async '(b) notizie: restano nascoste dopo il ricarico, "Mostra le notizie nascoste" le rimette tutte'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await require('./helpers').login(p);
-    await swipe(p, 'tre', 200); await w(p, 1500);
-    await swipe(p, 'quattro', 220); await w(p, 1800);
+    await swipe(p, 'tre', -200); await w(p, 1500);
+    await swipe(p, 'quattro', -220); await w(p, 1800);
     await p.reload(); await w(p, 2500);
     const after = { list: await listed(p), t: await text(p) };
     await tapSel(p, '[data-news-unhide-all]'); await w(p, 600);
@@ -173,7 +173,7 @@ run({
 
   async '(d) notizie con "Rimuovi animazioni": nascosta subito, subito "Annulla"'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS }, reducedMotion: 'reduce' }); await require('./helpers').login(p);
-    await swipe(p, 'due', 200); await w(p, 250);
+    await swipe(p, 'due', -200); await w(p, 250);
     const st = { bin: await binPhase(p), list: await listed(p), ball: await p.evaluate(() => document.querySelectorAll('[data-news-bin] svg[width="64"]').length) };
     await tapSel(p, '[data-news-undo]'); await w(p, 250);
     const back = await listed(p); await ctx.close();

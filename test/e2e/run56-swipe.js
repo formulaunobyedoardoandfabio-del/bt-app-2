@@ -19,12 +19,12 @@ const fxOf = (p, id) => p.evaluate(k => { const e = document.querySelector(`[dat
 const listed = p => p.evaluate(() => [...document.querySelectorAll('[data-news-item]')].map(e => e.getAttribute('data-news-item')).join(','));
 
 run({
-  async 'swipe a sinistra: notizia salvata con la pistola che avvita il dado (data-swipe-fx="gun")'(b) {
+  async 'swipe a destra (dal 30/12): notizia salvata con la pistola che avvita il dado (data-swipe-fx="gun")'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
-    await swipe(p, 'due', -40, 500);   // corto e lento: niente
+    await swipe(p, 'due', 40, 500);   // corto e lento: niente
     await w(p, 200);
     const short = { fx: await fxOf(p, 'due'), view: await p.evaluate(() => !!document.querySelector('[data-news-item]')) };
-    await swipe(p, 'due', -200);
+    await swipe(p, 'due', 200);
     await w(p, 120);
     const fx = await fxOf(p, 'due');
     await w(p, 1500);
@@ -40,10 +40,10 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'swipe a destra: la notizia si accartoccia (data-swipe-fx="crumple") e si nasconde, "Mostra le notizie nascoste (1)" la rimette'(b) {
+  async 'swipe a sinistra (dal 30/12): la notizia si accartoccia (data-swipe-fx="crumple") e si nasconde, "Mostra le notizie nascoste (1)" la rimette'(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
     const before = await listed(p);
-    await swipe(p, 'tre', 200);
+    await swipe(p, 'tre', -200);
     await w(p, 120);
     const fx = await fxOf(p, 'tre');
     await w(p, 1200);
@@ -60,7 +60,7 @@ run({
 
   async "nascoste salvate nell'account"(b) {
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
-    await swipe(p, 'quattro', 220);
+    await swipe(p, 'quattro', -220);
     await w(p, 1800);   // i dati dell'account si salvano dopo 800 ms
     const user = await p.evaluate(() => window.firebase.__fake.doc('users/a@b.it'));
     await p.reload(); await w(p, 600);

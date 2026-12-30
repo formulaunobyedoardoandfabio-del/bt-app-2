@@ -3035,8 +3035,8 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   useEffect(() => () => { alive.current = false; timers.current.forEach(clearTimeout); }, []);
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
   const eff = d => { const v = Math.max(0, d); return v <= PIT_MAX ? v : PIT_MAX + (v - PIT_MAX) * .25; };
-  const sv = dx < 0 ? eff(-dx) : 0;               // 27/12: a sinistra si salva (quanto della corsia d'oro)
-  const shown = dx < 0 ? -sv : dx;
+  const sv = dx > 0 ? eff(dx) : 0;                // 30/12 (Edoardo): a destra si salva (quanto della corsia d'oro)
+  const shown = dx > 0 ? sv : dx;
   const ready = sv >= PIT_TH;
   const readyWas = useRef(false);
   useEffect(() => { if (ready && !readyWas.current) fx.buzz("select"); readyWas.current = ready; }, [ready]);
@@ -3099,15 +3099,15 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
     const last = shown; setDx(0);
     if (!s || !s.h) return;
     const width = (ref.current && ref.current.offsetWidth) || 360;
-    // 27/12: a sinistra si salva (pistola dei box), a destra si nasconde (oltre 110 px come nel design, o di slancio)
-    const ddx = e.clientX - s.x, dir = eff(-ddx) >= PIT_TH ? "left" : ddx > 110 ? "right" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
-    if (dir === "left") {
+    // 30/12 (Edoardo, invertito): a destra si salva (pistola dei box), a sinistra si nasconde (oltre 110 px o di slancio)
+    const ddx = e.clientX - s.x, dir = eff(ddx) >= PIT_TH ? "right" : -ddx > 110 ? "left" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
+    if (dir === "right") {
       springBack(last);
       if (saved) { wiggle(); if (onSave) onSave(id); return; }   // "Già tra i preferiti"
       fx.play("clack"); fx.buzz("medium");
       if (onSave) onSave(id);
       pitStop((e.timeStamp - s.t) / 1000);
-    } else if (dir === "right") {
+    } else if (dir === "left") {
       // la notizia si accartoccia (0,5 s); l'App la toglie a 520 ms e fa cadere la pallina nel cestino (NewsBinFx)
       const box = ref.current ? ref.current.getBoundingClientRect() : null;
       if (!onHide || onHide(id, box) === false) { springBack(last); return; }
@@ -3129,7 +3129,7 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
       onClickCapture={e => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false; } }}
       style={{ position: "relative", touchAction: "pan-y" }}>
       {lane && (
-        <div aria-hidden="true" className={"pit-lane right" + (saved ? " done" : "") + (ready ? " ready" : "")}>
+        <div aria-hidden="true" className={"pit-lane left" + (saved ? " done" : "") + (ready ? " ready" : "")}>
           <div className="pit-ring">
             <svg viewBox="0 0 46 46" width="46" height="46">
               <circle cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
@@ -3140,8 +3140,8 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
           <span className="pit-lbl">{saved ? (ready ? "Già salvata" : "Già nei preferiti") : ready ? "Rilascia!" : "Salva"}</span>
         </div>
       )}
-      {dx > 0 && (
-        <div aria-hidden="true" data-hide-lane="" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", gap: 8, paddingLeft: 18, background: "#3a0d12", opacity: Math.min(1, dx / 90) }}>
+      {dx < 0 && (
+        <div aria-hidden="true" data-hide-lane="" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingRight: 18, background: "#3a0d12", opacity: Math.min(1, -dx / 90) }}>
           <BinGlyph color="#ff8a93" />
           <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, letterSpacing: .7, color: "#ff8a93" }}>{tl("news.hideLane", "NASCONDI")}</span>
         </div>
@@ -9981,6 +9981,9 @@ const APP_TOUR = [
 const BT_LOGO_W = "data:image/png;base64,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";
 
 const CHANGELOG = [
+  { date: "30/12", title: "Notizie: a destra le salvi, a sinistra le nascondi", tag: "Nuovo" },
+  { date: "30/12", title: "Rivedi nella scheda pilota: riguarda l'ultima gara" },
+  { date: "30/12", title: "Nuove classifiche nella Classifica B&T", tag: "Nuovo" },
   { date: "30/12", title: "Ghost Lap: zoom con due dita e coi tasti + e -", tag: "Nuovo" },
   { date: "30/12", title: "Classifica B&T nel Mondiale, a stagione finita", tag: "Nuovo" },
   { date: "30/12", title: "Scarica i miei dati dal Profilo", tag: "Nuovo", go: { view: "profilo", sel: "[data-export-data]" } },
@@ -12150,7 +12153,7 @@ function dpBorn(born, now) {
   const age = d.getUTCFullYear() - y - (d.getUTCMonth() < mo || (d.getUTCMonth() === mo && d.getUTCDate() < +m[1]) ? 1 : 0);
   return `${city} · ${+m[1]} ${DP_MONTHS[mo]} ${y} · ${age} anni`;
 }
-function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
+function DriverDetailModal({ driver, lastRace = null, races = [], onClose, onReplayLast = null }) {
   const [rk, setRk] = useState(0);
   const k = useDpCount(rk);
   // 27/12 (Edoardo: "Rivedi nel profilo non fa rivedere la grafica"): Rivedi rifà le animazioni dove sei, senza tornare
@@ -12312,7 +12315,7 @@ function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
           )}
           <div {...up(.9)} style={{ ...up(.9).style, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <span style={{ fontSize: 11, lineHeight: 1.4, color: DP.faint, maxWidth: 230 }}>{STATS_NOTE}. Gara: risultato ufficiale. Qualifica: TracingInsights (FastF1).</span>
-            <button className="press" data-dp-replay="" onClick={replay} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", borderRadius: 999, border: "1px solid #2b2b31", background: "transparent", color: "#c9c9cf", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, flexShrink: 0 }}>
+            <button className="press" data-dp-replay="" aria-label={onReplayLast ? "Rivedi l'ultima gara" : undefined} onClick={onReplayLast || replay} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", borderRadius: 999, border: "1px solid #2b2b31", background: "transparent", color: "#c9c9cf", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, flexShrink: 0 }}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>Rivedi
             </button>
           </div>
@@ -13211,6 +13214,15 @@ function App() {
   const [archiveRound, setArchiveRound] = useState(null);   // 22/11: gara del 2026 da aprire nell'archivio (notifica della gara)
   // 22/11: tocco su una notifica dei risultati. Qualifica: pagina Race, alla griglia di partenza. Sprint: pagina Race.
   // Gara: il Replay di quella gara (archivio, Premium; se i dati della gara non ci sono ancora, l'elenco delle gare).
+  // 30/12 (Edoardo): "Rivedi" nella scheda pilota fa riguardare l'ultima gara (Replay dell'archivio, Premium).
+  const replayLastRace = () => {
+    const r = races.find(x => lastRace && x.id === lastRace.raceId) || races.filter(x => x.status === "CONCLUSA").pop() || null;
+    setSelectedDriver(null);
+    fx.play("tick");
+    if (!isPremium) { setPremiumOpen(true); return; }
+    setArchiveRound(r && r.round ? r.round : null);
+    setView("archivio");
+  };
   const openResult = a => {
     const [, kind, round] = String(a).split(":");
     const n = resNotifsRef.current.find(x => x.action === a);
@@ -14226,7 +14238,7 @@ function App() {
     // 5/12 (design "Salva con la pistola dei box"): l'avviso ha "Annulla"
     showToast(was ? "Tolto dai preferiti" : "Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => was ? (s.includes(id) ? s : [id, ...s]) : s.filter(x => x !== id)) });
   };
-  // Swipe sulle notizie (G11): a destra si salva (senza togliere chi è già salvata), a sinistra si nasconde.
+  // Swipe sulle notizie (G11; 30/12 invertito): a destra si salva (senza togliere chi è già salvata), a sinistra si nasconde.
   const saveFromSwipe = (id) => {
     if (guest) { needLogin(SAVE_NEEDS_ACCOUNT); return; }
     if (userDataWait()) return;
@@ -14234,7 +14246,7 @@ function App() {
     setSaved(s => [id, ...s]);
     showToast("Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => s.filter(x => x !== id)) });
   };
-  // 27/12 (design "Notizie: scorri per nascondere"): swipe a destra. La riga si accartoccia (SwipeRow), a 520 ms sparisce
+  // 27/12 (design "Notizie: scorri per nascondere"; dal 30/12 swipe a sinistra). La riga si accartoccia (SwipeRow), a 520 ms sparisce
   // e la pallina cade nel cestino, a 1150 ms il cestino diventa "Notizia nascosta · Annulla", che resta fino a 5,5 s.
   // box: il riquadro della riga (per far partire la pallina da lì). false = non nascosta (dati dell'account in arrivo).
   const hideArticle = (id, box) => {
@@ -16277,7 +16289,7 @@ function App() {
           trophyHave={premTrophies.have} trophyNeed={premTrophies.need} trophyMissing={premTrophies.missing} trophyCount={premTrophies.won} nextRace={premNext.race} racesLeft={premNext.left}
           receipt={premium.receipt || null} memberPlan={premium.plan || null} onSavePdf={saveReceiptPdf} onWithdraw={account && (premSource === "play" || premSource === "stripe") ? doWithdraw : null} withdrawn={local.get(WD_KEY) || null} onHelp={helpReceipt} supportEmail={CONTACT_EMAIL} onManage={Billing.where() === "play" ? () => Billing.manage() : null}
           onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} onGoRace={() => { closePremium(); goTab("race"); }} onClose={closePremium} />}
-        {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} />}
+        {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} onReplayLast={replayLastRace} />}
         {liveTrackOpen && <LiveMapView race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} onClose={() => setLiveTrackOpen(false)} />}
         {ssOpen && <Suspense fallback={<LazyWait full />}><SecondScreen chat={chats.find(c => c.id === "generale")} blocked={blocked} onChatSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : t => sendMessage("generale", t)} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} standings={shownStandings} layout={ssLayout} setLayout={setSsLayout} prefs={ssPrefs} setPrefs={setSsPrefs} vote={live ? votesNow.dotd[live.raceId] || {} : {}} onVote={(k, id) => live && voteDotd(live.raceId, k, id)} notice={notice} onCloseNotice={nextNotice} onClose={() => setSsOpen(false)} /></Suspense>}
         {ssOpen && !proHas("ss") && <SsFrost busy={adBusy} hint={proHintOf("ss")} trialFree={!trial} onAd={Ads.canReward() ? () => watchAdPro() : null} onPremium={() => { setSsOpen(false); setPremiumOpen(true); }} onClose={() => setSsOpen(false)} />}
