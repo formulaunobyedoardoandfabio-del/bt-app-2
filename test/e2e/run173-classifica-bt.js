@@ -33,6 +33,7 @@ run({
     const { ctx, p, errs } = await openAt(b, END + 20 * DAY);
     await mondiale(p);
     const picks = await p.evaluate(() => [...document.querySelectorAll('[data-champ-pick]')].map(e => e.getAttribute('data-champ-pick')));
+    const logo = await p.evaluate(() => { const i = document.querySelector('[data-champ-pick="bt"] img[data-bt-logo]'), r = i && i.getBoundingClientRect(); return i ? { h: Math.round(r.height), ok: i.complete && i.naturalWidth > 0, lab: i.parentElement.getAttribute('aria-label') } : null; });
     await tapSel(p, '[data-champ-pick="bt"]'); await w(p, 600);
     const table = await has(p, '[data-champ-row]');
     const v0 = await values(p);
@@ -50,6 +51,7 @@ run({
     const back = await has(p, '[data-champ-row]') && !(await has(p, '[data-delta-points]'));
     await ctx.close();
     assert(picks.join() === 'piloti,costruttori,bt', 'scelte: ' + picks.join());
+    assert(logo && logo.ok && logo.h >= 14 && logo.h <= 24 && logo.lab === 'Classifica B&T', 'logo B&T piccolo ma visibile al posto della scritta: ' + JSON.stringify(logo));
     assert(!table, 'con B&T la tabella del mondiale non c\'è');
     assert(v0.length >= 10 && v0.every((x, i) => i === 0 || v0[i - 1] >= x), 'dal più alto al più basso: ' + v0.join(','));
     assert(v0.some(x => x > 0) && v0.some(x => x < 0), 'ci sono positivi e negativi: ' + v0.join(','));

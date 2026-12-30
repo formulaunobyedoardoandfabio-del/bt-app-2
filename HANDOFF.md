@@ -11,6 +11,11 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 30/12 sera: logo B&T bianco (BT_LOGO_W, base64 44x48, 18 px a schermo, ombra sottile per i temi chiari) al posto
+  della scritta "B&T" nella scelta Mondiale (aria-label "Classifica B&T"); run173 3/0 controlla il logo.
+  NON fatte (budget): classifiche extra chieste da Edoardo (qualifiche, Overtake/Rain Masters, Underdog, Consistency,
+  Pit Stop Kings, Last Lap Heroes, Tire Whisperers, Perfect Partnership, Giant Killers). Prima di farle: verificare
+  quali dati veri OpenF1/FastF1 danno per ciascuna (pioggia, stint, pit, posizioni giro per giro).
 - 30/12 pomeriggio: Novità del Profilo (CHANGELOG in App.jsx) rifatte con le funzioni dal 19/12 al 30/12, tolte le
   vecchie di novembre. run121 usa le voci nuove (Scarica i miei dati, Recesso dal Premium). Verificato: run121 2/0,
   run116 4/0, run101 2/0, check e sem puliti. Il copione di Dot ed Enzo (bottone Novità in Home) non è stato toccato.
