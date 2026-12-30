@@ -111,6 +111,25 @@ t('classifica sandwich: punti di chi arriva in mezzo ai compagni, anche con un r
   assert.strictEqual(r.C, 12 + 10 + 8, 'C: gara 2 doppio ritiro vale 0');
 });
 
+t('underdog: griglia media della scuderia meno arrivo, ritiri esclusi, pit lane ultimo', () => {
+  const e = (driver, team, grid, finish) => ({ round: 1, driver, team, grid_pos: grid, finish_pos: finish });
+  const r = Object.fromEntries(D.underdog([e('a', 'A', 10, 3), e('b', 'A', 14, 'DNF'), e('c', 'B', 1, 5), e('d', 'B', null, 4)]).map(x => [x.driver, x.total]));
+  assert.strictEqual(r.a, 12 - 3);
+  assert.strictEqual(r.b, undefined, 'ritirato: la gara non conta');
+  assert.strictEqual(r.d, (1 + 15) / 2 - 4, 'pit lane = ultimo in griglia (14 + 1)');
+});
+
+t('giant killers: avversari di scuderie più in alto prima della gara, massimo +8, niente 1ª gara', () => {
+  const teamOf = { a: 'A', a2: 'A', b: 'B', b2: 'B', c: 'C', c2: 'C' };
+  const race = (...ids) => ({ order: ids.map((id, i) => ({ id, pos: i + 1, dnf: false })) });
+  const rounds = [{ round: 1, race: race('a', 'a2', 'b', 'b2', 'c', 'c2') }, { round: 2, race: race('c', 'a', 'b', 'a2', 'b2', 'c2') }];
+  const r = Object.fromEntries(D.giantKillers(rounds, teamOf).map(x => [x.driver, x.total]));
+  assert.strictEqual(r.c, 4 * 2 + 2 * 2, 'c (3ª scuderia) batte due A (+4 ciascuno) e due B (+2 ciascuno)');
+  assert.strictEqual(r.b, 2, 'b batte a2 della scuderia 1ª');
+  assert.strictEqual(r.a, 0);
+  assert.strictEqual(D.giantKillers(rounds.slice(0, 1), teamOf).length, 0, 'la 1ª gara non conta');
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {

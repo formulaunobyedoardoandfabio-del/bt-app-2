@@ -49,14 +49,14 @@ run({
     const v2 = await values(p);
     await tapSel(p, '[data-dp-info] summary'); await w(p, 200);
     const info = await p.evaluate(() => { const e = document.querySelector('[data-dp-info]'); return e.open ? e.innerText : ''; });
-    const extra = await p.evaluate(() => ({ quali: document.querySelectorAll('[data-dp-quali-row]').length, cons: document.querySelectorAll('[data-dp-cons-row]').length, pairs: document.querySelectorAll('[data-dp-sand-row]').length }));
+    const extra = await p.evaluate(() => ({ giants: document.querySelectorAll('[data-dp-giant-row]').length, under: document.querySelectorAll('[data-dp-under-row]').length, quali: document.querySelectorAll('[data-dp-quali-row]').length, cons: document.querySelectorAll('[data-dp-cons-row]').length, pairs: document.querySelectorAll('[data-dp-sand-row]').length }));
     const more = await p.evaluate(() => { const b = document.querySelector('[data-dp-more="cons"]'); if (!b) return null; b.click(); return true; }); await w(p, 300);
     const full = await p.evaluate(() => ({ n: document.querySelectorAll('[data-dp-cons-row]').length, exp: document.querySelector('[data-dp-more="cons"]')?.getAttribute('aria-expanded'), trunc: [...document.querySelectorAll('[data-dp-row] .dp-n')].filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.textContent) }));
     await tapSel(p, '[data-champ-pick="piloti"]'); await w(p, 400);
     const back = await has(p, '[data-champ-row]') && !(await has(p, '[data-delta-points]'));
     await ctx.close();
     assert(picks.join() === 'piloti,costruttori,bt', 'scelte: ' + picks.join());
-    assert(extra.quali === 3 && extra.cons === 3 && extra.pairs === 3 && more && full.n > 3 && full.exp === 'true', 'schede: primi 3, poi Vedi tutti apre la lista intera: ' + JSON.stringify({ extra, full }));
+    assert(extra.giants === 3 && extra.under === 3 && extra.quali === 3 && extra.cons === 3 && extra.pairs === 3 && more && full.n > 3 && full.exp === 'true', 'schede: primi 3, poi Vedi tutti apre la lista intera: ' + JSON.stringify({ extra, full }));
     assert(full.trunc.length === 0, 'nomi non tagliati nella Classifica B&T: ' + full.trunc.join());
     assert(extra.cons > 0 && extra.pairs > 0, 'costanza e coppie perfette ci sono: ' + JSON.stringify(extra));
     assert(logo && logo.ok && logo.h >= 14 && logo.h <= 24 && logo.lab === 'Classifica B&T', 'logo B&T piccolo ma visibile al posto della scritta: ' + JSON.stringify(logo));

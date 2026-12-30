@@ -178,4 +178,64 @@ const sandwich = entries => {
   return [...by.values()].sort((a, b) => b.points - a.points || b.races - a.races || b.best - a.best);
 };
 
-module.exports = { sandwich, qualifying, consistency, partnership, POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };
+// 30/12 (Edoardo, regole approvate). Underdog: gara per gara, griglia media dei due piloti della scuderia meno l'arrivo
+// del pilota. Ritiro: quella gara non conta. Griglia nulla (pit lane): ultimo in griglia, cioè uno dopo l'ultimo noto.
+const underdog = entries => {
+  const rounds = new Map();
+  (entries || []).forEach(e => { const a = rounds.get(e.round) || []; a.push(e); rounds.set(e.round, a); });
+  const by = new Map();
+  rounds.forEach(list => {
+    const lastGrid = Math.max(0, ...list.map(e => e.grid_pos || 0));
+    if (!lastGrid) return;
+    const teams = new Map();
+    list.forEach(e => { if (!e.team) return; const a = teams.get(e.team) || []; a.push(e.grid_pos || lastGrid + 1); teams.set(e.team, a); });
+    list.forEach(e => {
+      const g = teams.get(e.team);
+      if (!g || g.length !== 2 || e.finish_pos === "DNF") return;
+      const v = (g[0] + g[1]) / 2 - e.finish_pos;
+      const d = by.get(e.driver) || { driver: e.driver, total: 0, races: 0, best: -99 };
+      d.total += v; d.races += 1; d.best = Math.max(d.best, v);
+      by.set(e.driver, d);
+    });
+  });
+  return [...by.values()].sort((a, b) => b.total - a.total || b.races - a.races || b.best - a.best);
+};
+
+// Giant Killers: per ogni avversario classificato battuto al traguardo, di un'altra scuderia più in alto nel mondiale
+// costruttori PRIMA della gara: +2 per posizione di differenza, al massimo +8. La 1ª gara non conta (nessun mondiale prima).
+// Il mondiale costruttori si ricalcola dai risultati (gara 25-18-15-12-10-8-6-4-2-1, sprint 8-1; a pari punti contano
+// i migliori piazzamenti in gara, come da regolamento).
+const SPRINT_PTS = [8, 7, 6, 5, 4, 3, 2, 1];
+const classified = s => (s && Array.isArray(s.order) ? s.order : []).filter(x => x && x.id && !x.dnf && Number.isInteger(x.pos) && x.pos > 0).sort((a, b) => a.pos - b.pos);
+const giantKillers = (rounds, teamOf = {}) => {
+  const pts = new Map(), counts = new Map(), by = new Map();
+  const add = (team, p) => { pts.set(team, (pts.get(team) || 0) + p); if (!counts.has(team)) counts.set(team, []); };
+  (rounds || []).slice().sort((a, b) => a.round - b.round).forEach(r => {
+    const race = classified(r && r.race);
+    if (!race.length) return;
+    if (pts.size) {
+      const table = [...pts.keys()].sort((a, b) => {
+        if (pts.get(b) !== pts.get(a)) return pts.get(b) - pts.get(a);
+        const ca = counts.get(a), cb = counts.get(b);
+        for (let i = 0; i < 22; i++) { if ((cb[i] || 0) !== (ca[i] || 0)) return (cb[i] || 0) - (ca[i] || 0); }
+        return 0;
+      });
+      const pos = new Map(table.map((t, i) => [t, i + 1]));
+      race.forEach((d, i) => {
+        const td = teamOf[d.id], pd = pos.get(td);
+        if (!td || !pd) return;
+        let got = 0;
+        race.slice(i + 1).forEach(o => { const to = teamOf[o.id], po = pos.get(to); if (to && to !== td && po && po < pd) got += Math.min(pd - po, 4) * 2; });
+        const s = by.get(d.id) || { driver: d.id, total: 0, races: 0, best: 0 };
+        s.total += got; s.races += 1; s.best = Math.max(s.best, got);
+        by.set(d.id, s);
+      });
+    }
+    race.forEach(d => { const t = teamOf[d.id]; if (!t) return; add(t, pointsFor(d.pos)); const c = counts.get(t); c[d.pos - 1] = (c[d.pos - 1] || 0) + 1; });
+    classified(r && r.sprint).forEach(d => { const t = teamOf[d.id]; if (t) add(t, SPRINT_PTS[d.pos - 1] || 0); });
+    (r.race.order || []).forEach(x => { const t = x && teamOf[x.id]; if (t) add(t, 0); });
+  });
+  return [...by.values()].sort((a, b) => b.total - a.total || b.races - a.races || b.best - a.best);
+};
+
+module.exports = { underdog, giantKillers, sandwich, qualifying, consistency, partnership, POINTS, TIERS, pointsFor, deltaOf, tiersFromStandings, entriesFromRounds, summarize, tagOf, signed };

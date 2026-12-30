@@ -2566,3 +2566,18 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   dopo l'ultimo classificato; D.partnership resta col suo test). Prove: unit 9/0, run173 3/0. Non pubblicato.
   In attesa: analisi di fattibilità di Overtake Masters, Last Lap Heroes, Tire Whisperers, Rain Masters, Giant Killers,
   Underdog (documento di Edoardo del 30/12): nessun codice finché non approva le correzioni.
+- 30/12 17:00: Giant Killers (D.giantKillers: mondiale costruttori ricalcolato dai risultati gara+sprint PRIMA di ogni
+  gara, countback a pari punti, +2 per posizione di differenza max +8, compagni esclusi, 1ª gara saltata) e Underdog
+  (D.underdog: griglia media della scuderia - arrivo; ritiro escluso; pit lane = ultimo in griglia). Unit 11/0, run173 3/0.
+  REGOLE APPROVATE da Edoardo (30/12) per le 4 ancora da fare, servono dati nuovi (calcolo sul server via api/servizi.js,
+  salvato su Firestore dopo ogni gara, niente nuove funzioni Vercel):
+  * Overtake Masters: "posizioni recuperate" (non "sorpassi"), Jolpica laps + pitstops; +2 guadagnata, -1 persa; il via
+    (griglia -> fine 1° giro) CONTA? Edoardo ha detto "fai come hai detto": da riconfermare, proposta = contarlo.
+  * Last Lap Heroes: posizione alla fine del penultimo giro vs posizione al traguardo dai dati giro per giro (non il
+    risultato ufficiale, così le penalità dopo la gara non contano); +5/-2; gara interrotta = 0 (riconoscibile solo con
+    OpenF1 dal 2023).
+  * Rain Masters: gara bagnata se più di metà piloti ha usato INTERMEDIATE/WET per almeno il 25% dei giri (OpenF1 stints,
+    dal 2023); punti 25-18-15-12-10-8-6-4-2-1; nessuna gara bagnata = "non disponibile".
+  * Tire Whisperers: OpenF1 laps+stints+race_control (dal 2023); stint di almeno 8 giri, esclusi giro di uscita e di
+    rientro, SC/VSC/rossa; media primi 3 vs ultimi 3 giri validi; nessuna correzione della benzina inventata (scriverlo in
+    app: il degrado può risultare negativo).

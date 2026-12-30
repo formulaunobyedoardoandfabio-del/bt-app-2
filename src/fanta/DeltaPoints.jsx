@@ -38,7 +38,8 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
   const [full, setFull] = useState(false), [openAlt, setOpenAlt] = useState(null), [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
   const entries = useMemo(() => D.entriesFromRounds(rounds, { season, teamOf, tiers }), [rounds, season, teamOf, tiers]);
   const rows = useMemo(() => D.summarize(entries, { includeDnf: withDnf, tier }), [entries, withDnf, tier]);
-  const quali = useMemo(() => D.qualifying(rounds), [rounds]), cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.sandwich(entries), [entries]);
+  const quali = useMemo(() => D.qualifying(rounds), [rounds]), giants = useMemo(() => D.giantKillers(rounds, teamOf || {}), [rounds, teamOf]), under = useMemo(() => D.underdog(entries), [entries]), cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.sandwich(entries), [entries]);
+  const gMax = Math.max(0, ...giants.map(r => r.total)), uMin = Math.min(0, ...under.map(r => r.total)), uMax = Math.max(0, ...under.map(r => r.total));
   const cMax = Math.max(0, ...cons.map(r => r.spread)), pMax = Math.max(0, ...pairs.map(r => r.points));
   if (!entries.length) return null;
   const hasTiers = Object.keys(tiers || {}).length > 0;
@@ -93,6 +94,12 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
       {quali.length > 0 && <AltCard id="quali" kind="red" open={openAlt === "quali"} onToggle={() => setOpenAlt(o => (o === "quali" ? null : "quali"))}
         title="Classifica delle qualifiche" desc="Chi parte più avanti al sabato: posizione media in qualifica (almeno 3), con le pole e le volte in Q3."
         rows={quali.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.poles + " pole" + " · " + r.q3 + " volte in Q3 · " + r.sessions + " qualifiche", k: 1 - (r.avg - 1) / 21, v: posIt(r.avg) }))} rowAttr="data-dp-quali-row" />}
+      {giants.length > 0 && <AltCard id="giants" kind="gold" open={openAlt === "giants"} onToggle={() => setOpenAlt(o => (o === "giants" ? null : "giants"))}
+        title="Giant Killers" desc="Per ogni avversario battuto al traguardo che guida una macchina più in alto nel mondiale costruttori prima della gara: +2 per ogni posizione di differenza, al massimo +8. I compagni di squadra non contano, la 1ª gara si salta."
+        rows={giants.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: "record in una gara " + r.best + " pt · " + r.races + " gare", k: gMax > 0 ? r.total / gMax : 0, v: r.total + " pt" }))} rowAttr="data-dp-giant-row" />}
+      {under.length > 0 && <AltCard id="under" kind="red" open={openAlt === "under"} onToggle={() => setOpenAlt(o => (o === "under" ? null : "under"))}
+        title="Underdog" desc="Gara per gara: griglia media dei due piloti della scuderia meno la posizione d'arrivo. Positivo se arriva meglio di quanto prometteva la macchina. Chi si ritira non conta in quella gara, chi parte dalla pit lane è ultimo in griglia."
+        rows={under.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: r.races + " gare valide", k: uMax > uMin ? (r.total - uMin) / (uMax - uMin) : 0, v: (r.total > 0 ? "+" : "") + fmt1(r.total) }))} rowAttr="data-dp-under-row" />}
       {cons.length > 0 && <AltCard id="cons" kind="gold" open={openAlt === "cons"} onToggle={() => setOpenAlt(o => (o === "cons" ? null : "cons"))}
         title="Classifica della costanza" desc="Chi arriva sempre più o meno nello stesso posto. Scarto medio dei piazzamenti nelle gare finite (almeno 3): più è basso, più è costante."
         rows={cons.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: "media " + posIt(r.avg) + " · " + r.races + " gare", k: cMax > 0 ? 1 - (r.spread / cMax) * 0.85 : 1, v: "±" + fmt1(r.spread) }))} rowAttr="data-dp-cons-row" />}
