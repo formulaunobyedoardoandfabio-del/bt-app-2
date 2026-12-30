@@ -2595,3 +2595,6 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   e i giri del proprio pit e quello dopo); ultimo giro dai dati giro per giro; gomme escluse nelle gare bagnate.
   Prove: test/unit/race-stats.test.js (Australia e Cina 2025 vere in test/fixtures/race-stats), run173 (4 schede).
   Nota: da questa macchina Node riceve 403 dal proxy verso Jolpica; il servizio è provato con la rete finta.
+- 30/12 18:10: /api/race-stats dal vivo dava 502: Cloudflare di Jolpica rifiuta (403) lo User-Agent "node" di serie.
+  Ora le chiamate si presentano come "Sector4/1.0"; 403/429 si riprovano (2-4-8 s), pagine di Jolpica ogni 500 ms.
+  Provato in locale contro Jolpica e OpenF1 veri (Cina 2025: 200, completo, 15 s).

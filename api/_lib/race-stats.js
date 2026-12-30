@@ -9,17 +9,21 @@ const { driverIdOf } = require("../../src/services/compat");
 
 const JOLPICA = "https://api.jolpi.ca/ergast/f1";
 const OPENF1 = "https://api.openf1.org/v1";
-const pause = ms => new Promise(r => setTimeout(r, ms));   // Jolpica: al massimo 4 richieste al secondo
+const pause = ms => new Promise(r => setTimeout(r, ms));
+// 30/12: Cloudflare di Jolpica rifiuta (403) le richieste col nome di serie di Node ("node"): ci presentiamo con il nostro.
+const UA = "Sector4/1.0 (+https://bt-app-2.vercel.app)";
+const GAP = 500;   // tra una pagina e l'altra di Jolpica: 2 richieste al secondo, sotto il limite di 4
 const idOf = d => driverIdOf([d && d.givenName, d && d.familyName].filter(Boolean).join(" ")) || null;
 
-// Con "troppe richieste" (429) o un errore passeggero si riprova fino a 3 volte, aspettando sempre di più.
+// Jolpica, quando riceve troppe richieste di fila, per qualche secondo risponde 429 o 403 (succede subito dai server
+// di Vercel, che condividono l'indirizzo con altri siti). Si aspetta e si riprova fino a 3 volte: 2, 4, 8 secondi.
 async function getJson(url) {
   for (let i = 0; ; i++) {
-    const r = await fetchT(url, { headers: { Accept: "application/json" } }, 15000);
+    const r = await fetchT(url, { headers: { Accept: "application/json", "User-Agent": UA } }, 15000);
     if (r && r.ok) return r.json();
     const st = r && r.status;
-    if (i >= 3 || !(st === 429 || st >= 500)) throw new Error("http " + st);
-    await pause(1500 * (i + 1));
+    if (i >= 3 || !(st === 429 || st === 403 || st >= 500)) throw new Error("http " + st + " " + url);
+    await pause(2000 * 2 ** i);
   }
 }
 // Tutte le pagine di una lista di Jolpica (100 per pagina).
@@ -31,7 +35,7 @@ async function jolpicaAll(path, pick) {
     if (race[0]) out.push(...pick(race[0]));
     const total = Number((j.MRData || {}).total) || 0;
     if (offset + 100 >= total) break;
-    await pause(300);
+    await pause(GAP);
   }
   return out;
 }
@@ -65,9 +69,9 @@ module.exports = async (req, res) => {
       res.status(404).json({ ok: false, reason: "not-ready" });
       return;
     }
-    await pause(300);
+    await pause(GAP);
     const laps = await jolpicaAll(`${season}/${round}/laps`, r => r.Laps || []);
-    await pause(300);
+    await pause(GAP);
     const pits = await jolpicaAll(`${season}/${round}/pitstops`, r => r.PitStops || []);
     let of1 = null;
     if (season >= 2023) { try { of1 = await of1Data(season, race.date); } catch (e) { of1 = null; } }
