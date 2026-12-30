@@ -2545,3 +2545,5 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   Verified: run172-legale 7/0, run33 22/0, run168 10/0, run153 3/0, run173 4/0.
 - 30/12 (Edoardo): Classifica B&T spostata dal Fanta a RACE → Mondiale, terza scelta "B&T" accanto a Piloti e Costruttori, solo a stagione finita (osOver; RaceScreen btRank); DeltaPoints ora ha lo stile suo (classe .dp, colori da C via theme). I risultati (FantaL.results) si caricano anche aprendo RACE a stagione finita. src/config/seasonalModules.js resta solo per il Fanta Oscar: pre, oscar (14 giorni), expired.
   Verified: unit delta-points 6/0; e2e run173-classifica-bt 3/0, run153 3/0, run15 18/0 (2 saltati come prima).
+- 30/12 (Edoardo): Ghost Lap, zoom della telemetria (grafici velocità e distacco) con due dita sul grafico o coi tasti − e + sopra il riquadro (1×-8×, zk/zc in GhostLap; il tratto visibile è [lo, lo + span], linee tagliate con clipPath, curve e cursore solo dentro il tratto). Non fatto: lo stesso nella diretta della gara.
+  Verified: run174-ghost-zoom 2/0, run164 14/0, run130 3/0, run21 5/0, unit lang 10/0.

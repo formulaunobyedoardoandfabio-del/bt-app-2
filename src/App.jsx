@@ -8272,13 +8272,32 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
   const a = S.laps[a0] ? a0 : codes[0], b = S.laps[b0] && b0 !== a ? b0 : codes.find(c => c !== a);
   const pickSession = id => { if (id === sid) return; const c = Object.keys(BtRealData[id].laps); setSid(id); setA(c[0]); setB(c[1]); setCn(null); setCur(null); setReplay(false); };
   const A = S.laps[a], B = S.laps[b], IA = ghostInfo(a), IB = ghostInfo(b), same = IA.color === IB.color;
-  const L = BtGhost.end(A), W = 360, padL = 30, padR = 8;
-  const X = d => padL + d / L * (W - padL - padR);
+  const L = BtGhost.end(A), W = 360, padL = 30, padR = 8, PW = W - padL - padR;
+  // 30/12 (Edoardo): zoom della telemetria, con due dita sul grafico o coi tasti + e −. zk = ingrandimento (1-8),
+  // zc = metro al centro; si vede il tratto [lo, lo + span] del giro.
+  const [zk, setZk] = useState(1), [zc, setZc] = useState(null), pinch = useRef({ pts: new Map(), st: null });
+  const span = L / zk, lo = Math.max(0, Math.min(L - span, (zc == null ? L / 2 : zc) - span / 2));
+  const X = d => padL + (d - lo) / span * PW;
+  const zoomBy = f => { const k = Math.max(1, Math.min(8, zk * f)); setZc(cur != null && cur >= lo && cur <= lo + span ? cur : lo + span / 2); setZk(k); };
   const dts = BtGhost.delta(A, B, 15), maxDt = Math.max(0.2, ...dts.map(x => Math.abs(x.dt)));
-  const line = (Lp, Y) => { let s = ""; for (let i = 0; i < Lp.d.length; i += 2) s += X(Lp.d[i]).toFixed(1) + "," + Y(Lp.v[i]).toFixed(1) + " "; return s; };
+  const line = (Lp, Y) => { let s = ""; const st = zk > 2 ? 1 : 2, m = span * 0.04; for (let i = 0; i < Lp.d.length; i += st) { const d = Lp.d[i]; if (d >= lo - m && d <= lo + span + m) s += X(d).toFixed(1) + "," + Y(Lp.v[i]).toFixed(1) + " "; } return s; };
   const YV = v => 10 + (1 - (v - 40) / 310) * 128;
   const YD = v => 40 - v / maxDt * 30;
-  const scrub = e => { const r = e.currentTarget.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width * W; setCur(Math.max(0, Math.min(L, (fx - padL) / (W - padL - padR) * L))); };
+  const fxOf = (e, el) => { const r = el.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; };
+  const scrub = e => { const fx = fxOf(e, e.currentTarget); setCur(Math.max(lo, Math.min(lo + span, lo + (fx - padL) / PW * span))); };
+  // Due dita: la distanza tra le dita dà l'ingrandimento, il metro sotto il punto di mezzo resta sotto le dita.
+  const gStart = e => { const P = pinch.current; P.pts.set(e.pointerId, fxOf(e, e.currentTarget)); if (P.pts.size === 2) { const [x1, x2] = [...P.pts.values()], mid = (x1 + x2) / 2; P.st = { dist: Math.max(8, Math.abs(x1 - x2)), k0: zk, dMid: lo + (mid - padL) / PW * span }; } else scrub(e); };
+  const gMove = e => {
+    const P = pinch.current;
+    if (!P.pts.has(e.pointerId)) { if (e.buttons || e.pointerType === "mouse") scrub(e); return; }
+    P.pts.set(e.pointerId, fxOf(e, e.currentTarget));
+    if (P.st && P.pts.size === 2) {
+      const [x1, x2] = [...P.pts.values()], mid = (x1 + x2) / 2, k = Math.max(1, Math.min(8, P.st.k0 * Math.abs(x1 - x2) / P.st.dist)), sp = L / k;
+      setZk(k); setZc(P.st.dMid - (mid - padL) / PW * sp + sp / 2);
+    } else if (!P.st) scrub(e);
+  };
+  const gEnd = e => { const P = pinch.current; P.pts.delete(e.pointerId); if (P.pts.size < 2) P.st = null; };
+  const gEv = { onPointerDown: gStart, onPointerMove: gMove, onPointerUp: gEnd, onPointerCancel: gEnd, onPointerLeave: gEnd };
   const corner = cn != null ? S.corners.find(c => c.n === cn) : null, duel = corner ? BtGhost.cornerDuel(A, B, corner) : null;
   const val = (Lp, k) => cur == null ? null : BtGhost.at(Lp, k, cur);
   // 26/12: marcia e freno a gradini (ultimo campione vero, mai una marcia inventata); canale assente = "–", mai 0.
@@ -8322,21 +8341,26 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
       <div style={{ margin: "0 16px 12px", padding: "10px 8px 8px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 0 2px 4px" }}>
           <div style={{ flex: "1 1 0", minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{tl("ghost.speed_title", "VELOCITÀ (km/h) LUNGO IL GIRO · TOCCA E SCORRI")}</div>
+          <button className="press gf-ctl" data-ghost-zoom-out="" aria-label={tl("ghost.zoom_out", "Riduci la telemetria")} disabled={zk <= 1} onClick={() => zoomBy(0.5)} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, fontFamily: F_HEAD, fontWeight: 900, fontSize: 20, color: zk <= 1 ? C.dim : C.text, background: "rgba(255,255,255,.06)" }}>−</button>
+          <span data-ghost-zoom={Math.round(zk * 10) / 10} style={{ minWidth: 30, textAlign: "center", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.muted, fontVariantNumeric: "tabular-nums" }}>{zk < 1.05 ? "1×" : (Math.round(zk * 10) / 10).toString().replace(".", ",") + "×"}</span>
+          <button className="press gf-ctl" data-ghost-zoom-in="" aria-label={tl("ghost.zoom_in", "Ingrandisci la telemetria")} disabled={zk >= 8} onClick={() => zoomBy(2)} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, fontFamily: F_HEAD, fontWeight: 900, fontSize: 20, color: zk >= 8 ? C.dim : C.text, background: "rgba(255,255,255,.06)" }}>+</button>
           <button className="press gf-ctl" data-ghost-expand="icon" aria-label={tl("ghost.expand_aria", "Telemetria a tutto schermo")} onClick={openFull} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, color: "#fff" }}><GfIcon n="max" /></button>
         </div>
-        <svg data-ghost-chart="speed" data-swipe-own="" viewBox={`0 0 ${W} 150`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }} role="img" aria-label={tl("ghost.speed_aria", "Velocità di {a} e {b} lungo il giro", { a: IA.code, b: IB.code })}>
+        <svg data-ghost-chart="speed" data-swipe-own="" viewBox={`0 0 ${W} 150`} {...gEv} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }} role="img" aria-label={tl("ghost.speed_aria", "Velocità di {a} e {b} lungo il giro", { a: IA.code, b: IB.code })}>
           {[100, 200, 300].map(v => <g key={v}><line x1={padL} x2={W - padR} y1={YV(v)} y2={YV(v)} stroke="rgba(255,255,255,.07)" /><text x={padL - 4} y={YV(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8.5">{v}</text></g>)}
-          {(() => { let lastX = -99; return S.corners.map(c => { const x = X(c.d), show = c.n === cn || x - lastX >= 9; if (show) lastX = x; return <g key={c.n}><line x1={x} x2={x} y1="138" y2="142" stroke={c.n === cn ? C.gold : "rgba(255,255,255,.25)"} />{show && <text x={x} y="149" textAnchor="middle" fill={c.n === cn ? C.gold : C.dim} fontFamily={F_BODY} fontSize="6.5">{c.n}</text>}</g>; }); })()}
-          <polyline points={line(B, YV)} fill="none" stroke={IB.color} strokeWidth="1.8" strokeDasharray={same ? "4 3" : undefined} opacity=".95" />
-          <polyline points={line(A, YV)} fill="none" stroke={IA.color} strokeWidth="1.8" />
-          {cur != null && <g><line x1={X(cur)} x2={X(cur)} y1="8" y2="138" stroke="#fff" strokeWidth="1" opacity=".6" /><circle cx={X(cur)} cy={YV(val(A, "v"))} r="3.5" fill={IA.color} stroke="#fff" /><circle cx={X(cur)} cy={YV(val(B, "v"))} r="3.5" fill={IB.color} stroke="#fff" /></g>}
+          {(() => { let lastX = -99; return S.corners.filter(c => c.d >= lo && c.d <= lo + span).map(c => { const x = X(c.d), show = c.n === cn || x - lastX >= 9; if (show) lastX = x; return <g key={c.n}><line x1={x} x2={x} y1="138" y2="142" stroke={c.n === cn ? C.gold : "rgba(255,255,255,.25)"} />{show && <text x={x} y="149" textAnchor="middle" fill={c.n === cn ? C.gold : C.dim} fontFamily={F_BODY} fontSize="6.5">{c.n}</text>}</g>; }); })()}
+          <defs><clipPath id="gclS"><rect x={padL} y="0" width={PW} height="150" /></clipPath></defs>
+          <polyline clipPath="url(#gclS)" points={line(B, YV)} fill="none" stroke={IB.color} strokeWidth="1.8" strokeDasharray={same ? "4 3" : undefined} opacity=".95" />
+          <polyline clipPath="url(#gclS)" points={line(A, YV)} fill="none" stroke={IA.color} strokeWidth="1.8" />
+          {cur != null && cur >= lo && cur <= lo + span && <g><line x1={X(cur)} x2={X(cur)} y1="8" y2="138" stroke="#fff" strokeWidth="1" opacity=".6" /><circle cx={X(cur)} cy={YV(val(A, "v"))} r="3.5" fill={IA.color} stroke="#fff" /><circle cx={X(cur)} cy={YV(val(B, "v"))} r="3.5" fill={IB.color} stroke="#fff" /></g>}
         </svg>
         <div style={{ padding: "6px 4px 2px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{tl("ghost.delta_title", "DISTACCO DI {b} DA {a} (sopra la riga {b} è dietro)", { a: IA.code, b: IB.code })}</div>
-        <svg data-ghost-chart="delta" data-swipe-own="" viewBox={`0 0 ${W} 80`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }}>
+        <svg data-ghost-chart="delta" data-swipe-own="" viewBox={`0 0 ${W} 80`} {...gEv} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }}>
+          <defs><clipPath id="gclD"><rect x={padL} y="0" width={PW} height="80" /></clipPath></defs>
           <line x1={padL} x2={W - padR} y1={YD(0)} y2={YD(0)} stroke="rgba(255,255,255,.25)" />
           {[maxDt, -maxDt].map(v => <text key={v} x={padL - 4} y={YD(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8" data-ghost-dmax="">{(v > 0 ? "+" : "−") + gfN(Math.abs(v), 2)}</text>)}
-          <polyline points={dts.map(x => X(x.d).toFixed(1) + "," + YD(x.dt).toFixed(1)).join(" ")} fill="none" stroke={C.gold} strokeWidth="1.8" />
-          {cur != null && <line x1={X(cur)} x2={X(cur)} y1="4" y2="76" stroke="#fff" strokeWidth="1" opacity=".6" />}
+          <polyline clipPath="url(#gclD)" points={dts.filter(x => x.d >= lo - span * 0.04 && x.d <= lo + span * 1.04).map(x => X(x.d).toFixed(1) + "," + YD(x.dt).toFixed(1)).join(" ")} fill="none" stroke={C.gold} strokeWidth="1.8" />
+          {cur != null && cur >= lo && cur <= lo + span && <line x1={X(cur)} x2={X(cur)} y1="4" y2="76" stroke="#fff" strokeWidth="1" opacity=".6" />}
         </svg>
         <div data-ghost-readout="" style={{ minHeight: 34, padding: "4px 4px 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, fontVariantNumeric: "tabular-nums" }}>
           {cur == null ? <span style={{ color: C.dim }}>{tl("ghost.hint", "Tocca o scorri sul grafico per leggere i valori in quel punto.")}</span> : <>

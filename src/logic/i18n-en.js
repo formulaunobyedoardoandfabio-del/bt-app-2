@@ -211,6 +211,8 @@ const STR = {
   "acc.social-other": "To delete the account, confirm with the same method you log in with (Google or GitHub).",
   // 26/12 Ghost Lap: telemetria a tutto schermo
   "ghost.expand_aria": "Full-screen telemetry",
+  "ghost.zoom_in": "Zoom in on the telemetry",
+  "ghost.zoom_out": "Zoom out of the telemetry",
   "ghost.expand": "OPEN FULL TELEMETRY",
   "ghost.full_aria": "Full-screen telemetry: {a} vs {b} · {place}",
   "ghost.full_title": "{a} vs {b} · {place}",
