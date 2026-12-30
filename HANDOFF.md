@@ -2556,3 +2556,7 @@ Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza
   Verified: unit delta-points 6/0; e2e run173-classifica-bt 3/0, run153 3/0, run15 18/0 (2 saltati come prima).
 - 30/12 (Edoardo): Ghost Lap, zoom della telemetria (grafici velocità e distacco) con due dita sul grafico o coi tasti − e + sopra il riquadro (1×-8×, zk/zc in GhostLap; il tratto visibile è [lo, lo + span], linee tagliate con clipPath, curve e cursore solo dentro il tratto). Non fatto: lo stesso nella diretta della gara.
   Verified: run174-ghost-zoom 2/0, run164 14/0, run130 3/0, run21 5/0, unit lang 10/0.
+
+- 30/12 16:40: Classifica B&T a schede (DeltaPoints.jsx): la principale resta intera (numero di posizione, nomi più larghi),
+  sotto due schede AltCard (costanza oro, coppie turchese) coi primi 3 e "Vedi tutti" (data-dp-more) che apre la lista
+  intera. Logo B&T centrato nella capsula. run173 controlla primi 3, apertura e nomi non tagliati. Non pubblicato.

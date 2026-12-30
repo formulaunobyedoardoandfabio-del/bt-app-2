@@ -11,19 +11,44 @@ const posIt = v => (v == null ? "n.d." : "P" + String(v).replace(".", ","));
 
 const fmt1 = n => n.toFixed(1).replace(".", ",");
 
+// 30/12 (Edoardo): ogni classifica alternativa è una scheda sua sotto la Classifica B&T: nome, cosa misura, i primi 3
+// con la barra, e "Vedi tutti" apre la lista completa lì sotto (niente schermate nuove). Solo dati calcolati dalle gare.
+function AltCard({ id, kind, title, desc, rows, rowAttr, open, onToggle }) {
+  const shown = open ? rows : rows.slice(0, 3);
+  return (
+    <section className={"dp dp-alt " + kind} data-dp-alt={id} aria-labelledby={"dpAlt-" + id}>
+      <h3 id={"dpAlt-" + id}>{title}</h3>
+      <p className="dp-sub">{desc}</p>
+      <ol className="dp-al" id={"dpAltList-" + id}>
+        {shown.map((r, i) => (
+          <li key={r.key} {...{ [rowAttr]: r.key }}>
+            <span className="dp-p">{i + 1}</span>
+            <span className="dp-an"><b>{r.name}</b><em>{r.sub}</em></span>
+            <span className="dp-ab" aria-hidden="true"><i style={{ transform: `scaleX(${Math.max(0.04, r.k)})` }} /></span>
+            <b className="dp-av">{r.v}</b>
+          </li>
+        ))}
+      </ol>
+      {rows.length > 3 && <button type="button" className="dp-more" data-dp-more={id} aria-expanded={open} aria-controls={"dpAltList-" + id} onClick={onToggle}>{open ? "Mostra solo i primi 3" : `Vedi tutti (${rows.length})`}</button>}
+    </section>
+  );
+}
+
 export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, shortOf = nameOf, teamName = t => t, theme }) {
-  const [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
+  const [openAlt, setOpenAlt] = useState(null), [tier, setTier] = useState("all"), [withDnf, setWithDnf] = useState(true), [sel, setSel] = useState(null);
   const entries = useMemo(() => D.entriesFromRounds(rounds, { season, teamOf, tiers }), [rounds, season, teamOf, tiers]);
   const rows = useMemo(() => D.summarize(entries, { includeDnf: withDnf, tier }), [entries, withDnf, tier]);
   const cons = useMemo(() => D.consistency(entries), [entries]), pairs = useMemo(() => D.partnership(entries), [entries]);
+  const cMax = Math.max(0, ...cons.map(r => r.spread)), pMax = Math.max(0, ...pairs.map(r => r.points));
   if (!entries.length) return null;
   const hasTiers = Object.keys(tiers || {}).length > 0;
   const max = Math.max(1, ...rows.map(r => Math.abs(r.total_delta_pts)));
   const selIdx = rows.findIndex(r => r.driver === sel), cur = selIdx >= 0 ? rows[selIdx] : null;
   const name = id => nameOf(id) || id;
   return (
-    <section className="dp" data-delta-points="" aria-labelledby="dpTitle" style={{ "--dp-card": theme.card, "--dp-border": theme.border, "--dp-text": theme.text, "--dp-muted": theme.muted, "--dp-faint": theme.dim, "--dp-chip": "rgba(255,255,255,.08)", "--dp-gold": theme.gold, "--dp-font": "inherit" }}>
+    <div className="dp-wrap" style={{ "--dp-card": theme.card, "--dp-border": theme.border, "--dp-text": theme.text, "--dp-muted": theme.muted, "--dp-faint": theme.dim, "--dp-chip": "rgba(255,255,255,.08)", "--dp-gold": theme.gold, "--dp-font": "inherit" }}>
       <style>{DP_CSS}</style>
+      <section className="dp" data-delta-points="" aria-labelledby="dpTitle">
       <div className="dp-h"><h3 id="dpTitle">Classifica B&amp;T</h3><span>{season}</span></div>
       <p className="dp-sub">Punti guadagnati o persi in gara rispetto alla griglia di partenza, su {new Set(entries.map(e => e.round)).size} gare.</p>
       <div className="dp-f">
@@ -34,12 +59,12 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
       </div>
       <div className="dp-chart" role="list" aria-label="Punti guadagnati o persi per pilota" style={{ height: rows.length * ROW_H }}>
         <span className="dp-zero" aria-hidden="true" />
-        {rows.map(r => {
+        {rows.map((r, i) => {
           const v = r.total_delta_pts, k = Math.abs(v) / max;
           return (
             <button key={r.driver} type="button" role="listitem" className="dp-row" data-dp-row={r.driver} data-dp-value={v} aria-label={`${name(r.driver)}: ${D.signed(v)} punti`}
               onMouseEnter={() => setSel(r.driver)} onMouseLeave={() => setSel(null)} onFocus={() => setSel(r.driver)} onBlur={() => setSel(null)} onClick={() => setSel(s => (s === r.driver ? null : r.driver))}>
-              <span className="dp-n">{shortOf(r.driver) || r.driver}</span>
+              <span className="dp-p" aria-hidden="true">{i + 1}</span><span className="dp-n">{shortOf(r.driver) || r.driver}</span>
               <span className="dp-bars" aria-hidden="true"><i className={v >= 0 ? "pos" : "neg"} style={{ transform: `scaleX(${k})` }} /></span>
               <b className={"dp-v" + (v > 0 ? " pos" : v < 0 ? " neg" : "")}>{D.signed(v)}</b>
             </button>
@@ -56,21 +81,18 @@ export default function DeltaPoints({ rounds, season, teamOf, tiers, nameOf, sho
       </div>
       {!rows.length && <p className="dp-sub">Nessun pilota con questi filtri.</p>}
       <div className="dp-leg" aria-hidden="true"><span className="pos">Rimonte e passo gara</span><span className="neg">Forte al sabato, sfortuna o errori</span></div>
-      {cons.length > 0 && <details className="dp-info" data-dp-cons="">
-        <summary>Classifica della costanza</summary>
-        <p>Chi arriva sempre più o meno nello stesso posto. Scarto medio dei piazzamenti nelle gare finite (almeno 3): più è basso, più è costante.</p>
-        <ol className="dp-list">{cons.map(r => <li key={r.driver} data-dp-cons-row={r.driver}><span>{shortOf(r.driver) || r.driver}</span><b>±{fmt1(r.spread)}</b><em>media {posIt(r.avg)} · {r.races} gare</em></li>)}</ol>
-      </details>}
-      {pairs.length > 0 && <details className="dp-info" data-dp-pairs="">
-        <summary>Coppie perfette</summary>
-        <p>Le scuderie per punti veri dei due piloti sommati. Lo scarto dice quanto sono vicini i loro arrivi medi: più è basso, più la coppia è alla pari.</p>
-        <ol className="dp-list">{pairs.map(r => <li key={r.team} data-dp-pair-row={r.team}><span>{teamName(r.team) || r.team}</span><b>{r.points} pt</b><em>{r.gap == null ? "un solo pilota con gare finite" : "scarto " + fmt1(r.gap) + " posizioni"}</em></li>)}</ol>
-      </details>}
       <details className="dp-info" data-dp-info="">
         <summary>Perché chi parte davanti va spesso sotto lo zero</summary>
         <p>La scala dei punti non è lineare: chi parte 1° vale già 25 punti, quindi può guadagnare al massimo 0 e perdere fino a 25 con un ritiro. Chi parte 11° o più indietro parte da 0: può solo guadagnare. I primi della griglia hanno poco margine in positivo e tanto rischio in negativo.</p>
       </details>
-    </section>
+      </section>
+      {cons.length > 0 && <AltCard id="cons" kind="gold" open={openAlt === "cons"} onToggle={() => setOpenAlt(o => (o === "cons" ? null : "cons"))}
+        title="Classifica della costanza" desc="Chi arriva sempre più o meno nello stesso posto. Scarto medio dei piazzamenti nelle gare finite (almeno 3): più è basso, più è costante."
+        rows={cons.map(r => ({ key: r.driver, name: shortOf(r.driver) || r.driver, sub: "media " + posIt(r.avg) + " · " + r.races + " gare", k: cMax > 0 ? 1 - (r.spread / cMax) * 0.85 : 1, v: "±" + fmt1(r.spread) }))} rowAttr="data-dp-cons-row" />}
+      {pairs.length > 0 && <AltCard id="pairs" kind="teal" open={openAlt === "pairs"} onToggle={() => setOpenAlt(o => (o === "pairs" ? null : "pairs"))}
+        title="Coppie perfette" desc="Le scuderie per punti veri dei due piloti sommati. Sotto, quanto sono vicini i loro arrivi medi: più è basso, più la coppia è alla pari."
+        rows={pairs.map(r => ({ key: r.team, name: teamName(r.team) || r.team, sub: r.gap == null ? "un solo pilota con gare finite" : "scarto " + fmt1(r.gap) + " posizioni", k: pMax > 0 ? r.points / pMax : 0, v: r.points + " pt" }))} rowAttr="data-dp-pair-row" />}
+    </div>
   );
 }
 
@@ -79,6 +101,24 @@ const DP_CSS = `
 .dp-list li span{font-weight:700}
 .dp-list li b{margin-left:8px;font-variant-numeric:tabular-nums}
 .dp-list li em{margin-left:8px;color:var(--dp-muted);font-style:normal;font-size:11.5px}
+.dp-wrap{display:grid;gap:12px}
+.dp .dp-p{font-family:var(--dp-font);font-size:11px;font-weight:800;color:var(--dp-muted);font-variant-numeric:tabular-nums}
+.dp-alt{position:relative;overflow:hidden}
+.dp-alt::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--dp-acc)}
+.dp-alt.gold{--dp-acc:var(--dp-gold)}
+.dp-alt.teal{--dp-acc:#22D3B5}
+.dp-alt h3{margin:0 0 8px;font-size:15px;font-weight:900;font-style:italic;text-transform:uppercase;color:var(--dp-text)}
+.dp-al{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.dp-al li{display:grid;grid-template-columns:20px minmax(0,1fr) 30% 58px;align-items:center;gap:8px;min-height:36px}
+.dp-an{display:flex;flex-direction:column;min-width:0}
+.dp-an b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--dp-font);font-size:12.5px;font-weight:700;color:var(--dp-text)}
+.dp-an em{font-style:normal;font-family:var(--dp-font);font-size:11px;color:var(--dp-muted)}
+.dp-ab{position:relative;height:8px;border-radius:99px;background:var(--dp-chip);overflow:hidden}
+.dp-ab i{position:absolute;inset:0;border-radius:99px;background:var(--dp-acc);transform-origin:left center;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.dp-av{text-align:right;font-family:var(--dp-font);font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--dp-text)}
+.dp-more{margin-top:10px;width:100%;min-height:40px;border:1px solid var(--dp-border);border-radius:12px;background:transparent;font-family:var(--dp-font);font-size:12.5px;font-weight:800;color:var(--dp-text);cursor:pointer}
+.dp-more:focus-visible{outline:2px solid var(--dp-text);outline-offset:2px}
+@media (prefers-reduced-motion: reduce){.dp-ab i,.dp .dp-bars i{transition:none}}
 .dp{padding:14px;border-radius:18px;background:var(--dp-card);border:1px solid var(--dp-border)}
 .dp .dp-h{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
 .dp .dp-h h3{margin:0;font-size:16px;font-weight:900;font-style:italic;text-transform:uppercase;color:var(--dp-text)}
@@ -91,8 +131,8 @@ const DP_CSS = `
 .dp .dp-dnf{display:flex;align-items:center;gap:6px;min-height:32px;font-family:var(--dp-font);font-size:12px;font-weight:700;color:var(--dp-muted)}
 .dp .dp-dnf input{width:18px;height:18px;accent-color:#22D3B5}
 .dp .dp-chart{position:relative}
-.dp .dp-zero{position:absolute;top:0;bottom:0;left:calc(84px + (100% - 84px - 44px) / 2);width:1px;background:var(--dp-faint)}
-.dp .dp-row{display:grid;grid-template-columns:84px 1fr 44px;align-items:center;width:100%;height:${ROW_H}px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
+.dp .dp-zero{position:absolute;top:0;bottom:0;left:calc(132px + (100% - 132px - 44px) / 2);width:1px;background:var(--dp-faint)}
+.dp .dp-row{display:grid;grid-template-columns:20px 112px 1fr 44px;align-items:center;width:100%;height:${ROW_H}px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
 .dp .dp-row:focus-visible{outline:2px solid var(--dp-text);outline-offset:-2px;border-radius:6px}
 .dp .dp-n{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--dp-font);font-size:12px;font-weight:700;color:var(--dp-text);padding-right:6px}
 .dp .dp-bars{position:relative;height:14px}
@@ -102,7 +142,7 @@ const DP_CSS = `
 .dp .dp-v{text-align:right;font-family:var(--dp-font);font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--dp-text)}
 .dp .dp-v.pos{color:#22D3B5}
 .dp .dp-v.neg{color:#FF8A80}
-.dp .dp-tip{position:absolute;left:84px;right:44px;z-index:2;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:var(--dp-chip);border:1px solid var(--dp-border);box-shadow:0 6px 18px rgba(0,0,0,.45);font-family:var(--dp-font);font-size:12px;color:var(--dp-muted);pointer-events:none}
+.dp .dp-tip{position:absolute;left:132px;right:44px;z-index:2;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:var(--dp-chip);border:1px solid var(--dp-border);box-shadow:0 6px 18px rgba(0,0,0,.45);font-family:var(--dp-font);font-size:12px;color:var(--dp-muted);pointer-events:none}
 .dp .dp-tip b{color:var(--dp-text);font-size:13px}
 .dp .dp-tip em{font-style:normal;font-weight:700;color:var(--dp-gold)}
 .dp .dp-leg{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-family:var(--dp-font);font-size:11px;color:var(--dp-muted)}
