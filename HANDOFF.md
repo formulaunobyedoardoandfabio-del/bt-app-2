@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2027-01-02 by Claude (claude-opus-5-5)   Branch: tappa-3   (ultimo lavoro: "2/1/2027 tarda mattina" in State)
+Updated: 2027-01-02 by Claude (claude-opus-5-5)   Branch: tappa-3   (ultimo lavoro: "2/1/2027 pomeriggio" in State)
 
 ## Goal
 Tappa 3 della 2.0: "fai prima tutti gli easter egg e le nuove grafiche, poi vedo l'apk di prova e poi ci sono altre
@@ -11,6 +11,20 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 2/1/2027 pomeriggio, livelli e parole segnate (NON pubblicato: manca il via di Edoardo). Chi comincia = tipo di tifoso
+  "nuovo" o "matricola". Gli altri sport NON si fanno (detto da Edoardo).
+  - src/logic/level.js: 0 Primo giro, 1 Pilota, 2 Ingegnere. Parte dal tipo di tifoso, salvato in app2.lvl. Sale da solo
+    con Annulla (2 settimane con 8+ risposte e 80% giuste, o 3 settimane di uso senza toccare parole), scende solo con una
+    proposta; al massimo un cambio a settimana. A settimane e non a GP: così vale anche d'inverno. Le soglie sono stime,
+    da tarare. Scelta a mano: LevelSheet (Profilo → Quanto ti spiego, Race, Allenamento).
+  - Parole segnate fuori dalle Notizie: useGloss/Glossed e contesto Gloss in App.jsx (direzione gara, Insights, gomme,
+    titoli del Second Screen, pronostici). Ogni parola una volta per blocco. Solo con l'app in italiano. Nelle Notizie le
+    parole restano segnate a tutti, come prima. Non mettere Glossed dentro un bottone (le parole sono bottoni).
+  - Race a Primo giro: PlainLiveCard (src/logic/plain-live.js). GLOSS_SEE = "Guardalo adesso".
+  - Garage → Allenamento (src/garage/Allenamento.jsx, src/logic/term-quiz.js): domande dal glossario, niente punti. I
+    pronostici e il Pit Stop restano uguali per tutti, perché contano nelle classifiche.
+  - Promemoria semplici: ora dal livello 0, non più dal tipo di tifoso.
+  Prove: level.test, run178; run94 aggiornata (24 piastrelle).
 - 2/1/2027 tarda mattina, Diretta accanto e Onboard coi dati (Edoardo: "collegare F1 TV o Sky e scegliere cosa guardare della
   diretta... al posto della mappa o come una delle 4 funzioni... la telecamera Cockpit, helmet camera... più di una
   assieme"). Il video di F1 TV, Sky Go e NOW NON si può mettere in Sector 4 (DRM Widevine/PlayReady, condizioni F1 TV

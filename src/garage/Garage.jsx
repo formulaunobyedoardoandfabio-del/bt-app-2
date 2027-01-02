@@ -9,6 +9,7 @@ import BtWk from "../logic/bt-weekend";
 import * as PreGara from "../logic/pregara";
 import LiveSim from "../logic/live-sim";
 import CIRCUIT_INFO from "../data/circuit-info.json";
+import Allenamento from "./Allenamento";
 import GarageLente, { LENS_CSS, Swatch, useHold } from "./GarageLente";
 import { AeroCalc, BtWeekend, C, CIRCUIT_IDS, ClashTool, DRIVERS, F_BODY, F_HEAD, GameHeader, GhostLap, GuideTool, Headshot, Icon, LED_RED, OF1_SRC, PitStopGame, SILLY_SEATS, TEAMS, TIMING, TracksideScreen, alpha, driverById, driverCode, fmtDMY, fmtLapMs, fmtRome, fmtSec, ghostForNow, ghostInfo, ghostSessions, isDemoLive, isOf1Live, isRaceType, nowMs, raceStartMs, shortCircuit, sillyName, teamById, useBack, withBtData } from "../App";
 
@@ -593,9 +594,9 @@ const GARAGE_SECTIONS = [
 // Nome corto sulla piastrella (il nome intero è nel foglio, nell'elenco e per il lettore dello schermo).
 const LENS_SHORT = { ghost: "Ghost Lap", pitstop: "Pit Stop Challenge", strategy: "Tire Strategy Predictor", guide: "Guida 2D", silly: "Silly Season Predictor", setup: "Scanner dell'assetto", mates: "Compagni a confronto", clash: "Circuit Spec Clash", aero: "Drag vs Downforce", deg: "Degrado gomme", bluff: "Rilevatore di bluff", trackside: "Trackside", reaction: "Reaction Test 1v1", cutoff: "Quiz Cut-Off", crew: "Pit Stop Crew Challenge", telemetry: "Guess the Telemetry", delta: "Delta Time Trial", engineer: "Pilota & Ingegnere", stewards: "Tribunale dei Commissari", radar: "Setup Radar", attack: "B&T Time Attack", stint: "Stint Analyzer", telecronaca: "Telecronaca AI" };
 // Ordine nella lente, dal centro verso fuori: prima i giochi pronti, poi quelli in arrivo.
-const LENS_ORDER = ["ghost", "pitstop", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
+const LENS_ORDER = ["ghost", "pitstop", "train", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
 
-function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
+function GarageScreen({ level = 1, onTrain = null, onLevel = null, openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
   const [game, setGame] = useState(null);
   // 8/11 (Edoardo): la lista di prima a scelta (interruttore in alto a destra, scelta salvata su questo telefono).
   const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
@@ -609,6 +610,7 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
   useBack(!!game, back);   // tasto indietro: dallo strumento si torna al Garage
   useBack(!game && !!pick, closeSheet);
   if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
+  if (game === "train") return <Allenamento level={level} onDone={onTrain} onLevel={onLevel} onBack={back} />;   // 2/1/2027
   if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOfficial} onBack={back} />;
   if (game === "aero") return <AeroCalc races={races} onBack={back} />;
   if (game === "ghost") return <GhostLap sessionId={(ghostForNow(races, nowMs()) || ghostSessions()[0] || [])[0]} onBack={back} />;   // 26/12: la sessione scritta sulla piastrella
@@ -627,6 +629,7 @@ function GarageScreen({ openGame = null, onGameOpened = null, races, pitBest, on
     { id: "pitstop", sec: "giochi", title: "Pit Stop Challenge", sub: "Cambia le 4 gomme a tempo di record: obiettivo sotto i 2,0 secondi.", tag: pitBest != null ? `Il tuo record: ${fmtSec(pitBest)} s` : null },
     { id: "silly", sec: "giochi", title: "Silly Season Predictor", sub: "Mercato piloti 2027: indovina chi guiderà dove e fai punti quando arriva il comunicato.", tag: open ? `${open} ${open === 1 ? "previsione pubblicata" : "previsioni pubblicate"}` : "6 sedili ancora aperti" },
     { id: "aero", sec: "giochi", title: "Drag vs Downforce", sub: "Prepara la vettura per la pista del weekend: ala posteriore e altezza da terra.", tag: null },
+    { id: "train", sec: "giochi", title: "Allenamento", sub: "Leggi la spiegazione e trova la parola giusta: 8 domande, al tuo livello.", tag: null },
     { id: "setup", sec: "weekend", title: "Scanner dell'assetto", sub: "Prove libere vere: chi ha scaricato l'ala, chi cerca carico e chi ha già fatto la simulazione di gara.", tag: "Prove libere · dati veri" },
     { id: "strategy", sec: "weekend", title: "Tire Strategy Predictor", sub: "Disegna mescole e soste della prossima gara: punti contro la strategia del vincitore.", tag: stratTag },
     { id: "deg", sec: "weekend", title: "Degrado gomme", sub: "Quanto perde ogni gomma a ogni giro e quando arriva il crollo.", tag: live && live.type === "RACE" ? liveSrcLabel(live) : "Gare vere 2026" },

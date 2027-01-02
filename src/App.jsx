@@ -51,7 +51,9 @@ import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
 import { createLettera } from "./services/lettera";
 import { poleFromSession, gridWithPenalties } from "./logic/pole";
-import { findTerms, byId as glossaryById } from "./logic/glossary";
+import { findTerms, byId as glossaryById, isHard as glossaryHard, titleOf as glossaryTitle } from "./logic/glossary";
+import Level from "./logic/level";
+import PlainLive from "./logic/plain-live";
 import { local, IMG_REF, uploadImage, loadImage as loadStoredImage, dropImage, errLog, dbGet, dbSet, dbDelete } from "./services/firebase";
 import ErrLogMod from "./services/errlog";
 // 15/11 (codice 06): console, errori non presi e rete finiscono nel registro degli errori del telefono
@@ -3692,7 +3694,7 @@ function SocialSheet({ post, onClose }) {
   );
 }
 
-function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = null, adBusy = false, onTag, saved = false, onToggleSave, onShare, vote = null, onVote, fan = null }) {
+function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = null, adBusy = false, onTag, saved = false, onToggleSave, onShare, vote = null, onVote }) {
   const [zoomed, setZoomed] = useState(false);   // foto a tutto schermo, con lo zoom
   useBack(zoomed, () => setZoomed(false));
   const [gl, setGl] = useState(null);   // glossario al tocco: { id, el } con la parola toccata
@@ -3704,7 +3706,8 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [!!gl]);
-  const glSimple = fan === "matricola" || fan === "nuovo";   // per chi comincia, accanto al termine le parole semplici
+  const glCtx = React.useContext(Gloss);
+  const glSimple = glCtx.lv === 0;   // per chi comincia (2/1/2027: livello Primo giro), accanto al termine le parole semplici
   const glTerms = useMemo(() => (article.body && article.tr !== "en" ? findTerms(article.body) : []), [article.body, article.tr]);   // 20/12: il glossario è in italiano: niente sottolineature sul testo tradotto
   const photo = useImageSrc(article.image);       // foto salvata su Firebase (fsimg:) o link: finché non arriva, il riquadro B&T
   const locked = article.premium && !isPremium;
@@ -3769,7 +3772,7 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
                 const g = glossaryById(t.id), a = t.start - from, b = t.end - from;
                 if (a > at) parts.push(p.slice(at, a));
                 const word = p.slice(a, b);
-                parts.push(<button key={t.id} data-gl={t.id} aria-label={"Cos'è " + word} onClick={e => setGl({ id: t.id, el: e.currentTarget })} style={{ display: "inline", padding: 0, border: 0, background: "none", font: "inherit", color: "inherit", textDecoration: "underline dotted", textUnderlineOffset: 4, cursor: "pointer" }}>{word}</button>);
+                parts.push(<button key={t.id} data-gl={t.id} aria-label={"Cos'è " + word} onClick={e => { glCtx.tap(); setGl({ id: t.id, el: e.currentTarget }); }} style={{ display: "inline", padding: 0, border: 0, background: "none", font: "inherit", color: "inherit", textDecoration: "underline dotted", textUnderlineOffset: 4, cursor: "pointer" }}>{word}</button>);
                 if (glSimple) parts.push(<span key={t.id + "s"} data-gl-simple={t.id} style={{ fontSize: 12, color: C.muted }}> ({g.simple})</span>);
                 at = b;
               });
@@ -3796,17 +3799,87 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
   );
 }
 
+// 2/1/2027 (Edoardo: "è segnata e cliccando sopra compare una mini spiegazione"): le parole del glossario fuori dalle
+// Notizie (Race, Second Screen, pronostici). Gloss: lv = livello (0 tutte segnate, 1 solo le tecniche, 2 nessuna, ma si
+// toccano lo stesso), on = app in italiano (il glossario è in italiano), open(id, el) apre la scheda, tap() conta il tocco.
+const Gloss = React.createContext({ lv: 2, on: false, open: () => {}, tap: () => {} });
+// Dà una funzione che trasforma un testo in testo con le parole toccabili. Ogni parola una volta sola per chi la usa.
+function useGloss() {
+  const g = React.useContext(Gloss), seen = new Set();
+  return text => {
+    if (!g.on || typeof text !== "string") return text;
+    const parts = []; let at = 0;
+    findTerms(text).forEach(t => {
+      if (seen.has(t.id)) return;
+      seen.add(t.id);
+      const word = text.slice(t.start, t.end), mark = g.lv === 0 || (g.lv === 1 && glossaryHard(t.id));
+      if (t.start > at) parts.push(text.slice(at, t.start));
+      parts.push(<button key={t.id} type="button" data-term={t.id} data-term-mark={mark ? "" : undefined} aria-label={"Cos'è " + word} onClick={e => { if (e.stopPropagation) e.stopPropagation(); g.open(t.id, e.currentTarget); }}
+        style={{ display: "inline", padding: "6px 0", margin: "-6px 0", border: 0, background: "none", font: "inherit", letterSpacing: "inherit", color: "inherit", textDecoration: mark ? "underline dotted" : "none", textUnderlineOffset: 3, cursor: "pointer" }}>{word}</button>);
+      at = t.end;
+    });
+    if (!parts.length) return text;
+    if (at < text.length) parts.push(text.slice(at));
+    return parts;
+  };
+}
+function Glossed({ text }) { return <>{useGloss()(text)}</>; }
+
+// Livello Primo giro: la sessione in corso raccontata a parole (src/logic/plain-live.js), sotto la scheda della diretta.
+function PlainLiveCard({ st, favId, onLevel }) {
+  const g = useGloss();
+  const list = PlainLive.lines(st, { favId, nameOf: id => { const d = driverById(id), c = st.cars.find(x => x.id === id); return d ? d.full : (c && c.code) || id; } });
+  if (!list.length) return null;
+  return (
+    <section data-plain-live="" aria-labelledby="plainLiveT" style={{ margin: "0 16px 14px", padding: "14px 16px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
+      <h2 id="plainLiveT" style={{ margin: "0 0 8px", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 16, color: C.text }}>Cosa succede adesso</h2>
+      {list.map((l, i) => <p key={i} data-plain-line="" style={{ margin: "0 0 6px", fontFamily: F_BODY, fontSize: 14.5, lineHeight: 1.5, color: C.text }}>{g(l)}</p>)}
+      <button className="press" data-plain-level="" onClick={onLevel} style={{ minHeight: 44, padding: 0, background: "none", border: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: C.muted, textDecoration: "underline", textUnderlineOffset: 3 }}>Cambia quanto ti spiego</button>
+    </section>
+  );
+}
+
+// Scelta del livello: a mano, oppure "cambia da solo" (src/logic/level.js). Si apre da Profilo, Race e Allenamento.
+function LevelSheet({ lv, auto, onPick, onAuto, onClose }) {
+  useBack(true, onClose);
+  return (
+    <div data-level-sheet="" role="dialog" aria-modal="true" aria-labelledby="levelT" onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "absolute", inset: 0, zIndex: 660, background: "rgba(0,0,0,.66)", display: "flex", alignItems: "flex-end" }}>
+      <div style={{ width: "100%", maxHeight: "90%", overflowY: "auto", boxSizing: "border-box", background: "#111114", borderTop: "1px solid rgba(255,255,255,.12)", borderRadius: "24px 24px 0 0", padding: "18px 16px calc(env(safe-area-inset-bottom, 0px) + 20px)" }}>
+        <h2 id="levelT" style={{ margin: "0 0 4px", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 20, color: C.text }}>Quanto ti spiego</h2>
+        <p style={{ margin: "0 0 14px", fontFamily: F_BODY, fontSize: 13.5, lineHeight: 1.45, color: C.muted }}>Cambiano le spiegazioni e la difficoltà di Allenamento. Tutte le funzioni restano uguali.</p>
+        <div role="radiogroup" aria-labelledby="levelT" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {Level.LEVELS.map((l, i) => (
+            <button key={l.id} className="press" role="radio" aria-checked={lv === i ? "true" : "false"} data-level={l.id} onClick={() => onPick(i)} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 64, padding: "10px 14px", borderRadius: 14, textAlign: "left", background: lv === i ? alpha(C.accentInk, .14) : "rgba(255,255,255,.04)", border: `1.5px solid ${lv === i ? C.accentInk : C.border}` }}>
+              <span aria-hidden="true" style={{ width: 20, height: 20, boxSizing: "border-box", borderRadius: "50%", border: `${lv === i ? 6 : 2}px solid ${lv === i ? C.accentInk : C.dim}`, flexShrink: 0 }} />
+              <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontFamily: F_HEAD, fontSize: 15.5, color: C.text }}>{l.name}</b><span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.4, color: C.muted }}>{l.sub}</span></span>
+            </button>
+          ))}
+        </div>
+        <div data-level-auto="" style={{ display: "flex", alignItems: "center", gap: 12, margin: "14px 0" }}>
+          <span style={{ flex: 1 }}><b style={{ display: "block", fontFamily: F_HEAD, fontSize: 14.5, color: C.text }}>Cambia da solo</b><span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.4, color: C.muted }}>Sale quando vai bene, al massimo una volta a settimana. Per scendere te lo chiedo prima.</span></span>
+          <Toggle on={auto} onChange={onAuto} label="Cambia da solo" />
+        </div>
+        <button className="press" onClick={onClose} style={{ width: "100%", minHeight: 48, borderRadius: 14, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 15, color: "#fff" }}>Fatto</button>
+      </div>
+    </div>
+  );
+}
+
+// "Guardalo adesso": durante la diretta la scheda della parola porta nella parte di Race dove succede.
+const GLOSS_SEE = { "pit-stop": "gomme", mescola: "gomme", degrado: "gomme", soft: "gomme", medium: "gomme", hard: "gomme", stint: "gomme", undercut: "gomme", overcut: "gomme", distacco: "classifica", sorpasso: "classifica", doppiaggio: "classifica", settori: "classifica", "safety-car": "messaggi", vsc: "messaggi", "bandiera-rossa": "messaggi", "bandiera-gialla": "messaggi", "direzione-gara": "messaggi", "track-limits": "messaggi" };
+
 // Glossario al tocco: foglio dal basso con il termine e la spiegazione. Nessuna animazione.
-function GlossarySheet({ term, onClose }) {
+function GlossarySheet({ term, onClose, onSee = null, z = 560 }) {
   const btn = useRef(null);
   useEffect(() => { if (btn.current) btn.current.focus(); }, []);
   return (
-    <div data-gl-sheet={term.id} role="dialog" aria-modal="true" aria-label={term.words[0]} onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 560, display: "flex", alignItems: "flex-end" }}>
+    <div data-gl-sheet={term.id} role="dialog" aria-modal="true" aria-label={glossaryTitle(term)} onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: z, display: "flex", alignItems: "flex-end" }}>
       <div style={{ width: "100%", boxSizing: "border-box", background: "#111114", borderTop: "1px solid rgba(255,255,255,.12)", borderRadius: "24px 24px 0 0", padding: "10px 20px 22px" }}>
         <div aria-hidden="true" style={{ margin: "0 auto 12px", width: 40, height: 5, borderRadius: 3, background: "rgba(255,255,255,.22)" }} />
-        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text }}>{term.words[0]}</div>
+        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text }}>{glossaryTitle(term)}</div>
         <div style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, margin: "2px 0 10px" }}>In parole semplici: {term.simple}</div>
         <p style={{ fontFamily: F_BODY, fontSize: 14.5, color: "#D8D8DA", lineHeight: 1.65, margin: "0 0 16px" }}>{term.text}</p>
+        {onSee && <button className="press" data-gl-see="" onClick={onSee} style={{ width: "100%", padding: "12px 0", marginBottom: 8, borderRadius: 12, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: C.text }}>Guardalo adesso</button>}
         <button ref={btn} className="press" onClick={onClose} style={{ width: "100%", padding: "12px 0", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: "#fff" }}>Chiudi</button>
       </div>
     </div>
@@ -4907,6 +4980,7 @@ function MiniPitBoard({ st, driverId, onOpen, onClose, onEgg }) {
 
 // Messaggi della direzione gara, dal più recente.
 function RaceControlList({ messages }) {
+  const gl = useGloss();
   // Colori dei messaggi: quelli del simulatore in italiano, quelli veri di OpenF1 in inglese (come li scrive la FIA).
   const tone = m => /RITIRATO|SQUALIFICA|RETIRED|DISQUALIFIED/.test(m.text) ? "#FF5A5F" : /ROSSA|RED FLAG/.test(m.text) ? FLAG_UI.red.color : /GIALLA|SAFETY CAR|YELLOW/.test(m.text) ? FLAG_UI.yellow.color : /PENALITÀ|PENALTY/.test(m.text) ? "#FF8A1F"
     : /INVESTIGA|INCIDENTE|INCIDENT|NOTED/.test(m.text) ? "#FFB35C" : /DRS|BLU|BLUE/.test(m.text) ? TIMING.pit : /LIBERA|VERDE|RIPRESA|CLEAR|GREEN/.test(m.text) ? TIMING.green : C.dim;
@@ -4919,7 +4993,7 @@ function RaceControlList({ messages }) {
           <span style={{ width: 3, borderRadius: 2, background: tone(m), flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.dim, marginBottom: 3, fontVariantNumeric: "tabular-nums" }}>{m.time}{m.lap ? ` · giro ${m.lap}` : ""}</div>
-            <div style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12.5, color: C.text, lineHeight: 1.4 }}>{m.text}</div>
+            <div style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12.5, color: C.text, lineHeight: 1.4 }}>{gl(m.text)}</div>
           </div>
         </div>
       ))}
@@ -5402,7 +5476,7 @@ const InsName = ({ id, code, compact }) => (
 );
 const InsLabel = ({ children, compact }) => <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: compact ? 8.5 : 9.5, letterSpacing: .6, color: INS.label, textAlign: "center", whiteSpace: "nowrap" }}>{children}</div>;
 const InsValue = ({ children, compact, color = "#fff" }) => <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: compact ? 13 : 17, color, textAlign: "center", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{children}</div>;
-const InsEmpty = ({ children }) => <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>{children}</p>;
+const InsEmpty = ({ children }) => <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>{typeof children === "string" ? <Glossed text={children} /> : children}</p>;
 const fmtS = v => v.toFixed(3) + "s";
 
 // variant: "full" (pagina Race e schede), "compact" (grafica del Second Screen), "ticker" (solo titolo e fascia,
@@ -5705,7 +5779,7 @@ function SsCard({ id, title, children, action, attrs }) {
   return (
     <div data-ss-widget={id} {...(attrs || {})} style={{ height: "100%", display: "flex", flexDirection: "column", padding: "7px 9px 8px", borderRadius: 12, background: "rgba(24,24,28,.92)", border: `1px solid ${C.border}`, overflow: "hidden", minHeight: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, flexShrink: 0 }}>
-        <span data-ss-title="" style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 9, letterSpacing: .6, color: C.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</span>
+        <span data-ss-title="" style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 9, letterSpacing: .6, color: C.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><Glossed text={title} /></span>
         {action}
         {!action && <span aria-hidden="true" style={{ display: "inline-flex", opacity: .5 }}><Icon name="chevron" size={10} color={C.dim} /></span>}
       </div>
@@ -8771,7 +8845,8 @@ function EndSpy({ onEnd }) {
   }, []);
   return <div ref={ref} data-end-spy="" aria-hidden="true" style={{ height: 1 }} />;
 }
-function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null, onWatch = null, onOnboard = null }) {
+function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null, onWatch = null, onOnboard = null, onLevel = null, ask = null }) {
+  const glLv = React.useContext(Gloss).lv;   // 2/1/2027: livello di spiegazione
   const [pitOpen, setPitOpen] = useState(null);   // 1/11 notte: pilota con le gomme dei pit aperte (scheda Gomme)
   const [trophyPage, setTrophyPage] = useState(false);   // 8/11: pagina dei B&T Trophies
   useBack(trophyPage, () => setTrophyPage(false));
@@ -8806,6 +8881,13 @@ function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonE
   const done = races.filter(r => r.status === "CONCLUSA").length;
   const card = { margin: "0 16px 16px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" };
   useEffect(checkBoard, [curTab, !!st]);
+  // "Guardalo adesso" dalla scheda di una parola: apre la parte giusta e ci scorre.
+  useEffect(() => {
+    if (!ask) return undefined;
+    setTab(ask.tab);
+    const t = setTimeout(() => { const el = scRef.current && scRef.current.querySelector("[data-race-tab]"); if (el) el.scrollIntoView({ block: "start" }); }, 120);
+    return () => clearTimeout(t);
+  }, [ask]);
   const calcEv = calcEvents(races, nowMs());
   // Muretto dei tifosi: pausa in corso (Safety Car, VSC, rossa) e ultima pausa finita in cui hai giocato.
   const pwT = st && pitWall ? st.t : null;
@@ -8857,6 +8939,7 @@ function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonE
         </div>
       </div>
       )}
+      {st && liveRace && glLv === 0 && <PlainLiveCard st={st} favId={favDriver} onLevel={onLevel} />}
       {onSeasonMap && <MapButton attr={{ "data-season-map-open": "" }} label="Mappa della stagione" sub={`I ${races.length} Gran Premi sul globo · ${done} corsi`} onClick={onSeasonMap} />}
       {!st && realLive && of1 && of1.raceId === realLive.id && of1.status !== "idle" && of1.status !== "ok" && <Of1Status of1={of1} standings={standings} onRefresh={onOf1Refresh} />}
       {st && liveRace && st.type === "RACE" && <DotdCard st={st} race={liveRace} vote={dotdVote || {}} onVote={onDotdVote} demo={isDemoLive(live)} />}
@@ -8938,6 +9021,7 @@ function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonE
       {curTab === "gomme" && st && !(proOk || proUnlocked.includes("gomme")) && <ProLockCard what="gomme" hint={proHint && proHint("gomme")} onAd={onProAd} onPremium={onPremium} busy={proBusy} />}
       {curTab === "gomme" && (!st || proOk || proUnlocked.includes("gomme")) && (
         <div data-tyres="" style={{ ...card, padding: "4px 0" }}>
+          {st && glLv < 2 && <p data-tyres-help="" style={{ margin: 0, padding: "12px 16px", borderBottom: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 13, color: C.muted, lineHeight: 1.5 }}><Glossed text="Ogni gomma ha una mescola: più è morbida, più va forte e più in fretta arriva il degrado. Il numero dice da quanti giri è montata." /></p>}
           {!st && <p data-tyres-empty="" style={{ margin: 0, padding: 16, fontFamily: F_BODY, fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>{TYRES_EMPTY}</p>}
           {st && st.cars.map((c, i) => { const d = driverById(c.id), laps = c.tyreAge != null ? `${c.tyreAge} ${c.tyreAge === 1 ? "giro" : "giri"}` : "–"; return (
             <div key={c.id} data-tyre-row={c.id} style={{ padding: "11px 16px", borderBottom: i < st.cars.length - 1 ? `1px solid ${C.divider}` : "none" }}>
@@ -10236,6 +10320,8 @@ const APP_TOUR = [
 const BT_LOGO_W = "data:image/png;base64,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";
 
 const CHANGELOG = [
+  { date: "2/1", title: "Parole difficili spiegate al tocco in Race e nel Second Screen", tag: "Nuovo", go: { tab: "race" } },
+  { date: "2/1", title: "Allenamento: impara le parole delle gare, al tuo livello", tag: "Nuovo", go: { tab: "garage" } },
   { date: "2/1", title: "Diretta accanto: F1 TV, Sky Go o NOW nell'altra metà dello schermo", tag: "Nuovo", go: { tab: "race" } },
   { date: "2/1", title: "Onboard coi dati del pilota che scegli, in Race e nel Second Screen", tag: "Nuovo", go: { tab: "race" } },
   { date: "2/1", title: "Notifiche più semplici e meno insistenti, con la pausa", tag: "Nuovo", go: { view: "notifiche" } },
@@ -12681,6 +12767,7 @@ const USER_INIT = {
   pubHide: {},   // 22/11: campi del profilo pubblico nascosti agli altri (follow, fan, team, driver: true = nascosto)
   autoLeagues: [],   // 14/11: leghe in cui l'app ti ha già messo da sola (una volta per account: la lega B&T)
   lang: "auto",   // 27/12: lingua dell'app (src/logic/lang.js)
+  lvl: Level.INIT,   // 2/1/2027: livello di spiegazione (src/logic/level.js)
   look: { icon: "classica", boot: "pit" },   // 22/11: icona dell'app e animazione d'avvio
 };
 // 14/11 (Edoardo): "tutti gli utenti in automatico nella lega B&T". Codice della lega che esiste già.
@@ -13935,12 +14022,13 @@ function App() {
   // ── Dati personali dell'account: si leggono all'accesso e si salvano 800 ms dopo ogni modifica ──
   // (users/<email>.app2). Per l'ospite restano in memoria.
   const [userEmail, setUserEmail] = useState(null);
+  const [lvl, setLvl] = useState(USER_INIT.lvl);   // 2/1/2027: livello di spiegazione
   const userEmailRef = useRef(null);
   const userReady = useRef(false);   // dati dell'account letti: da qui in poi le modifiche si salvano
   const userSnap = useRef({});       // ultimo valore letto o salvato di ogni dato (JSON): si manda solo quello che cambia
   const langPref = useSyncExternalStore(Lang.subscribePref, Lang.pref, Lang.pref);   // 27/12: la lingua segue l'account
   const userVals = { saved, favTeam, favDriver, notifPrefs, votes, squad, squadBase, freeTransfers, predAnswers, sillyPreds, stratPreds, pitBest, wxGuess, ratings, dotd, notifSeenAt,
-    theme, sounds, haptics, helmet, hidden, trophies, premium, squadLog, leagues: leagueCodes, holidays: holidaysOn, swipe, autoLeagues, promo: promoMine, pubHide, look, lang: langPref };
+    theme, sounds, haptics, helmet, hidden, trophies, premium, squadLog, leagues: leagueCodes, holidays: holidaysOn, swipe, autoLeagues, promo: promoMine, pubHide, look, lang: langPref, lvl };
   const userValsRef = useRef(userVals);
   userValsRef.current = userVals;
   const userSet = { pubHide: v => setPubHide(v && typeof v === "object" && !Array.isArray(v) ? v : {}), saved: setSaved, favTeam: setFavTeam, favDriver: setFavDriver, notifPrefs: setNotifPrefs, votes: setVotes, squad: setSquad, squadBase: setSquadBase,
@@ -13953,7 +14041,7 @@ function App() {
     trophies: v => setTrophies(cleanTrophies(v)), premium: v => setPremium(cleanPremium(v)),
     squadLog: v => setSquadLog(FantaSeason.cleanLog(v).slice(-80)), leagues: v => setLeagueCodes(Array.isArray(v) ? v.filter(c => /^BT-[A-Z0-9]{4,6}$/.test(c)).slice(0, 10) : []),
     autoLeagues: v => setAutoLeagues(Array.isArray(v) ? v.filter(c => /^BT-[A-Z0-9]{4,6}$/.test(c)).slice(0, 10) : []),
-    promo: v => setPromoMine(BtPromo.cleanUserPromo(v)), look: v => setLook(cleanLook(v)), lang: v => Lang.adopt(v) };
+    promo: v => setPromoMine(BtPromo.cleanUserPromo(v)), look: v => setLook(cleanLook(v)), lang: v => Lang.adopt(v), lvl: v => setLvl(Level.clean(v)) };
   // Dati dell'account arrivati (per quale email): finché non arrivano, il colore dell'app resta quello del telefono.
   const [userLoaded, setUserLoaded] = useState(null);
   // 13/11 (accesso lento): seed = app2 del profilo che l'accesso ha appena letto; con quello non si rilegge users/<email>.
@@ -14611,6 +14699,41 @@ function App() {
   const toastBody = t => typeof t === "string" ? t : <>{t.msg}<button type="button" className="toast-act" data-toast-act="" onClick={() => { t.action.run(); setToast(null); fx.play("tick"); }}>{t.action.label}</button></>;
 
   const goTab = (t) => { setTab(t); setView("tab"); };
+  // 2/1/2027: livello di spiegazione (src/logic/level.js). Si salva nell'account; l'ospite lo tiene finché l'app è aperta.
+  const [levelOpen, setLevelOpen] = useState(false);
+  const [raceAsk, setRaceAsk] = useState(null);      // { tab }: "Guardalo adesso" apre quella parte di Race
+  const [term, setTerm] = useState(null);            // parola toccata fuori dalle Notizie: { id, el }
+  const myLv = Level.current(lvl, aboutMe && aboutMe.fan);
+  const lvReady = guest || (!!userEmail && userLoaded === userEmail);
+  const lvNote = what => { if (lvReady) setLvl(v => Level.note(v, what, nowMs())); };
+  const lvMove = to => setLvl(v => Level.move(v, to, nowMs()));
+  const closeTerm = () => setTerm(t => { if (t && t.el && t.el.isConnected) setTimeout(() => t.el.focus({ preventScroll: true }), 0); return null; });
+  useBack(!!term, closeTerm);
+  useEffect(() => {
+    if (!term) return undefined;
+    const k = e => { if (e.key === "Escape") closeTerm(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [!!term]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const glossOn = useLang() === "it";
+  const gloss = { lv: myLv, on: glossOn, tap: () => lvNote({ taps: 1 }), open: (id, el) => { lvNote({ taps: 1 }); setTerm({ id, el }); } };
+  const lvSeen = lvReady && ((view === "tab" && tab === "race" && !!live) || view === "article");   // posti con parole segnate
+  useEffect(() => { if (lvSeen) lvNote({ seen: true }); }, [lvSeen]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const lvPlan = lvReady ? Level.decide(lvl, aboutMe && aboutMe.fan, nowMs()) : null;
+  const lvKey = lvPlan && view === "tab" ? lvPlan.kind + lvPlan.to : "";
+  useEffect(() => {
+    if (!lvKey) return undefined;
+    const was = myLv, { kind, to } = lvPlan, name = Level.LEVELS[to].name;
+    const t = setTimeout(() => {   // dopo gli avvisi dell'avvio e del gesto appena fatto
+      if (kind === "up") lvMove(to); else setLvl(v => Level.decline(v, nowMs()));   // proposta fatta: non torna per 4 settimane
+      setToast(kind === "up"
+        ? { msg: `Passi a ${name}: ti spiego un po' meno`, action: { label: "Annulla", run: () => lvMove(was) } }
+        : { msg: "Vuoi che ti spieghi di più?", action: { label: "Sì", run: () => { lvMove(to); setTimeout(() => showToast(`Ora sei a ${name}`), 60); } } });
+      clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setToast(null), 7000);
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [lvKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Swipe tra le schede (G29): solo con la barra in basso (view "tab"). Col dito gli eventi touch, col mouse i pointer
   // events; il gesto non parte dagli elementi con gesti propri (ownGesture) e lo decide classifySwipe (src/logic/gesture.js).
   // 25/10: durante il gesto la pagina segue il dito (dragFollow) e ai lati compare la scheda accanto (TabPeek); col tocco
@@ -15113,6 +15236,7 @@ function App() {
     setPredAnswers(a => ({ ...a, [q.id]: v }));
     remFantaTouch.current = true;   // 2/1/2027: un gesto vero (non i dati che arrivano all'avvio)
     if (!predAnswers[q.id]) psBump("pred");
+    if (hist) lvNote({ tot: 1, ok: BtLogic.predictionCorrect(q, v) ? 1 : 0 });
     showToast(hist ? (BtLogic.predictionCorrect(q, v) ? "Giusto! +1 punto FantaF1" : "Risposta sbagliata") : "Previsione salvata");
   };
   const readAll = () => {
@@ -15802,7 +15926,7 @@ function App() {
   // 2/1/2027 (Edoardo: "il primo problema sono gli utenti che non sanno molto di F1", "non opprimere l'utente"): chi
   // comincia legge promemoria che spiegano; il pronostico si chiede solo se manca; Parc fermé 2 ore prima solo se manca
   // qualcosa; Bentornato dopo 7 giorni; primo GP della stagione; pausa, uno a settimana e tipi spenti perché ignorati.
-  const remSimple = !!(aboutMe && (aboutMe.fan === "matricola" || aboutMe.fan === "nuovo"));
+  const remSimple = myLv === 0;   // 2/1/2027: dal livello (parte dal tipo di tifoso)
   const remPreds = psRace ? allPredictions.filter(q => q && q.raceId === psRace.id && !q.off && q.kind !== "history") : [];
   const remAnswered = q => predAnswers[q.id] != null && predAnswers[q.id] !== "";
   const remPredsLeft = remPreds.length ? remPreds.filter(q => !remAnswered(q)).reduce((m, q) => ({ ...m, [q.about]: (m[q.about] || 0) + 1 }), {}) : undefined;   // per sessione: ognuno si chiude all'inizio della sua
@@ -16458,7 +16582,7 @@ function App() {
   };
 
   let body;
-  if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} fan={aboutMe && aboutMe.fan} />;
+  if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} />;
   else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} onMap={(id, title) => setMapSheet({ mode: "circuito", circuitId: id, title })} />;
   else if (view === "adminLock" || view === "hack") body = <HackTerminal onPromo={redeemPromo} custom={termCodes}onPublish={() => { setAdminTab("NEWS"); setAdminUnlocked(true); setView("admin"); }} onReset={forceReset} onNotify={notifyTest} onEmergency={toggleEmergency} isAdmin={!!account && Account.isAdmin()} unlocks={unlocks} onToggle={toggleUnlock} onAdmin={() => { setAdminUnlocked(true); setView("admin"); }} onClose={viewBack.hack} onOpenIg={() => openInstagram(ig && ig.handle)} telemetry={hackTelemetry} panelOpen={adminUnlocked && !!account && Account.isAdmin()} onTour={() => { setView("tab"); setTab("home"); setTourOn(true); }} onDemoRace={demoFromLap5} />;
   else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} onMigrateLegacy={() => Account.idToken().then(t => Billing.migrateLegacy(t))} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} fantaTips={fantaTips} setFantaTips={adminSet.fantatips} tipsAuto={fantaTipsAuto} tipsRace={fantaRace} tipsDrivers={fantaTipDrivers} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
@@ -16480,7 +16604,7 @@ function App() {
     mode={swipe.mode || "taste"} onMode={m => { if (!guest && !userDataWait()) setSwipe(s => ({ ...s, mode: m })); }} rain={psRain} onEgg={psEgg} streak={{ n: (swipe.streak || {}).n || 0 }}
     endInfo={psEndInfo} onRemind={!guest && !remAsked && capPlugin("LocalNotifications") ? remindAsk : null} onSaved={() => { setSavedOnly(true); setView("tab"); goTab("home"); }} onShare={psShare} onDuel={!guest ? sendDuel : null} />;
   else if (view === "chats") body = <ChatsView chats={chats} onOpen={openChat} blocked={blocked} onBack={viewBack.chats} unreadOf={(id, ms) => Chat.unread(id, ms)} />;
-  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen onExport={exportMyData} onWrapped={wrapOk ? () => openWrapped("profilo") : null} wrappedLabel={wrapEd ? (wrapEd.ed === "st" ? `Il tuo Wrapped ${wrapEd.year}` : "Il tuo Wrapped d'estate") : null} delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} onConfirmDelete={confirmDelete} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
+  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen levelName={Level.LEVELS[myLv].name} onLevel={() => setLevelOpen(true)} onExport={exportMyData} onWrapped={wrapOk ? () => openWrapped("profilo") : null} wrappedLabel={wrapEd ? (wrapEd.ed === "st" ? `Il tuo Wrapped ${wrapEd.year}` : "Il tuo Wrapped d'estate") : null} delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} onConfirmDelete={confirmDelete} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
     onAdPrivacy={Ads.privacyRequired() ? () => Ads.openPrivacy().catch(() => showToast("Le preferenze sulla privacy degli annunci non sono disponibili in questo momento.")) : null}
     sounds={sounds} haptics={haptics} onSounds={v => { if (userDataWait()) return; setSounds(v); fx.setSounds(v); if (v) fx.play("tick"); }} onHaptics={v => { if (userDataWait()) return; setHaptics(v); fx.setHaptics(v); if (v) fx.buzz("light"); }}
     holidays={holidaysOn} onHolidays={v => { if (userDataWait()) return; setHolidaysOn(v); local.set("bt-holidays-on", v); fx.play("tick"); }}
@@ -16517,11 +16641,11 @@ function App() {
       </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => openInstagram(ig && ig.handle)} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
-    else if (tab === "race") body = <RaceScreen seasonDone={osOver} btRank={osOver ? deltaProps : null} pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} onWatch={() => setWatchOpen(true)} onOnboard={then => proGate("telemetry", then)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
+    else if (tab === "race") body = <RaceScreen seasonDone={osOver} btRank={osOver ? deltaProps : null} pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} onWatch={() => setWatchOpen(true)} onOnboard={then => proGate("telemetry", then)} onLevel={() => setLevelOpen(true)} ask={raceAsk} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
-    else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
+    else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen level={myLv} onTrain={r => lvNote(r)} onLevel={() => setLevelOpen(true)} openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
       if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} league={(leagues || [])[0] || null} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
     else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen tips={fantaTipsShown} focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={v => { remFantaTouch.current = true; setSquad(v); }} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} seasonSlot={seasonSlot} /></Suspense>;
@@ -16628,7 +16752,7 @@ function App() {
           onPointerMove={showBottomNav ? e => { if (e.pointerType === "mouse" && (e.buttons & 1)) swipeMove(e.clientX, e.clientY); } : undefined}
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
-          <ChatShare.Provider value={chatShareCtx}>{offMode ? <OfflineScreen news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={retryNet} tryState={offTry} onClose={netOn && offPick ? () => { setOffPick(false); setOffTry("idle"); } : null} /> : showBottomNav ? tabPages() : <div key="view" style={{ height: "100%" }}>{body}</div>}</ChatShare.Provider>
+          <Gloss.Provider value={gloss}><ChatShare.Provider value={chatShareCtx}>{offMode ? <OfflineScreen news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={retryNet} tryState={offTry} onClose={netOn && offPick ? () => { setOffPick(false); setOffTry("idle"); } : null} /> : showBottomNav ? tabPages() : <div key="view" style={{ height: "100%" }}>{body}</div>}</ChatShare.Provider></Gloss.Provider>
         </div>
         {miniPitShow && !offMode && <MiniPitBoard st={liveSt} driverId={favDriver} onOpen={() => { setView("tab"); if (tab !== "race") switchTab("race"); }} onClose={() => { setMiniPitHidden(miniPitKey); fx.play("tick"); }} onEgg={psEgg} />}
         {/* 13/12: il pallino di Enzo in Home, sopra la barra a destra (non con fogli, giro guidato, Novità o Mini Pit Board) */}
@@ -16663,7 +16787,10 @@ function App() {
           onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} onGoRace={() => { closePremium(); goTab("race"); }} onClose={closePremium} />}
         {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} onReplayLast={replayLastRace} />}
         {liveTrackOpen && <LiveMapView race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} onClose={() => setLiveTrackOpen(false)} />}
-        {ssOpen && <Suspense fallback={<LazyWait full />}><SecondScreen chat={chats.find(c => c.id === "generale")} blocked={blocked} onChatSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : t => sendMessage("generale", t)} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} standings={shownStandings} layout={ssLayout} setLayout={setSsLayout} prefs={ssPrefs} setPrefs={setSsPrefs} vote={live ? votesNow.dotd[live.raceId] || {} : {}} onVote={(k, id) => live && voteDotd(live.raceId, k, id)} notice={notice} onCloseNotice={nextNotice} onClose={() => setSsOpen(false)} /></Suspense>}
+        {ssOpen && <Gloss.Provider value={gloss}><Suspense fallback={<LazyWait full />}><SecondScreen chat={chats.find(c => c.id === "generale")} blocked={blocked} onChatSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : t => sendMessage("generale", t)} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} standings={shownStandings} layout={ssLayout} setLayout={setSsLayout} prefs={ssPrefs} setPrefs={setSsPrefs} vote={live ? votesNow.dotd[live.raceId] || {} : {}} onVote={(k, id) => live && voteDotd(live.raceId, k, id)} notice={notice} onCloseNotice={nextNotice} onClose={() => setSsOpen(false)} /></Suspense></Gloss.Provider>}
+        {term && <GlossarySheet term={glossaryById(term.id)} onClose={closeTerm}
+          onSee={liveSt && !liveSt.finished && GLOSS_SEE[term.id] ? () => { setTerm(null); setRaceAsk({ tab: GLOSS_SEE[term.id] }); goTab("race"); } : null} />}
+        {levelOpen && <LevelSheet lv={myLv} auto={lvl.auto !== false} onPick={i => { if (userDataWait()) return; lvMove(i); fx.play("tick"); }} onAuto={v => { if (userDataWait()) return; setLvl(x => ({ ...Level.clean(x), auto: v })); }} onClose={() => setLevelOpen(false)} />}
         {watchOpen && !ssOpen && <WatchPanel onClose={() => setWatchOpen(false)} />}
         {ssOpen && !proHas("ss") && <SsFrost busy={adBusy} hint={proHintOf("ss")} trialFree={!trial} onAd={Ads.canReward() ? () => watchAdPro() : null} onPremium={() => { setSsOpen(false); setPremiumOpen(true); }} onClose={() => setSsOpen(false)} />}
         {payFail && <PayFailCard onDone={() => setPayFail(false)} />}
@@ -16714,4 +16841,5 @@ export { weekendWeather, RACES_INIT, premiumOffer, of1NeedsReload };
 // Usati dai file caricati a parte (React.lazy):
 export { FantaL, RadioBus, of1RadiosAt };
 export { ObDataCard, WatchPanel, ssObCar };
+export { Gloss, GlossarySheet, Glossed };
 export { ABOUT_INIT, AeroCalc, BIRTH_YEARS, BtWeekend, C, CHANGELOG, CIRCUIT_IDS, CarSilhouette, ClashTool, DRIVERS, DnfRow, DnfTile, DotdVote, DriverFace, EntityPicker, F1_DISCLAIMER, FLAG_UI, FOLLOW_STEPS, F_BODY, F_HEAD, FanTypePicker, GARAGE_COLS, GARAGE_GAP, GameHeader, GarageIcon, GhostLap, GuideTool, Headshot, HelmetArt, Icon, InsightBanner, InsightPopup, LED_RED, LiveMap, LiveNotice, MEDAL, MEDAL_INFO, Medal, NumPad, OF1_SRC, OdometerYears, PRIVACY_URL, PW_SHOWN, PitDialView, PitStopGame, Podium, PremiumLockCard, PwEye, RADIO_EMPTY, RaceControlList, RadioList, RollNumber, SESSION_DEL, SILLY_SEATS, SOCIAL_NAME, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, SubHeader, TEAMS, TIMING, TREND_DOWN, TREND_UP, TYRES_EMPTY, TeamBadge, Toggle, TracksideScreen, WX_EMPTY, Watermark, alpha, camAvail, copyText, dialPlace, driverById, driverCode, fanLabel, fmtBirth, fmtDMY, fmtGap, fmtK, fmtLapMs, fmtRome, fmtSec, followOf, ghostForNow, ghostInfo, ghostSessions, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, madeTag, memoFmt, nativeShareKind, nfcPlug, nowMs, openUrl, predLabel, prefersReduced, raceStartMs, radioFeed, sessionLabelIt, sessionName, sessionWeather, shareNative, shortCircuit, sillyName, ssChosen, teamById, trackOf, trendStyle, trialDaysLeft, tyreUi, useBack, useCommonsPhoto, useKeepAwake, withBtData, yearsLabel };

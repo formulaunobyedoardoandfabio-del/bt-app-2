@@ -6,7 +6,8 @@ import { local } from "../services/firebase";
 import { fx } from "../services/fx";
 import LiveSim from "../logic/live-sim";
 import Oled from "../logic/oled";
-import { ObDataCard, WatchPanel, ssObCar } from "../App";
+import { byId as glossaryById } from "../logic/glossary";
+import { Gloss, GlossarySheet, ObDataCard, WatchPanel, ssObCar } from "../App";
 import { C, DnfRow, DnfTile, DotdVote, FLAG_UI, F_BODY, F_HEAD, Icon, InsightBanner, InsightPopup, LiveMap, LiveNotice, RADIO_EMPTY, RaceControlList, RadioList, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, TEAMS, TIMING, TYRES_EMPTY, WX_EMPTY, Watermark, alpha, driverById, fmtGap, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, radioFeed, sessionName, sessionWeather, ssChosen, trackOf, tyreUi, useBack, useKeepAwake, weekendWeather } from "../App";
 
 // Due colonne ai lati della mappa, ognuna alta 2 posti (4 mezzi posti): una grafica è alta ½ posto (h 1),
@@ -230,6 +231,9 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
   const [picker, setPicker] = useState(null);     // elenco aperto: "gomme", "settori", "telemetria", "vote-driver", "vote-team"
   const [pickMsg, setPickMsg] = useState(null);
   const [sheet, setSheet] = useState(null);       // scheda aperta di una grafica
+  // 2/1/2027: le parole del glossario si aprono dentro il Second Screen, girate come lui.
+  const gloss = React.useContext(Gloss), [term, setTerm] = useState(null);
+  useBack(!!term, () => setTerm(null));
   const [watch, setWatch] = useState(false);      // 2/1/2027: Diretta accanto (F1 TV, Sky Go o NOW nell'altra metà)
   useBack(edit, () => setEdit(false));
   useBack(!!pick, () => setPick(null));
@@ -419,6 +423,7 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
     );
   };
   return (
+    <Gloss.Provider value={{ ...gloss, open: id => { gloss.tap(); setTerm(id); } }}>
     <div className="ss-root" data-ss="" role="dialog" aria-label="Second Screen" style={{ background: bg }}>
       <div className={"ss-stage ss-shift" + (flip ? " ss-flip" : "")} data-ss-stage="" data-ss-shift={shift.x + "," + shift.y} style={{ background: bg, padding: "8px 10px 10px", gap: 8, translate: `${shift.x}px ${shift.y}px` }}>
         {awakeInfo && <AwakeInfo onOk={() => { local.set("bt-ss-awake-seen", true); setAwakeInfo(false); awakeSet(true); }} onClose={() => setAwakeInfo(false)} />}
@@ -483,9 +488,11 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
             <span style={{ fontFamily: F_BODY, fontSize: 11.5, lineHeight: 1.35, color: C.text }}>{hint}</span>
           </div>
         )}
+        {term && <GlossarySheet term={glossaryById(term)} onClose={() => setTerm(null)} z={80} />}
         <LiveNotice n={notice} onClose={onCloseNotice} inStage />
       </div>
     </div>
+    </Gloss.Provider>
   );
 }
 

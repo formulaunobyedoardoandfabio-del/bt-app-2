@@ -12,7 +12,7 @@ import FO from "../logic/fantaoscar";
 import CIRCUITS from "../data/circuits.json";
 import { TypeText } from "../ui/effetti";
 import DriverLines from "../data/driver-lines";
-import { C, CarSilhouette, DRIVERS, DriverFace, EntityPicker, F_BODY, F_HEAD, Headshot, Icon, MEDAL, NumPad, Podium, PremiumLockCard, RollNumber, SESSION_DEL, TEAMS, TIMING, TREND_DOWN, TREND_UP, alpha, camAvail, copyText, driverById, fmtRome, madeTag, nativeShareKind, nfcPlug, nowMs, predLabel, sessionLabelIt, shareNative, teamById, trendStyle, useBack, useCommonsPhoto } from "../App";
+import { C, CarSilhouette, DRIVERS, DriverFace, EntityPicker, F_BODY, F_HEAD, Glossed, Headshot, Icon, MEDAL, NumPad, Podium, PremiumLockCard, RollNumber, SESSION_DEL, TEAMS, TIMING, TREND_DOWN, TREND_UP, alpha, camAvail, copyText, driverById, fmtRome, madeTag, nativeShareKind, nfcPlug, nowMs, predLabel, sessionLabelIt, shareNative, teamById, trendStyle, useBack, useCommonsPhoto } from "../App";
    // 15/11: frasi dei piloti nella scelta stile chess.com
 const { driverLine } = DriverLines;
 const FANTASY_SOURCE = "Prezzi e punti del gioco ufficiale F1 Fantasy dopo il GP dell'Azerbaigian (30/09/2026)";
@@ -435,7 +435,7 @@ function PredictionCard({ q, answer, lock, onAnswer }) {
         <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: badge[1] + "22", fontFamily: F_HEAD, fontWeight: 800, fontSize: 9.5, letterSpacing: .6, color: badge[1] }}>{q.badge || badge[0]}</span>
         {burst && <span aria-hidden="true" className={burst === "right" ? "quiz-leds-right" : "quiz-leds-wrong"} style={{ display: "flex", gap: 4 }}>{[0, 1, 2, 3, 4].map(i => <span key={i} className="quiz-led" style={{ background: burst === "right" ? TIMING.green : "#FF1801", animationDelay: burst === "right" ? i * 90 + "ms" : undefined }} />)}</span>}
       </div>
-      <div style={{ margin: "7px 0 10px", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text, lineHeight: 1.3 }}>{q.q}</div>
+      <div style={{ margin: "7px 0 10px", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text, lineHeight: 1.3 }}><Glossed text={q.q} /></div>
       <div style={{ position: "relative", overflow: "hidden", borderRadius: 10, minHeight: parcFerme ? 54 : 0 }}>
       {parcFerme && <ParcFerme kind="prediction" at={lock.lockAt != null && lock.lockAt <= nowMs() ? lock.lockAt : null} compact />}
       {choice ? (

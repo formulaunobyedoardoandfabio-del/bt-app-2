@@ -334,7 +334,7 @@ function DeleteButton({ busy, done, onClick, red }) {
   );
 }
 
-function ProfiloScreen({ onExport = null, delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, onConfirmDelete = null, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
+function ProfiloScreen({ levelName = null, onLevel = null, onExport = null, delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, onConfirmDelete = null, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
   const favRows = [
@@ -438,6 +438,7 @@ function ProfiloScreen({ onExport = null, delVia = "password", pubHide = {}, onP
   useBack(pubEdit && !aboutOpen, () => setPubEdit(false));
   const rows = [
     { icon: "person", label: "Profilo", value: guest ? "Preferiti e lingua" : "Su di te, preferiti e lingua", onClick: () => setPubPage(true), chevron: true },
+    ...(onLevel ? [{ icon: "help", label: "Quanto ti spiego", value: "Livello " + levelName, onClick: onLevel, chevron: true }] : []),   // 2/1/2027
     { icon: "bell", label: "Notifiche", onClick: onNotifiche, chevron: true },
     // 22/11 (Edoardo): NFC, un tocco tra due telefoni per entrare nella lega dell'amico (e il QR per chi non l'ha).
     // 8/11 (Edoardo): colori, suoni, vibrazioni, temi delle feste, Pit Board e promemoria in una sola voce che si apre.
@@ -476,7 +477,7 @@ function ProfiloScreen({ onExport = null, delVia = "password", pubHide = {}, onP
   const pick = (...ls) => ls.map(l => rows.find(r => r.label === l)).filter(Boolean);
   const igRow = ig && onOpenIg ? [{ icon: "instagram", label: "Seguici su Instagram", value: `@${ig.handle}${ig.followers != null && ig.followers !== "" ? ` · ${fmtK(ig.followers)} follower` : ""}`, onClick: onOpenIg, ig: true, chevron: true }] : [];
   const pfGroups = [
-    { title: "Il tuo account", rows: [...pick("Profilo"), ...rows.filter(r => r.wrapped), ...pick("Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },   // 6/12: il Wrapped subito sotto Profilo (27/12: prima "Profilo pubblico")
+    { title: "Il tuo account", rows: [...pick("Profilo"), ...rows.filter(r => r.wrapped), ...pick("Quanto ti spiego", "Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },   // 6/12: il Wrapped subito sotto Profilo (27/12: prima "Profilo pubblico")
     { title: "Collega e sblocca", rows: pick("Collega PC", "Codice promo") },
     { title: "Aiuto e community", rows: [...pick("Assistenza", "Invia feedback"), ...igRow, ...pick("Offrici un caffè")] },
     { title: "Informazioni", rows: pick("Info su B&T", "Privacy Policy", "Preferenze privacy annunci", "Termini e Condizioni") },
