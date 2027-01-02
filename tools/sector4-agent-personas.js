@@ -1,2 +1,156 @@
 // Sector 4 Agent Lab: profili simulati e punteggi individuali deterministici.
-'use strict';\n\nconst SCENARIOS = [\n  'primo accesso e onboarding',\n  'consultazione durante le prove libere',\n  'uso durante le qualifiche',\n  'uso durante la gara',\n  'consultazione quotidiana',\n  'connessione lenta o assente',\n  'ricerca di una notizia',\n  'salvataggio di un contenuto',\n  'navigazione tra le sezioni',\n  'lettura di dati e classifiche'\n];\n\nconst GROUPS = [\n  {\n    key: 'uiux', label: 'UI/UX',\n    names: ['Giulia','Marco','Sara','Luca','Elena','Matteo','Chiara','Davide','Alice','Tommaso','Sofia','Andrea','Francesca','Gabriele','Martina','Riccardo','Beatrice','Nicolo','Emma','Federico','Aurora','Pietro','Irene','Samuele','Camilla'],\n    traits: ['minimalista','attento ai dettagli','lettore veloce','utente mobile','utente desktop'],\n    devices: ['telefono compatto','telefono grande','tablet','portatile','desktop'],\n    experience: ['poco esperto','uso quotidiano di app','esperto di interfacce','usa spesso screen reader','naviga anche da tastiera'],\n    goals: ['vuole trovare subito la funzione principale','non vuole schermate affollate','cerca testi leggibili','vuole controlli facili da raggiungere','nota incoerenze visive']\n  },\n  {\n    key: 'f1', label: 'F1',\n    names: ['Alessio','Stefano','Michele','Filippo','Giorgio','Claudio','Emanuele','Simone','Enrico','Vittorio','Massimo','Fabio','Daniele','Roberto','Paolo','Alberto','Cristian','Lorenzo','Dario','Nicolò','Giovanni','Raffaele','Mirko','Sergio','Umberto'],\n    traits: ['segue ogni GP','esperto di strategie','appassionato di storia','fan occasionale','analista dati'],\n    devices: ['telefono durante la gara','tablet sul divano','portatile','secondo schermo','telefono con rete mobile'],\n    experience: ['conosce bene regolamento e strategie','segue solo i top team','segue tutte le sessioni','ha iniziato da poco','confronta dati e classifiche'],\n    goals: ['vuole dati F1 coerenti e aggiornati','cerca differenze tra piloti','controlla strategie e soste','vuole capire i dati senza gergo','verifica fonti e disclaimer']\n  },\n  {\n    key: 'functions', label: 'Funzionalità',\n    names: ['Nadia','Stefania','Valentina','Marta','Giorgia','Noemi','Arianna','Silvia','Claudia','Veronica','Teresa','Livia','Rebecca','Serena','Eleonora','Greta','Ludovica','Asia','Viola','Melissa','Daniela','Cecilia','Rita','Patrizia','Miriam'],\n    traits: ['tester metodico','cerca casi limite','utente impaziente','attento agli errori','utente poco tecnico'],\n    devices: ['Android recente','Android meno recente','browser mobile','browser desktop','rete instabile'],\n    experience: ['prova ogni passaggio','ripete azioni rapidamente','controlla errori e recupero','non conosce i dettagli tecnici','verifica dati persistenti'],\n    goals: ['vuole flussi senza blocchi','cerca errori di stato','controlla cosa succede offline','verifica che i dati restino coerenti','controlla messaggi e recupero errori']\n  },\n  {\n    key: 'users', label: 'Utenti simulati',\n    names: ['Ahmed','Yuki','Noah','Mia','Alex','Sofia','Leo','Maya','Ethan','Lina','Adam','Zoe','Ryan','Nina','Omar','Eva','Luis','Ava','Kai','Amir','Iris','Theo','Luna','Milo','Ana'],\n    traits: ['nuovo utente','utente abituale','connessione lenta','schermo piccolo','non esperto F1'],\n    devices: ['telefono economico','telefono recente','tablet condiviso','desktop','rete mobile limitata'],\n    experience: ['prima esperienza con Sector 4','torna ogni weekend GP','usa app con poca banda','conosce poco la F1','usa molte app sportive'],\n    goals: ['vuole capire da dove iniziare','cerca una funzione senza istruzioni','vuole usare l’app con poca rete','non vuole termini complicati','vuole tornare rapidamente alla home']\n  }\n];\n\nfunction clamp(value, min = 0, max = 100) {\n  return Math.max(min, Math.min(max, Math.round(value)));\n}\n\nfunction metricValues(groupKey, signals) {\n  const s = signals || {};\n  const scale = (value, max) => clamp((Number(value) || 0) / max * 100);\n  const flag = value => value ? 100 : 0;\n  if (groupKey === 'uiux') {\n    const v = s.ui || {};\n    return [\n      { key: 'etichette_accessibili', label: 'Etichette accessibili', value: scale(v.aria, 30) },\n      { key: 'ruoli_semantici', label: 'Ruoli semantici', value: scale(v.roles, 20) },\n      { key: 'hook_test', label: 'Hook di test', value: scale(v.testHooks, 50) },\n      { key: 'movimento_ridotto', label: 'Movimento ridotto', value: flag(v.reducedMotion) },\n      { key: 'layout_responsive', label: 'Layout responsive', value: flag(v.responsive) },\n      { key: 'focus_visibile', label: 'Focus visibile', value: flag(v.focusStyles) }\n    ];\n  }\n  if (groupKey === 'f1') {\n    const v = s.f1 || {};\n    return [\n      { key: 'openf1', label: 'Servizio OpenF1', value: flag(v.liveDataService) },\n      { key: 'jolpica', label: 'Servizio Jolpica', value: flag(v.jolpicaService) },\n      { key: 'dati_stagione', label: 'Dati stagione', value: flag(v.f1DataModule) },\n      { key: 'dati_weekend', label: 'Dati weekend', value: flag(v.realWeekendData) },\n      { key: 'circuiti', label: 'Dati circuiti', value: flag(v.circuitData) },\n      { key: 'disclaimer', label: 'Disclaimer F1', value: flag(v.f1Disclaimer) }\n    ];\n  }\n  if (groupKey === 'functions') {\n    const v = s.functions || {};\n    return [\n      { key: 'test_unitari', label: 'Test unitari', value: scale(v.unitTests, 40) },\n      { key: 'test_browser', label: 'Test browser', value: scale(v.browserTests, 80) },\n      { key: 'test_build', label: 'Test build', value: flag(v.buildTest) },\n      { key: 'runner_suite', label: 'Runner suite', value: flag(v.suiteRunner) },\n      { key: 'test_offline', label: 'Test offline', value: flag(v.offlineTests) }\n    ];\n  }\n  const v = s.user || {};\n  return [\n    { key: 'accesso_ospite', label: 'Accesso ospite', value: flag(v.guestFlow) },\n    { key: 'login', label: 'Login', value: flag(v.loginFlow) },\n    { key: 'stato_offline', label: 'Stato offline', value: flag(v.offlineUi) },\n    { key: 'navigazione', label: 'Navigazione', value: flag(v.bottomNavigation) },\n    { key: 'movimento_ridotto', label: 'Movimento ridotto', value: flag(v.reducedMotion) },\n    { key: 'etichette', label: 'Etichette accessibili', value: scale(v.accessibilityLabels, 20) }\n  ];\n}\n\nfunction buildPersonas(signals) {\n  return GROUPS.flatMap((group, groupIndex) => {\n    const metrics = metricValues(group.key, signals);\n    return group.names.map((name, index) => {\n      const focus = metrics[index % metrics.length];\n      const secondary = metrics[(index * 3 + 1) % metrics.length];\n      const weighted = metrics.reduce((sum, metric) => {\n        const weight = metric.key === focus.key ? 3 : metric.key === secondary.key ? 1.75 : 1;\n        return sum + metric.value * weight;\n      }, 0);\n      const totalWeight = metrics.reduce((sum, metric) => {\n        return sum + (metric.key === focus.key ? 3 : metric.key === secondary.key ? 1.75 : 1);\n      }, 0);\n      const score = clamp(weighted / totalWeight);\n      const scenarioIndex = (index * 7 + groupIndex * 3) % SCENARIOS.length;\n      const trait = group.traits[index % group.traits.length];\n      const device = group.devices[Math.floor(index / group.traits.length) % group.devices.length];\n      const experience = group.experience[(index * 2 + groupIndex) % group.experience.length];\n      const goal = group.goals[(index * 3 + groupIndex) % group.goals.length];\n      return {\n        id: group.key.toUpperCase() + '-' + String(index + 1).padStart(2, '0'),\n        name,\n        group: group.label,\n        trait,\n        device,\n        experience,\n        goal,\n        profile: trait + '; ' + device + '; ' + experience + '; ' + goal,\n        scenario: SCENARIOS[scenarioIndex],\n        focus: focus.label,\n        focusValue: focus.value,\n        observation: focus.label + ': ' + focus.value + '% del riferimento euristico.',\n        score\n      };\n    });\n  });\n}\n\nfunction summarizePersonas(personas) {\n  const labels = [...new Set(personas.map(persona => persona.group))];\n  const groups = labels.map(label => {\n    const members = personas.filter(persona => persona.group === label);\n    const score = members.length\n      ? clamp(members.reduce((sum, persona) => sum + persona.score, 0) / members.length)\n      : 0;\n    return { label, count: members.length, score };\n  });\n  const average = personas.length\n    ? clamp(personas.reduce((sum, persona) => sum + persona.score, 0) / personas.length)\n    : 0;\n  return { groups, average };\n}\n\nmodule.exports = { buildPersonas, metricValues, summarizePersonas };\n
+'use strict';
+
+const SCENARIOS = [
+  'primo accesso e onboarding',
+  'consultazione durante le prove libere',
+  'uso durante le qualifiche',
+  'uso durante la gara',
+  'consultazione quotidiana',
+  'connessione lenta o assente',
+  'ricerca di una notizia',
+  'salvataggio di un contenuto',
+  'navigazione tra le sezioni',
+  'lettura di dati e classifiche'
+];
+
+const GROUPS = [
+  {
+    key: 'uiux', label: 'UI/UX',
+    names: ['Giulia','Marco','Sara','Luca','Elena','Matteo','Chiara','Davide','Alice','Tommaso','Sofia','Andrea','Francesca','Gabriele','Martina','Riccardo','Beatrice','Nicolo','Emma','Federico','Aurora','Pietro','Irene','Samuele','Camilla'],
+    traits: ['minimalista','attento ai dettagli','lettore veloce','utente mobile','utente desktop'],
+    devices: ['telefono compatto','telefono grande','tablet','portatile','desktop'],
+    experience: ['poco esperto','uso quotidiano di app','esperto di interfacce','usa spesso screen reader','naviga anche da tastiera'],
+    goals: ['vuole trovare subito la funzione principale','non vuole schermate affollate','cerca testi leggibili','vuole controlli facili da raggiungere','nota incoerenze visive']
+  },
+  {
+    key: 'f1', label: 'F1',
+    names: ['Alessio','Stefano','Michele','Filippo','Giorgio','Claudio','Emanuele','Simone','Enrico','Vittorio','Massimo','Fabio','Daniele','Roberto','Paolo','Alberto','Cristian','Lorenzo','Dario','Nicolò','Giovanni','Raffaele','Mirko','Sergio','Umberto'],
+    traits: ['segue ogni GP','esperto di strategie','appassionato di storia','fan occasionale','analista dati'],
+    devices: ['telefono durante la gara','tablet sul divano','portatile','secondo schermo','telefono con rete mobile'],
+    experience: ['conosce bene regolamento e strategie','segue solo i top team','segue tutte le sessioni','ha iniziato da poco','confronta dati e classifiche'],
+    goals: ['vuole dati F1 coerenti e aggiornati','cerca differenze tra piloti','controlla strategie e soste','vuole capire i dati senza gergo','verifica fonti e disclaimer']
+  },
+  {
+    key: 'functions', label: 'Funzionalità',
+    names: ['Nadia','Stefania','Valentina','Marta','Giorgia','Noemi','Arianna','Silvia','Claudia','Veronica','Teresa','Livia','Rebecca','Serena','Eleonora','Greta','Ludovica','Asia','Viola','Melissa','Daniela','Cecilia','Rita','Patrizia','Miriam'],
+    traits: ['tester metodico','cerca casi limite','utente impaziente','attento agli errori','utente poco tecnico'],
+    devices: ['Android recente','Android meno recente','browser mobile','browser desktop','rete instabile'],
+    experience: ['prova ogni passaggio','ripete azioni rapidamente','controlla errori e recupero','non conosce i dettagli tecnici','verifica dati persistenti'],
+    goals: ['vuole flussi senza blocchi','cerca errori di stato','controlla cosa succede offline','verifica che i dati restino coerenti','controlla messaggi e recupero errori']
+  },
+  {
+    key: 'users', label: 'Utenti simulati',
+    names: ['Ahmed','Yuki','Noah','Mia','Alex','Sofia','Leo','Maya','Ethan','Lina','Adam','Zoe','Ryan','Nina','Omar','Eva','Luis','Ava','Kai','Amir','Iris','Theo','Luna','Milo','Ana'],
+    traits: ['nuovo utente','utente abituale','connessione lenta','schermo piccolo','non esperto F1'],
+    devices: ['telefono economico','telefono recente','tablet condiviso','desktop','rete mobile limitata'],
+    experience: ['prima esperienza con Sector 4','torna ogni weekend GP','usa app con poca banda','conosce poco la F1','usa molte app sportive'],
+    goals: ['vuole capire da dove iniziare','cerca una funzione senza istruzioni','vuole usare l’app con poca rete','non vuole termini complicati','vuole tornare rapidamente alla home']
+  }
+];
+
+function clamp(value, min = 0, max = 100) {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function metricValues(groupKey, signals) {
+  const s = signals || {};
+  const scale = (value, max) => clamp((Number(value) || 0) / max * 100);
+  const flag = value => value ? 100 : 0;
+  if (groupKey === 'uiux') {
+    const v = s.ui || {};
+    return [
+      { key: 'etichette_accessibili', label: 'Etichette accessibili', value: scale(v.aria, 30) },
+      { key: 'ruoli_semantici', label: 'Ruoli semantici', value: scale(v.roles, 20) },
+      { key: 'hook_test', label: 'Hook di test', value: scale(v.testHooks, 50) },
+      { key: 'movimento_ridotto', label: 'Movimento ridotto', value: flag(v.reducedMotion) },
+      { key: 'layout_responsive', label: 'Layout responsive', value: flag(v.responsive) },
+      { key: 'focus_visibile', label: 'Focus visibile', value: flag(v.focusStyles) }
+    ];
+  }
+  if (groupKey === 'f1') {
+    const v = s.f1 || {};
+    return [
+      { key: 'openf1', label: 'Servizio OpenF1', value: flag(v.liveDataService) },
+      { key: 'jolpica', label: 'Servizio Jolpica', value: flag(v.jolpicaService) },
+      { key: 'dati_stagione', label: 'Dati stagione', value: flag(v.f1DataModule) },
+      { key: 'dati_weekend', label: 'Dati weekend', value: flag(v.realWeekendData) },
+      { key: 'circuiti', label: 'Dati circuiti', value: flag(v.circuitData) },
+      { key: 'disclaimer', label: 'Disclaimer F1', value: flag(v.f1Disclaimer) }
+    ];
+  }
+  if (groupKey === 'functions') {
+    const v = s.functions || {};
+    return [
+      { key: 'test_unitari', label: 'Test unitari', value: scale(v.unitTests, 40) },
+      { key: 'test_browser', label: 'Test browser', value: scale(v.browserTests, 80) },
+      { key: 'test_build', label: 'Test build', value: flag(v.buildTest) },
+      { key: 'runner_suite', label: 'Runner suite', value: flag(v.suiteRunner) },
+      { key: 'test_offline', label: 'Test offline', value: flag(v.offlineTests) }
+    ];
+  }
+  const v = s.user || {};
+  return [
+    { key: 'accesso_ospite', label: 'Accesso ospite', value: flag(v.guestFlow) },
+    { key: 'login', label: 'Login', value: flag(v.loginFlow) },
+    { key: 'stato_offline', label: 'Stato offline', value: flag(v.offlineUi) },
+    { key: 'navigazione', label: 'Navigazione', value: flag(v.bottomNavigation) },
+    { key: 'movimento_ridotto', label: 'Movimento ridotto', value: flag(v.reducedMotion) },
+    { key: 'etichette', label: 'Etichette accessibili', value: scale(v.accessibilityLabels, 20) }
+  ];
+}
+
+function buildPersonas(signals) {
+  return GROUPS.flatMap((group, groupIndex) => {
+    const metrics = metricValues(group.key, signals);
+    return group.names.map((name, index) => {
+      const focus = metrics[index % metrics.length];
+      const secondary = metrics[(index * 3 + 1) % metrics.length];
+      const weighted = metrics.reduce((sum, metric) => {
+        const weight = metric.key === focus.key ? 3 : metric.key === secondary.key ? 1.75 : 1;
+        return sum + metric.value * weight;
+      }, 0);
+      const totalWeight = metrics.reduce((sum, metric) => {
+        return sum + (metric.key === focus.key ? 3 : metric.key === secondary.key ? 1.75 : 1);
+      }, 0);
+      const score = clamp(weighted / totalWeight);
+      const scenarioIndex = (index * 7 + groupIndex * 3) % SCENARIOS.length;
+      const trait = group.traits[index % group.traits.length];
+      const device = group.devices[Math.floor(index / group.traits.length) % group.devices.length];
+      const experience = group.experience[(index * 2 + groupIndex) % group.experience.length];
+      const goal = group.goals[(index * 3 + groupIndex) % group.goals.length];
+      return {
+        id: group.key.toUpperCase() + '-' + String(index + 1).padStart(2, '0'),
+        name,
+        group: group.label,
+        trait,
+        device,
+        experience,
+        goal,
+        profile: trait + '; ' + device + '; ' + experience + '; ' + goal,
+        scenario: SCENARIOS[scenarioIndex],
+        focus: focus.label,
+        focusValue: focus.value,
+        observation: focus.label + ': ' + focus.value + '% del riferimento euristico.',
+        score
+      };
+    });
+  });
+}
+
+function summarizePersonas(personas) {
+  const labels = [...new Set(personas.map(persona => persona.group))];
+  const groups = labels.map(label => {
+    const members = personas.filter(persona => persona.group === label);
+    const score = members.length
+      ? clamp(members.reduce((sum, persona) => sum + persona.score, 0) / members.length)
+      : 0;
+    return { label, count: members.length, score };
+  });
+  const average = personas.length
+    ? clamp(personas.reduce((sum, persona) => sum + persona.score, 0) / personas.length)
+    : 0;
+  return { groups, average };
+}
+
+module.exports = { buildPersonas, metricValues, summarizePersonas };
