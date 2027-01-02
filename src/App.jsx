@@ -9863,7 +9863,7 @@ function SwipeAway({ id, onAway, children }) {
     </div>
   );
 }
-function NotificheScreen({ onDelete = null, onBack, notifs, onReadAll, favTeam, favDriver, prefs, onPrefs, onGoProfilo, onAction, guest = false, reminders = true, onReminders = null, news = true, onNews = null, halfway = true, onHalfway = null, quiet = null, onQuiet = null, startPage = "list" }) {
+function NotificheScreen({ freq = "day", onFreq = null, pause = null, onPause = null, muted = [], onUnmute = null, onDelete = null, onBack, notifs, onReadAll, favTeam, favDriver, prefs, onPrefs, onGoProfilo, onAction, guest = false, reminders = true, onReminders = null, news = true, onNews = null, halfway = true, onHalfway = null, quiet = null, onQuiet = null, startPage = "list" }) {
   const [quietOpen, setQuietOpen] = useState(false);
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
@@ -9885,7 +9885,7 @@ function NotificheScreen({ onDelete = null, onBack, notifs, onReadAll, favTeam, 
     const rows = [
       { key: "team", icon: "garage", color: ft ? ft.color : NX.yellow, title: ft ? `Notizie su ${ft.name}` : "Notizie sulla tua scuderia", sub: ft ? "Quando pubblichiamo una notizia su di lei" : "Prima scegli la scuderia del cuore", on: !!ft && prefs.team !== false, off: !ft, set: v => onPrefs({ ...prefs, team: v }) },
       { key: "driver", icon: "helmet", color: fd ? fd.color : NX.yellow, title: fd ? `Notizie su ${fd.full}` : "Notizie sul tuo pilota", sub: fd ? "Quando pubblichiamo una notizia su di lui" : "Prima scegli il pilota del cuore", on: !!fd && prefs.driver !== false, off: !fd, set: v => onPrefs({ ...prefs, driver: v }) },
-      ...(onReminders ? [{ key: "reminders", icon: "stopwatch", color: NX.yellow, title: "Promemoria sul telefono", sub: "Qualifiche, Sprint e gara un'ora prima; il giro di Pit Swipe e la serie", on: reminders !== false, set: onReminders }] : []),
+      ...(onReminders ? [{ key: "reminders", icon: "stopwatch", color: NX.yellow, title: "Promemoria sul telefono", sub: "Qualifiche e gara un'ora prima, squadra del Fanta da finire, Pit Swipe", on: reminders !== false, set: onReminders }] : []),
       ...(onNews ? [{ key: "news", icon: "bell", color: NX.red, title: "Novità da B&T sul telefono", sub: "Anche a schermo bloccato", on: news !== false, set: onNews }] : []),
       ...(onHalfway ? [{ key: "halfway", icon: "flag", color: NX.green, title: "Avviso a metà gara", sub: "Se perdi la partenza", on: halfway !== false, set: onHalfway }] : []),
     ];
@@ -9922,6 +9922,38 @@ function NotificheScreen({ onDelete = null, onBack, notifs, onReadAll, favTeam, 
           );
         })()}
         {quietOpen && onQuiet && <QuietSheet quiet={quiet} onSave={onQuiet} onClose={() => setQuietOpen(false)} />}
+        {onFreq && (
+          <div data-freq-box="" style={{ marginTop: 10, padding: "12px 14px", borderRadius: 18, background: NX.card, border: `1px solid ${NX.line}` }}>
+            <span style={{ display: "block", fontFamily: F_BODY, fontSize: 14, fontWeight: 800 }}>Quanti promemoria</span>
+            <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 12, fontWeight: 600, color: NX.muted }}>Se ne capitano di più, arriva solo il più importante</span>
+            <div role="radiogroup" aria-label="Quanti promemoria" style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              {[["day", "Al massimo 1 al giorno"], ["week", "Al massimo 1 a settimana"]].map(([v, l]) => (
+                <button key={v} type="button" className="press" role="radio" aria-checked={freq === v} data-freq={v} onClick={() => freq !== v && onFreq(v)} style={{ flex: 1, minHeight: 44, padding: "8px 10px", borderRadius: 12, background: freq === v ? NX.text : NX.key, color: freq === v ? NX.bg : NX.text, fontFamily: F_BODY, fontSize: 12.5, fontWeight: 800 }}>{l}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {onPause && (
+          <div data-pref-row="pause" style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "12px 14px", borderRadius: 18, background: NX.card, border: `1px solid ${NX.line}` }}>
+            <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 18, background: NX.key, flexShrink: 0 }}><Icon name="moon" size={17} color={NX.text} /></span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontFamily: F_BODY, fontSize: 14, fontWeight: 800 }}>Pausa per una settimana</span>
+              <span data-pause-until="" style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 12, fontWeight: 600, color: NX.muted }}>{pause ? "Silenzio fino a " + new Date(pause).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }) : "Silenzio per 7 giorni, poi si riparte"}</span>
+            </span>
+            <Toggle on={!!pause} onChange={v => onPause(v)} label="Pausa per una settimana" />
+          </div>
+        )}
+        {onUnmute && muted.length > 0 && (
+          <div data-muted-box="" style={{ marginTop: 10, padding: "12px 14px", borderRadius: 18, background: NX.card, border: `1px solid ${NX.line}` }}>
+            <span style={{ display: "block", fontFamily: F_BODY, fontSize: 14, fontWeight: 800 }}>Spenti perché non li aprivi</span>
+            {muted.map(k => (
+              <div key={k} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, marginTop: 6 }}>
+                <span style={{ flex: 1, fontFamily: F_BODY, fontSize: 13, fontWeight: 700 }}>{Reminders.KIND_LABEL[k] || k}</span>
+                <button type="button" className="press" data-unmute={k} onClick={() => onUnmute(k)} style={{ minHeight: 40, padding: "0 14px", borderRadius: 12, background: NX.key, color: NX.text, fontFamily: F_BODY, fontSize: 12.5, fontWeight: 800 }}>Riaccendi</button>
+              </div>
+            ))}
+          </div>
+        )}
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "12px 14px", borderRadius: 18, background: NX.card, border: `1px solid ${NX.line}` }}>
           <Icon name="bell" size={16} color={NX.yellow} />
           <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 13 }}>Avvisi in gara sul tuo pilota attivi</span>
@@ -10050,6 +10082,7 @@ const APP_TOUR = [
 const BT_LOGO_W = "data:image/png;base64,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";
 
 const CHANGELOG = [
+  { date: "2/1", title: "Notifiche più semplici e meno insistenti, con la pausa", tag: "Nuovo", go: { view: "notifiche" } },
   { date: "30/12", title: "Notifiche: scorri a sinistra per eliminarle", tag: "Nuovo", go: { view: "notifiche" } },
   { date: "30/12", title: "Barra in basso: trascina il pallino rosso per cambiare scheda", tag: "Nuovo", go: { tab: "home", sel: "[data-bottom-nav]" } },
   { date: "30/12", title: "Bottoni più facili da toccare in tutta l'app" },
@@ -14921,6 +14954,7 @@ function App() {
     const hist = q.kind === "history" || !!predLockOf(q).hist;   // 15/11: anche le domande dell'admin con la risposta già nota
     if (hist && predAnswers[q.id] != null) return;
     setPredAnswers(a => ({ ...a, [q.id]: v }));
+    remFantaTouch.current = true;   // 2/1/2027: un gesto vero (non i dati che arrivano all'avvio)
     if (!predAnswers[q.id]) psBump("pred");
     showToast(hist ? (BtLogic.predictionCorrect(q, v) ? "Giusto! +1 punto FantaF1" : "Risposta sbagliata") : "Previsione salvata");
   };
@@ -15104,7 +15138,11 @@ function App() {
     if (!LN || !LN.addListener) return undefined;
     let handle = null, gone = false;
     try {
-      const h = LN.addListener("localNotificationActionPerformed", ev => { if (ev && ev.notification && Number(ev.notification.id) === Reminders.ID.pole) setPoleWanted(nowMs()); });
+      const h = LN.addListener("localNotificationActionPerformed", ev => {
+        if (!ev || !ev.notification) return;
+        local.set("bt-rem-taps", [...(local.get("bt-rem-taps") || []).slice(-19), { id: Number(ev.notification.id), at: nowMs() }]);   // 2/1/2027: toccato = visto
+        if (Number(ev.notification.id) === Reminders.ID.pole) setPoleWanted(nowMs());
+      });
       Promise.resolve(h).then(x => { if (gone && x && x.remove) x.remove(); else handle = x; }).catch(() => {});
     } catch (e) { /* senza plugin: niente */ }
     return () => { gone = true; if (handle && handle.remove) handle.remove(); };
@@ -15600,9 +15638,23 @@ function App() {
   useEffect(() => { if (guest || !userLoaded || !sharedReady) return; setSquad(q => BtLogic.withPaid(q, fantaStats)); }, [guest, userLoaded, sharedReady, fantaStats, squad]);
   const newsOn = notifPrefs.news !== false;
   // 22/11: prima i canali col suono (notizie: avvitatore; inizio e metà gara: fruscio F1), poi l'iscrizione alle novità
-  useEffect(() => { Reminders.ensureChannels(capPlugin("LocalNotifications")).then(() => Push.sync(capPlugin("FirebaseMessaging"), newsOn)); }, [newsOn]);
+  // 2/1/2027: in pausa (Notifiche, "Pausa per una settimana") tacciono anche le novità; tornano alla prima apertura dopo.
+  const notifPaused = notifPrefs.pause > nowMs();
+  useEffect(() => { Reminders.ensureChannels(capPlugin("LocalNotifications")).then(() => Push.sync(capPlugin("FirebaseMessaging"), newsOn && !notifPaused)); }, [newsOn, notifPaused]);
   const remTrialEnd = trial && !trial.converted && !legacyPlay && !accPaid ? trial.end : null;   // 8/11: avviso della prova (12/12: anche col Premium del server)
-  const remSig = [psKey, !!(psDoneDeck), psStreak.n, psStreak.danger, notifPrefs.reminders !== false, notifPrefs.halfway !== false, JSON.stringify(notifPrefs.quiet || null), ((swipe.tot || {}).decks || 0) > 0, psRace ? psRace.id : "", psRace && startSeen[psRace.id] ? 1 : 0, remTrialEnd || ""].join("|");
+  // 2/1/2027 (Edoardo: "il primo problema sono gli utenti che non sanno molto di F1", "non opprimere l'utente"): chi
+  // comincia legge promemoria che spiegano; il pronostico si chiede solo se manca; Parc fermé 2 ore prima solo se manca
+  // qualcosa; Bentornato dopo 7 giorni; primo GP della stagione; pausa, uno a settimana e tipi spenti perché ignorati.
+  const remSimple = !!(aboutMe && (aboutMe.fan === "matricola" || aboutMe.fan === "nuovo"));
+  const remPreds = psRace ? allPredictions.filter(q => q && q.raceId === psRace.id && !q.off && q.kind !== "history") : [];
+  const remAnswered = q => predAnswers[q.id] != null && predAnswers[q.id] !== "";
+  const remPredsLeft = remPreds.length ? remPreds.filter(q => !remAnswered(q)).reduce((m, q) => ({ ...m, [q.about]: (m[q.about] || 0) + 1 }), {}) : undefined;   // per sessione: ognuno si chiude all'inizio della sua
+  const remPredsUsed = remPreds.some(remAnswered);   // un pronostico vero di questo GP (le domande di storia no)
+  const remSquad = { started: [...(squad.drivers || []), ...(squad.teams || [])].some(Boolean), drivers: (squad.drivers || []).filter(x => !x).length, teams: (squad.teams || []).filter(x => !x).length };
+  const remLock = psSessions.length ? BtLogic.teamLock({ sessions: psSessions, now: 0 }) : null;
+  const remSeasonAt = (() => { const r1 = races.find(r => r.round === 1), st = r1 ? raceStartMs(r1) : NaN; return st > nowMs() ? st : null; })();
+  const remSig = [remSimple ? 1 : 0, JSON.stringify(remPredsLeft || null), remSquad.started ? 1 : 0, remSquad.drivers, remSquad.teams, remLock ? remLock.lockAt : "", remSeasonAt || "",
+    notifPrefs.pause || "", notifPrefs.freq || "", JSON.stringify(notifPrefs.muted || null), psKey, !!(psDoneDeck), psStreak.n, psStreak.danger, notifPrefs.reminders !== false, notifPrefs.halfway !== false, JSON.stringify(notifPrefs.quiet || null), ((swipe.tot || {}).decks || 0) > 0, psRace ? psRace.id : "", psRace && startSeen[psRace.id] ? 1 : 0, remTrialEnd || ""].join("|");
   // 8/11 (Edoardo: "le notifiche chiedile solo prima che servano, non appena installata l'app"): il permesso si chiede
   // solo dopo un gesto che le rende utili in QUESTO avvio (finire un giro di Pit Swipe adesso, oppure accendere
   // "Promemoria sul telefono"); prima bastava avere giri vecchi nell'account e, reinstallando, la domanda arrivava
@@ -15612,6 +15664,14 @@ function App() {
   const remAskRef = useRef(false);
   const [remTick, setRemTick] = useState(0);
   const [remAsked, setRemAsked] = useState(() => !!local.get("bt-rem-asked"));
+  // 2/1/2027: riaccende un tipo di promemoria spento perché ignorato (e riparte il conto).
+  const unmuteRem = k => {
+    if (userDataWait()) return;
+    setNotifPrefs(x => { const m = { ...(x.muted || {}) }; delete m[k]; return { ...x, muted: m }; });
+    const c = { ...(local.get("bt-rem-ign") || {}) }; delete c[k]; local.set("bt-rem-ign", c);
+    fx.play("tick");
+    showToast("Riacceso: " + (Reminders.KIND_LABEL[k] || k));
+  };
   const remindAsk = () => {
     if (userDataWait()) return;
     remAskRef.current = true;
@@ -15625,13 +15685,55 @@ function App() {
     const plugin = capPlugin("LocalNotifications");
     if (!plugin || guest || userLoaded !== userEmail) return;
     // 8/11: prima del primo giro niente promemoria del giro (decks 0), ma l'avviso di metà gara sì (se il permesso c'è).
-    const list = Reminders.plan({ now: nowMs(), race: psRace, sessions: psSessions, deckDone: !!psDoneDeck, streak: psStreak, prefs: { reminders: notifPrefs.reminders, halfway: notifPrefs.halfway, quiet: notifPrefs.quiet }, decks: (swipe.tot || {}).decks || 0, startSeen: !!(psRace && (startSeen[psRace.id] || (local.get("bt-half-done") || {})[psRace.id])), trialEnd: remTrialEnd });
+    const now = nowMs();
+    // 2/1/2027: prima di rifarli si giudicano i promemoria usciti (toccati o app aperta entro 3 ore = visti); al terzo
+    // ignorato di fila quel tipo si spegne e la campanella lo dice, con il tocco per riaccenderlo.
+    const jr = Reminders.judge({ log: local.get("bt-rem-log") || [], taps: local.get("bt-rem-taps") || [], counts: local.get("bt-rem-ign") || {}, now });
+    local.set("bt-rem-ign", jr.counts);
+    local.set("bt-rem-log", jr.pending);
+    const newMute = jr.mute.filter(k => !(notifPrefs.muted || {})[k]);
+    if (newMute.length) {
+      setNotifPrefs(x => ({ ...x, muted: { ...(x.muted || {}), ...Object.fromEntries(newMute.map(k => [k, true])) } }));
+      setLocalNotifs(ns => [...newMute.map(k => ({ id: "mute-" + k + "-" + now, action: "remon:" + k, icon: "bell", bg: C.accent, stroke: "#fff", title: "Un avviso in meno", body: `Tocca per riaccendere «${Reminders.KIND_LABEL[k] || k}»: non lo aprivi.`, time: "Adesso", unread: true })), ...ns]);
+    }
+    const days = Reminders.openDays(local.get("bt-open-days"), now);
+    local.set("bt-open-days", days);
+    const muted = { ...(notifPrefs.muted || {}), ...Object.fromEntries(newMute.map(k => [k, true])) };
+    const list = Reminders.plan({ now, race: psRace, sessions: psSessions, deckDone: !!psDoneDeck, streak: psStreak, prefs: { reminders: notifPrefs.reminders, halfway: notifPrefs.halfway, quiet: notifPrefs.quiet, pause: notifPrefs.pause, freq: notifPrefs.freq }, decks: (swipe.tot || {}).decks || 0, startSeen: !!(psRace && (startSeen[psRace.id] || (local.get("bt-half-done") || {})[psRace.id])), trialEnd: remTrialEnd,
+      simple: remSimple, predsLeft: remPredsLeft, squad: remSquad, lock: remLock ? { at: remLock.lockAt, key: remLock.lockKey } : null, daily: Reminders.isDaily(days, now), muted, back: true, seasonAt: remSeasonAt });
     const askTrial = trialAskRef.current;
     trialAskRef.current = false;
     const ask = askTrial || (remAskRef.current && notifPrefs.reminders !== false && !local.get("bt-rem-asked"));
     remAskRef.current = false;
-    Reminders.apply(plugin, list, { ask }).then(() => { if (ask) local.set("bt-rem-asked", true); });
+    Reminders.apply(plugin, list, { ask }).then(ok => {
+      if (ask) local.set("bt-rem-asked", true);
+      if (ok) local.set("bt-rem-log", list.map(x => ({ id: x.id, kind: Reminders.kindOf(x.id), at: x.at })));   // solo quelli programmati davvero
+    });
   }, [remSig, userLoaded, remTick]);
+  // Tornando nell'app dopo più di un'ora: promemoria rifatti (e giudicati quelli usciti nel frattempo).
+  useEffect(() => {
+    let hidAt = 0;
+    const vis = () => { if (document.hidden) hidAt = nowMs(); else if (hidAt && nowMs() - hidAt > 3600000) { hidAt = 0; setRemTick(t => t + 1); } };
+    document.addEventListener("visibilitychange", vis);
+    return () => document.removeEventListener("visibilitychange", vis);
+  }, []);
+  // 2/1/2027 (Edoardo: "chiedi il permesso alle notifiche solo quando ce n'è bisogno"): la prima volta che la squadra del
+  // Fanta è pronta, o al primo pronostico del GP, l'app propone l'avviso di qualifiche e gara (quello che arriva davvero).
+  const remFantaReady = !guest && ((squad.drivers || []).every(Boolean) && (squad.teams || []).every(Boolean) || remPredsUsed);
+  const remFantaPrev = useRef(null), remFantaTouch = useRef(false);
+  useEffect(() => {
+    if (guest || userLoaded !== userEmail) { remFantaPrev.current = null; return; }
+    const was = remFantaPrev.current;
+    remFantaPrev.current = remFantaReady;
+    if (was !== false || !remFantaReady || !remFantaTouch.current || remAsked || !capPlugin("LocalNotifications") || local.get("bt-rem-offer-fanta")) return;
+    local.set("bt-rem-offer-fanta", true);
+    // Dopo l'avviso del gesto ("Previsione salvata", "Giusto!"), così non lo copre.
+    setTimeout(() => {
+      setToast({ msg: "Ti avviso un'ora prima di qualifiche e gara?", action: { label: "Sì", run: () => { remindAsk(); setTimeout(() => showToast("Ok: ti avviso un'ora prima"), 60); } } });
+      clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setToast(null), 6000);
+    }, 2300);
+  }, [remFantaReady, userLoaded, guest]);
   const psEndInfo = psDoneDeck ? {
     box: Object.values(psDoneDeck.acts || {}).filter(a => a === "box" || a === "fast").length - psCards.filter(c => c.kind !== "news" && (psDoneDeck.acts || {})[c.kind + ":" + c.id] === "box").length,
     votes: psCards.filter(c => c.kind === "take" && (psDoneDeck.acts || {})["take:" + c.id]).length,
@@ -16241,7 +16343,10 @@ function App() {
     }}
     halfway={notifPrefs.halfway !== false} onHalfway={guest ? null : v => { if (userDataWait()) return; if (v) remAskRef.current = true; setNotifPrefs(x => ({ ...x, halfway: v })); fx.play("tick"); }}
     quiet={notifPrefs.quiet || null} onQuiet={guest ? null : v => { if (userDataWait()) return; setNotifPrefs(x => ({ ...x, quiet: v })); fx.play("tick"); }}
-    onBack={viewBack.notifiche} onAction={a => { if (a === "feedback") { if (feedbackAsk && !feedbackAsk.read) saveAsk({ ...feedbackAsk, read: true }); setFeedbackOpen("ask"); } else if (String(a).startsWith("res:")) openResult(a); }} notifs={notifs} onReadAll={readAll} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} favTeam={favTeam} favDriver={favDriver} prefs={notifPrefs} onPrefs={v => { if (!userDataWait()) setNotifPrefs(v); }} onGoProfilo={() => setView("profilo")} />;
+    freq={notifPrefs.freq === "week" ? "week" : "day"} onFreq={guest ? null : v => { if (userDataWait()) return; setNotifPrefs(x => ({ ...x, freq: v })); fx.play("tick"); }}
+    pause={notifPrefs.pause && notifPrefs.pause > nowMs() ? notifPrefs.pause : null} onPause={guest ? null : v => { if (userDataWait()) return; setNotifPrefs(x => ({ ...x, pause: v ? nowMs() + 7 * 86400000 : null })); fx.play("tick"); }}
+    muted={Object.keys(notifPrefs.muted || {}).filter(k => notifPrefs.muted[k])} onUnmute={guest ? null : unmuteRem}
+    onBack={viewBack.notifiche} onAction={a => { if (String(a).startsWith("remon:")) { unmuteRem(String(a).slice(6)); return; } if (a === "feedback") { if (feedbackAsk && !feedbackAsk.read) saveAsk({ ...feedbackAsk, read: true }); setFeedbackOpen("ask"); } else if (String(a).startsWith("res:")) openResult(a); }} notifs={notifs} onReadAll={readAll} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} favTeam={favTeam} favDriver={favDriver} prefs={notifPrefs} onPrefs={v => { if (!userDataWait()) setNotifPrefs(v); }} onGoProfilo={() => setView("profilo")} />;
   else body = tabBodyFor(tab);
   // 7/11: il contenuto di una scheda della barra (anche di quella accanto, che si vede durante lo swipe come su WhatsApp).
   function tabBodyFor(tab) {
@@ -16262,7 +16367,7 @@ function App() {
     else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
       if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} league={(leagues || [])[0] || null} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
-    else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen tips={fantaTipsShown} focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} seasonSlot={seasonSlot} /></Suspense>;
+    else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen tips={fantaTipsShown} focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={v => { remFantaTouch.current = true; setSquad(v); }} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} seasonSlot={seasonSlot} /></Suspense>;
     return body;
   }
 

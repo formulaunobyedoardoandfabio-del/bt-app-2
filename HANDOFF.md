@@ -11,6 +11,19 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 2/1/2027 (NON pubblicato: manca il via di Edoardo; i promemoria li programma il telefono, quindi serve anche un APK nuovo):
+  notifiche per chi sa poco di F1 e meno insistenti. src/services/reminders.js: testi semplici se il tipo di tifoso è
+  "matricola" o "nuovo" (simple); serie di Pit Swipe senza "in pericolo"; pronostico chiesto solo se manca quello di
+  quella sessione (predsLeft per sessione); squadra del Fanta 2 ore prima della chiusura solo se iniziata e incompleta
+  (parc); Bentornato dopo 7 giorni (back); primo GP una settimana prima (season: parte solo quando c'è il calendario
+  2027); pausa di 7 giorni (prefs.pause, tace anche il tema "novita"); uno a settimana (prefs.freq "week"); niente giro
+  di Pit Swipe a chi apre l'app da 3 giorni di fila (daily); inviti ignorati 3 volte spenti (judge, prefs.muted; solo
+  deck, streak, half, pole, back: mai sessioni, squadra, primo GP). Registri sul telefono: bt-rem-log, bt-rem-taps,
+  bt-rem-ign, bt-open-days. Permesso: mai all'avvio (lo era già); nuova proposta una volta sola alla squadra pronta o al
+  primo pronostico vero ("Ti avviso un'ora prima di qualifiche e gara?"). Prove: reminders-gentle 10/0, run176 5/0,
+  run85 7/0, run136 5/0, run99 6/0, run121 2/0, run175 3/0, run15 18/0, promemoria vecchi tutti verdi.
+  NON fatte (serve il server): notifiche per pilota/scuderia, risultati, sfide, menzioni in chat. Telefono e server
+  contano ancora separati: un tifoso può ricevere 1 promemoria + 1 notifica dell'admin nello stesso giorno.
 - 30/12 notte (dopo le 19): (1) notifiche eliminabili con swipe a sinistra come le notizie nascoste: componente
   SwipeAway sopra NotificheScreen, id salvati sul telefono in localStorage "bt-notif-gone" (max 300), stesso cestino
   NewsBinFx con "Notifica eliminata · Annulla" (hideArticle ora ha kind "news"/"notif"); (2) BottomNav: il pallino
