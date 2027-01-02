@@ -381,7 +381,8 @@ const tests = {
     let pop = null;
     for (let i = 0; i < 60 && !pop; i++) { await advance(p, 15); await w(p, 120); pop = await inner(p, '[data-ss-map] [data-insight-popup]'); }
     await ctx.close();
-    assert(chips.includes('insights') && chips.includes('settori') && chips.length === 10, 'grafiche del Second Screen: ' + chips.join(','));
+    // 2/1/2027: + Onboard 1-4 coi dati (run177): 14 grafiche.
+    assert(chips.includes('insights') && chips.includes('settori') && chips.length === 14, 'grafiche del Second Screen: ' + chips.join(','));
     assert(pop && /B&T INSIGHTS/.test(pop), 'sulla mappa non arriva il banner B&T Insights');
     assert(!errs.length, errs.join(' | '));
   },
