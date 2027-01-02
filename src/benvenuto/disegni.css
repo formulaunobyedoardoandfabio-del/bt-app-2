@@ -1,0 +1,5 @@
+/* GENERATO da tools/disegni2jsx.py: animazioni dell'orbita. */
+@keyframes wto-orbit{0%,20%{transform:translate(0px,0px) scale(1.75)}25%,45%{transform:translate(-108px,62px) scale(0.7)}50%,70%{transform:translate(0px,125px) scale(0.7)}75%,95%{transform:translate(108px,62px) scale(0.7)}100%{transform:translate(0px,0px) scale(1.75)}}
+@keyframes wto-lab{0%,17%{opacity:1;transform:translateY(0)}22%,95%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes wto-ringstep{0%,20%{transform:rotate(0deg)}25%,45%{transform:rotate(90deg)}50%,70%{transform:rotate(180deg)}75%,95%{transform:rotate(270deg)}100%{transform:rotate(360deg)}}
+@keyframes wto-tyre{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
