@@ -52,7 +52,7 @@ run({
     await goTab(p, 'HOME'); await w(p, 400); await goTab(p, 'GARAGE'); await w(p, 400);   // si esce e si rientra
     const again = await p.evaluate(() => (document.querySelector('[data-garage-screen]') || { getAttribute: () => 'nessuna' }).getAttribute('data-garage-mode') + ':' + localStorage.getItem('bt_bt-garage-view'));
     await ctx.close();
-    assert(g.mode === 'griglia' && g.tiles.length === 24, 'lente con 24 piastrelle (2/1/2027: + Allenamento): ' + g.tiles.length);
+    assert(g.mode === 'griglia' && g.tiles.length === 27, 'lente con 27 piastrelle (2/1/2027: + Allenamento e 3 minigiochi): ' + g.tiles.length);
     assert(mid && Math.abs(mid.cx - g.W / 2) < 8 && Math.abs(mid.cy - g.H / 2) < 8 && mid.w > 95 && mid.op > .95, 'Ghost Lap al centro, piena: ' + JSON.stringify(mid));
     assert(edge.length > 2 && edge.every(t => t.w < mid.w * 0.8), 'verso il bordo le piastrelle si schiacciano: ' + JSON.stringify(edge.slice(0, 3)));
     assert(g.tiles.every(t => t.label.length > 3), 'ogni piastrella ha il nome per il lettore dello schermo');

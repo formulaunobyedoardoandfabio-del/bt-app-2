@@ -260,7 +260,7 @@ run({
     });
     await ctx.close();
     // 21/11: + Trackside (I Built Things): 12 giochi.
-    assert(r.games.length === 12 && r.games.every(g => g.icon === g.id && g.shapes >= 2), 'giochi: ' + JSON.stringify(r.games));
+    assert(r.games.length === 16 && r.games.every(g => g.icon === g.id && g.shapes >= 2), 'giochi: ' + JSON.stringify(r.games));
     assert(r.soon.length === 11 && r.soon.some(g => g.id === 'telecronaca') && r.soon.every(g => g.icon === g.id && g.clock), 'in arrivo (1/11: + telecronaca AI): ' + JSON.stringify(r.soon.map(g => [g.id, g.icon, g.clock])));
     // 5/12 (Garage a lente): le icone sono quelle del design, in arrivo tutte in un grigio solo (#8E8D94)
     const grey = /^#(8E8D94|BDBCC2|2A2A30|0C0C0F|6E6D74)$/i;

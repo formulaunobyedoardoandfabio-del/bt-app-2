@@ -568,6 +568,10 @@ function BluffTool({ races, live, tags = [], onRefresh, onBack }) {
   );
 }
 
+// 2/1/2027 (Edoardo): minigiochi nel Garage; il codice si scarica solo aprendone uno.
+const Games = React.lazy(() => import("../games/Games"));
+const MINI = ["circuit", "cross", "lights"];
+
 // Giochi e strumenti annunciati nel Garage ("In arrivo"): non si aprono ancora.
 const GARAGE_SOON = [
   ["reaction", "Reaction Test 1v1", "Il duello dei semafori: sfida un amico sui millisecondi della partenza."],
@@ -594,9 +598,9 @@ const GARAGE_SECTIONS = [
 // Nome corto sulla piastrella (il nome intero è nel foglio, nell'elenco e per il lettore dello schermo).
 const LENS_SHORT = { ghost: "Ghost Lap", pitstop: "Pit Stop Challenge", strategy: "Tire Strategy Predictor", guide: "Guida 2D", silly: "Silly Season Predictor", setup: "Scanner dell'assetto", mates: "Compagni a confronto", clash: "Circuit Spec Clash", aero: "Drag vs Downforce", deg: "Degrado gomme", bluff: "Rilevatore di bluff", trackside: "Trackside", reaction: "Reaction Test 1v1", cutoff: "Quiz Cut-Off", crew: "Pit Stop Crew Challenge", telemetry: "Guess the Telemetry", delta: "Delta Time Trial", engineer: "Pilota & Ingegnere", stewards: "Tribunale dei Commissari", radar: "Setup Radar", attack: "B&T Time Attack", stint: "Stint Analyzer", telecronaca: "Telecronaca AI" };
 // Ordine nella lente, dal centro verso fuori: prima i giochi pronti, poi quelli in arrivo.
-const LENS_ORDER = ["ghost", "pitstop", "train", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
+const LENS_ORDER = ["ghost", "pitstop", "circuit", "lights", "cross", "train", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
 
-function GarageScreen({ level = 1, onTrain = null, onLevel = null, openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
+function GarageScreen({ who = null, level = 1, onTrain = null, onLevel = null, openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
   const [game, setGame] = useState(null);
   // 8/11 (Edoardo): la lista di prima a scelta (interruttore in alto a destra, scelta salvata su questo telefono).
   const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
@@ -610,6 +614,7 @@ function GarageScreen({ level = 1, onTrain = null, onLevel = null, openGame = nu
   useBack(!!game, back);   // tasto indietro: dallo strumento si torna al Garage
   useBack(!game && !!pick, closeSheet);
   if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
+  if (MINI.includes(game)) return <React.Suspense fallback={null}><Games game={game} who={who} onBack={back} /></React.Suspense>;
   if (game === "train") return <Allenamento level={level} onDone={onTrain} onLevel={onLevel} onBack={back} />;   // 2/1/2027
   if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOfficial} onBack={back} />;
   if (game === "aero") return <AeroCalc races={races} onBack={back} />;
@@ -629,6 +634,9 @@ function GarageScreen({ level = 1, onTrain = null, onLevel = null, openGame = nu
     { id: "pitstop", sec: "giochi", title: "Pit Stop Challenge", sub: "Cambia le 4 gomme a tempo di record: obiettivo sotto i 2,0 secondi.", tag: pitBest != null ? `Il tuo record: ${fmtSec(pitBest)} s` : null },
     { id: "silly", sec: "giochi", title: "Silly Season Predictor", sub: "Mercato piloti 2027: indovina chi guiderà dove e fai punti quando arriva il comunicato.", tag: open ? `${open} ${open === 1 ? "previsione pubblicata" : "previsioni pubblicate"}` : "6 sedili ancora aperti" },
     { id: "aero", sec: "giochi", title: "Drag vs Downforce", sub: "Prepara la vettura per la pista del weekend: ala posteriore e altezza da terra.", tag: null },
+    { id: "circuit", sec: "giochi", title: "Circuit Challenge", sub: "Riconosci il circuito da un pezzo di pista, in 6 tentativi.", tag: null },
+    { id: "lights", sec: "giochi", title: "Lights Out", sub: "Cinque luci rosse: tocca appena si spengono. Da solo o in due.", tag: null },
+    { id: "cross", sec: "giochi", title: "Cruciverba", sub: "Ogni lunedì uno schema nuovo sulle gare, in tre difficoltà.", tag: null },
     { id: "train", sec: "giochi", title: "Allenamento", sub: "Leggi la spiegazione e trova la parola giusta: 8 domande, al tuo livello.", tag: null },
     { id: "setup", sec: "weekend", title: "Scanner dell'assetto", sub: "Prove libere vere: chi ha scaricato l'ala, chi cerca carico e chi ha già fatto la simulazione di gara.", tag: "Prove libere · dati veri" },
     { id: "strategy", sec: "weekend", title: "Tire Strategy Predictor", sub: "Disegna mescole e soste della prossima gara: punti contro la strategia del vincitore.", tag: stratTag },

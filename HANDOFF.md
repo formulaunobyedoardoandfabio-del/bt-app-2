@@ -11,7 +11,16 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
-- 2/1/2027 pomeriggio, livelli e parole segnate (NON pubblicato: manca il via di Edoardo). Chi comincia = tipo di tifoso
+- 2/1/2027 sera, minigiochi nel Garage (sezione Giochi, src/games/, pezzo scaricato all'apertura; NON pubblicato). Dai video
+  di Edoardo, rifatti con grafica, parole e indizi nostri; il cruciverba si chiama "Cruciverba", non "Pulse Crossword"
+  (nome di un'altra app: abbiamo già la sospensione per Impersonation).
+  - Logica pura e macchine a stati: circuit.js, crossword.js (schemi generati dalla settimana, parole in
+    crossword-bank.js), lights.js, zoom.js. store.js: prima il telefono, `remote` pronto per un cloud ma oggi non usato.
+  - Cruciverba: errore solo a parola piena e sbagliata; correggere lettera per lettera non conta. Lights Out: sotto 100 ms = falsa
+    partenza; statistiche ricavate dai risultati salvati. Niente punti Fanta.
+  Prove: test/unit/games.test.js, test/e2e/run179-minigiochi.js; run94 (27 piastrelle) e run70 (16 giochi) aggiornate.
+  run9 fallisce da prima ("manca: RACE"), da sistemare a parte.
+- 2/1/2027 pomeriggio, livelli e parole segnate (pubblicato sul sito alle 14:24). Chi comincia = tipo di tifoso
   "nuovo" o "matricola". Gli altri sport NON si fanno (detto da Edoardo).
   - src/logic/level.js: 0 Primo giro, 1 Pilota, 2 Ingegnere. Parte dal tipo di tifoso, salvato in app2.lvl. Sale da solo
     con Annulla (2 settimane con 8+ risposte e 80% giuste, o 3 settimane di uso senza toccare parole), scende solo con una

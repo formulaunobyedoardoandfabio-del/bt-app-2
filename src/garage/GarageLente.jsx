@@ -61,6 +61,9 @@ export const LENS_CSS = `
 // Icone della lente (design "Garage a lente"): bianco, rosso, giallo; grigio per quelle in arrivo.
 const W = "#fff", R = "#FF3B30", Y = "#F5B83D", G = "#8E8D94";
 const IC = {
+  circuit: <><path d="M12 34V18q0-7 7-7h12q6 0 6 6t-6 6h-4q-4 0-4 4t4 4h9" fill="none" stroke={W} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" /><circle cx="12" cy="35" r="4" fill={R} /></>,
+  lights: <><rect x="5" y="15" width="38" height="18" rx="9" fill="none" stroke={W} strokeWidth="3" /><circle cx="14" cy="24" r="4" fill={R} /><circle cx="24" cy="24" r="4" fill={R} /><circle cx="34" cy="24" r="4" fill={R} /></>,
+  cross: <><path d="M9 19h30v10H9zM19 9h10v30H19z" fill="none" stroke={W} strokeWidth="3" strokeLinejoin="round" /><rect x="20.5" y="20.5" width="7" height="7" fill={Y} /></>,
   train: <><path d="M10 12h28v20H24l-8 7v-7h-6z" fill="none" stroke={W} strokeWidth="3" strokeLinejoin="round" /><path d="M17 20h14" stroke={Y} strokeWidth="3" strokeLinecap="round" /><path d="M17 26h8" stroke={R} strokeWidth="3" strokeLinecap="round" /></>,
   pitstop: <><circle cx="24" cy="24" r="15" fill="none" stroke={W} strokeWidth="3" /><circle cx="24" cy="24" r="5" fill="none" stroke={Y} strokeWidth="3" />{[0, 90, 180, 270].map(a => <circle key={a} cx="24" cy="13" r="1.8" fill={W} transform={`rotate(${a} 24 24)`} />)}<path d="M38 10l-6 6" stroke={R} strokeWidth="3" strokeLinecap="round" /></>,
   silly: <><path d="M13 30c0-7 5-12 12-12 6 0 10 4 10 10v4H13z" fill="none" stroke={W} strokeWidth="3" strokeLinejoin="round" /><path d="M27 23h8v5h-8z" fill={R} /><path d="M10 16a14 14 0 0 1 24-6l2-3M38 34a14 14 0 0 1-24 6l-2 3" fill="none" stroke={Y} strokeWidth="2.6" strokeLinecap="round" /></>,
