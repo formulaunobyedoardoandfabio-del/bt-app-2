@@ -35,82 +35,6 @@ function count(text, re) {
   return m ? m.length : 0;
 }
 function exists(rel) { return fs.existsSync(path.join(ROOT, rel)); }
-function clamp(n, min = 0, max = 100) { return Math.max(min, Math.min(max, Math.round(n))); }
-function runNode(rel) {
-  const result = spawnSync(process.execPath, [path.join(ROOT, rel)], {
-    cwd: ROOT, encoding: "utf8", timeout: 15 * 60 * 1000,
-    env: { ...process.env, CI: "1" }
-  });
-  return {
-    name: rel,
-    code: result.status === null ? 1 : result.status,
-    output: ((result.stdout || "") + (result.stderr || "")).trim().split("\n").slice(-8).join("\n"),
-    error: result.error ? result.error.message : ""
-  };
-}
-
-const app = read("src/App.jsx");
-const css = read("src/App.css");
-const unitFiles = files("test/unit", f => f.endsWith(".test.js"));
-const browserFiles = files("test/e2e", f => /^run\d+.*\.js$/.test(f));
-const apiFiles = files("api", f => f.endsWith(".js"));
-
-const signals = {
-  ui: {
-    aria: count(app, /aria-label\s*=/g) + count(app, /aria-labelledby\s*=/g),
-    roles: count(app, /\brole\s*=/g),
-    testHooks: count(app, /\bdata-[a-z][\w-]*\s*=/g),
-    reducedMotion: /prefers-reduced-motion/.test(css) || /prefers-reduced-motion/.test(app),
-    responsive: /@media/.test(css),
-    focusStyles: /:focus-visible|:focus\b/.test(css)
-  },
-  f1: {
-    liveDataService: exists("src/services/openf1.js"),
-    jolpicaService: exists("src/services/jolpica.js"),
-    f1DataModule: exists("src/data/f1-2026.js"),
-    realWeekendData: exists("src/data/real-weekend.js"),
-    circuitData: exists("src/data/circuits.json"),
-    f1Disclaimer: /F1_DISCLAIMER/.test(app)
-  },
-  functions: {
-    unitTests: unitFiles.length,
-    browserTests: browserFiles.length,
-    apiModules: apiFiles.length,
-    buildTest: exists("test/build-test.js"),
-    suiteRunner: exists("test/all.sh"),
-    offlineTests: browserFiles.some(f => /offline/i.test(f))
-  },
-  user: {
-    guestFlow: /ENTRA COME OSPITE/.test(app),
-    loginFlow: /LoginScreen/.test(app),
-    offlineUi: /data-offline/.test(app),
-    bottomNavigation: /BottomNav/.test(app),
-    reducedMotion: /prefers-reduced-motion/.test(css) || /prefers-reduced-motion/.test(app),
-    accessibilityLabels: count(app, /aria-label\s*=/g)
-  }
-};
-
-function scoreUI() {
-  const s = signals.ui;
-  return clamp(30 + Math.min(s.aria, 30) * 0.6 + Math.min(s.roles, 20) * 0.6 +
-    Math.min(s.testHooks, 50) * 0.25 + (s.reducedMotion ? 8 : 0) +
-    (s.responsive ? 8 : 0) + (s.focusStyles ? 6 : 0));
-}
-function scoreF1() {
-  return clamp(20 + Object.values(signals.f1).filter(Boolean).length * 13.3);
-}
-function scoreFunctions() {
-  const s = signals.functions;
-  return clamp(20 + Math.min(s.unitTests, 40) * 0.6 +
-    Math.min(s.browserTests, 80) * 0.35 + Math.min(s.apiModules, 15) * 0.5 +
-    (s.buildTest ? 8 : 0) + (s.suiteRunner ? 8 : 0) + (s.offlineTests ? 6 : 0));
-}
-function scoreUser() {
-  const s = signals.user;
-  return clamp(20 + Object.values(s).filter(v => typeof v === "boolean" && v).length * 12 +
-    Math.min(s.accessibilityLabels, 20) * 0.4);
-}
-
 const { buildPersonas, summarizePersonas } = require("./sector4-agent-personas");
 const reviewers = buildPersonas(signals);
 const { groups, average: avg } = summarizePersonas(reviewers);
@@ -178,8 +102,8 @@ const lines = [
   "", "## Problemi e controlli consigliati", "",
   ...(findings.length ? findings.map(([severity,area,detail,status]) => "- **" + severity + " - " + area + " (" + status + "):** " + detail) : ["- Nessun avviso euristico generato. Questo non equivale a un audit completo."]),
   "", "## I 100 tester simulati", "",
-  "| ID | Nome | Gruppo | Profilo | Scenario | Focus | Voto |", "|---|---|---|---|---|---|---:|",
-  ...reviewers.map(p => "| " + p.id + " | " + p.name + " | " + p.group + " | " + p.profile + " | " + p.scenario + " | " + p.focus + " | " + p.score + "/100 |"),
+  "| ID | Nome | Gruppo | Profilo | Scenario | Focus | Osservazione | Voto |", "|---|---|---|---|---|---|---|---:|",
+  ...reviewers.map(p => "| " + p.id + " | " + p.name + " | " + p.group + " | " + p.profile + " | " + p.scenario + " | " + p.focus + " | " + p.observation + " | " + p.score + "/100 |"),
   "", "## Risultati delle prove eseguite", "",
   ...(execution.length ? execution.map(x => "### " + (x.skip ? "SKIP" : x.code === 0 ? "PASS" : "FAIL") + " - " + x.name + "\n\n" +
     (x.error ? "Errore: " + x.error + "\n\n" : "") + tick + tick + tick + "text\n" + (x.output || "(nessun output)") + "\n" + tick + tick + tick) :
