@@ -52,11 +52,11 @@ function verdict(lists) {
   return a === b ? { winner: null, why: "tie" } : { winner: a < b ? 0 : 1, why: "best" };
 }
 
-// Risultati salvati: { id, at, mode: "solo", list } oppure { id, at, mode: "vs", names, me, lists }.
+// Risultati salvati: { id, at, mode: "solo", list } oppure { id, at, mode: "vs", names, me, a, b } (a e b: i tempi dei due).
 const KEEP = 200;
 const add = (records, r) => [r, ...(records || [])].slice(0, KEEP);
 const remove = (records, id) => (records || []).filter(r => r.id !== id);
-const mine = r => (r.mode === "solo" ? r.list : r.me === 0 || r.me === 1 ? r.lists[r.me] : []);
+const mine = r => (r.mode === "solo" ? r.list : r.me === 0 ? r.a : r.me === 1 ? r.b : []);
 function stats(records) {
   const all = (records || []).flatMap(mine), v = ok(all);
   const pct = (n, d) => (d ? Math.round(n / d * 1000) / 10 : null);

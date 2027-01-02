@@ -6,6 +6,7 @@ const Z = require('../../src/games/zoom');
 const X = require('../../src/games/crossword');
 const L = require('../../src/games/lights');
 const S = require('../../src/games/store');
+const Y = require('../../src/games/sync');
 const tests = []; const t = (n, f) => tests.push([n, f]);
 
 const IDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -175,7 +176,7 @@ t('VS: nomi obbligatori, diversi, massimo 24 caratteri, e chi sei', () => {
 });
 t('Lights Out: statistiche solo mie, niente numeri senza tempi validi, eliminare ricalcola', () => {
   assert.deepStrictEqual(L.stats([]), { best: null, avg: null, early: null, fast: null });
-  const solo = { id: 1, mode: 'solo', list: [200, 300, null, null] }, vs = me => ({ id: 2, mode: 'vs', names: ['a', 'b'], me, lists: [[150, 400, null], [110, 120, 130]] });
+  const solo = { id: 1, mode: 'solo', list: [200, 300, null, null] }, vs = me => ({ id: 2, mode: 'vs', names: ['a', 'b'], me, a: [150, 400, null], b: [110, 120, 130] });
   assert.deepStrictEqual(L.stats([solo]), { best: 200, avg: 250, early: 50, fast: 50 });
   assert.strictEqual(L.stats([solo, vs('none')]).best, 200); assert.strictEqual(L.stats([solo, vs(0)]).best, 150);
   assert.strictEqual(L.stats(L.remove([solo, vs(0)], 2)).best, 200);
@@ -186,21 +187,36 @@ const mem = (fail) => { const m = {}; return { m, getItem: k => (k in m ? m[k] :
 t('salvataggio: sul telefono, per account, con stato; memoria piena = errore', async () => {
   const st = mem(), a = S.createStore({ who: 'u1', storage: st }), seen = [];
   a.subscribe(() => seen.push(a.status()));
-  a.set('lights', [1]); assert.strictEqual(a.status(), 'saving'); await a.flush();
+  a.set('prova', [1]); assert.strictEqual(a.status(), 'saving'); await a.flush();
   assert.deepStrictEqual(seen, ['saving', 'saved']);
-  assert.deepStrictEqual(S.createStore({ who: 'u1', storage: st }).get('lights'), [1]);
-  assert.strictEqual(S.createStore({ who: 'u2', storage: st }).get('lights'), undefined);
-  S.forget('u1', st); assert.deepStrictEqual(Object.keys(st.m), []);
+  assert.deepStrictEqual(S.createStore({ who: 'u1', storage: st }).get('prova'), [1]);
+  assert.strictEqual(S.createStore({ who: 'u2', storage: st }).get('prova'), undefined);
+  S.forget('u1', st); assert.deepStrictEqual(Object.keys(st.m), ['bt-games-dev'], 'resta solo il nome del telefono');
   const b = S.createStore({ storage: mem(true) }); b.set('x', 1); await b.flush(); assert.strictEqual(b.status(), 'error');
   const c = S.createStore({ storage: { getItem: () => '{rotto', setItem() {} } }); assert.strictEqual(c.get('x'), undefined);
 });
-t('salvataggio con un cloud: prima il telefono, poi il cloud; vince la copia più recente', async () => {
-  const st = mem(); let sent = null;
-  const s = S.createStore({ storage: st, now: () => 5, remote: { load: async () => ({ at: 9, x: 'nuovo' }), save: async d => { assert.ok(Object.keys(st.m).length); sent = d; } } });
-  s.set('x', 'mio'); await s.flush(); assert.ok(sent.x === 'mio' && s.status() === 'saved');
-  await s.sync(); assert.strictEqual(s.get('x'), 'nuovo');
-  const off = S.createStore({ storage: mem(), remote: { load: async () => null, save: async () => { throw new Error('rete'); } } });
-  off.set('x', 1); await off.flush(); assert.strictEqual(off.status(), 'error');
+t('salvataggio nell\'account: prima il telefono, poi tutto insieme; aprendo si uniscono le due copie', async () => {
+  const st = mem(), sent = [], rec = (id, at) => ({ id, at, mode: 'solo', list: [300] });
+  const s = S.createStore({ who: 'u', storage: st, now: () => 5, push: d => { assert.ok(JSON.parse(st.m['bt-games-u']).lights.length); sent.push(d); } });
+  s.set('lights', [rec('a', 1)]); s.set('lights', [rec('b', 2), rec('a', 1)]); assert.strictEqual(sent.length, 0); s.flush();
+  assert.ok(sent.length === 1 && sent[0].lights.length === 2); s.flush(); assert.strictEqual(sent.length, 1, 'niente di nuovo, niente invio');
+  const two = S.createStore({ who: 'u', storage: st, initial: { at: 9, lights: [rec('c', 3)] } });
+  assert.deepStrictEqual(two.get('lights').map(r => r.id), ['c', 'b', 'a']);
+  assert.ok(s.device && two.device === s.device, 'lo stesso telefono ha sempre lo stesso nome');
+});
+t('unione: statistiche per telefono, partita più recente, settimane vecchie via, dati rovinati scartati', () => {
+  const f = n => ({ n, won: n, tries: n }), X2 = { at: 7 }, X1 = { at: 3 };
+  const m = Y.merge({ circuit: { stats: { a: { facile: f(3) } }, game: X1 }, cross: { '100:facile': X2, '96:facile': X1 } }, { circuit: { stats: { a: { facile: f(2) }, b: { media: f(4) } }, game: X2 }, cross: { '100:facile': X1, '99:medio': X1 } });
+  assert.deepStrictEqual(CC.total(m.circuit.stats), { facile: f(3), media: f(4) });
+  assert.ok(m.circuit.game === X2 && m.cross['100:facile'] === X2); assert.deepStrictEqual(Object.keys(m.cross).sort(), ['100:facile', '99:medio']);
+  assert.deepStrictEqual(Y.clean({ lights: [{ id: 1 }, null], cross: [], circuit: 3, gone: {} }), { lights: [] });
+  assert.ok(Y.same(Y.merge(m, m), m) && Y.same({ a: 1, b: 2 }, { b: 2, a: 1 }) && !Y.same({ a: 1 }, {})); assert.deepStrictEqual(Y.merge({}, {}), {});
+});
+t('Firestore rifiuta liste dentro liste: nei dati salvati non ce ne sono', () => {
+  const nested = (v, inList) => (Array.isArray(v) ? inList || v.some(x => nested(x, true)) : v && typeof v === 'object' ? Object.values(v).some(x => nested(x, false)) : false);
+  const play = go(X.start(P), { type: 'letter', l: 'Z' }, { type: 'hint' });
+  const d = Y.merge({ lights: [{ id: 'v', at: 1, mode: 'vs', names: ['a', 'b'], me: 0, a: [200, null], b: [null] }], gone: ['k'], cross: { [P.id]: play }, circuit: { stats: {}, game: game('media') } }, {});
+  assert.ok(d.lights.length === 1 && !nested(d, false)); assert.ok(nested({ x: [[1]] }, false));
 });
 
 (async () => {

@@ -154,7 +154,7 @@ const tests = {
     assert(/la tua previsione/i.test(after) && /Antonelli/i.test(after) && /cambia/i.test(after) && !again, 'dopo la previsione: ' + after);
     assert(!errs.length, errs.join(' | '));
   },
-  async 'silly season: il comunicato ufficiale dal Pannello Admin dà i punti in classifica'(b) {
+  async 'silly season: il comunicato ufficiale dal Pannello Admin dà i miei punti, senza classifica demo'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await openGame(p, 'silly');
     await tapSel(p, '[data-seat="russell"] [data-silly-open]'); await w(p, 250);
     await tapSel(p, '[data-silly-form] [data-silly-pick="russell"]'); await tapSel(p, '[data-silly-form] [data-silly-renew="rinnova"]'); await w(p, 80);
@@ -164,8 +164,8 @@ const tests = {
     await tapText(p, 'REGISTRA IL COMUNICATO'); await w(p, 300);
     await backHome(p); await openGame(p, 'silly');
     const seat = await inner(p, '[data-seat="russell"]');
-    await tapSel(p, '[data-silly-tab="classifica"]'); await w(p, 250);
-    const me = await p.evaluate(() => { const e = document.querySelector('[data-silly-row][data-me="true"]'); return e ? { pts: +e.getAttribute('data-points'), text: e.innerText } : null; });
+    await tapSel(p, '[data-silly-tab="punti"]'); await w(p, 250);
+    const me = await p.evaluate(() => { const e = document.querySelector('[data-silly-row="russell"]'); return e ? { pts: +e.getAttribute('data-points'), text: e.innerText } : null; });
     await ctx.close();
     assert(/ufficiale/i.test(seat) && /\+35/.test(seat), 'sedile dopo il comunicato: ' + seat);
     assert(me && me.pts === 35, 'i miei punti in classifica: ' + JSON.stringify(me));

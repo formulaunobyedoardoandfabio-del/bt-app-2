@@ -9,6 +9,7 @@
 //   del Pannello) si scrive solo se i documenti sono ancora come all'ultima lettura di questo telefono, altrimenti
 //   errore "changed" (o "stale", se all'avvio non si erano potuti leggere) con il valore nuovo da rimettere sullo schermo;
 // - i dati personali si salvano 800 ms dopo l'ultima modifica, tutti insieme, nel campo app2 dell'account.
+const { merge: mergeGames } = require("../games/sync");
 const FB = require("./firebase");
 const C = require("./compat");
 const H = require("../logic/holidays");
@@ -144,7 +145,7 @@ const eagerKinds = () => Object.keys(KINDS).filter(k => !KINDS[k].lazy);
 // Tappa 3: colori dell'app (theme), suoni e vibrazioni (sounds, haptics), casco (helmet), notizie nascoste (hidden).
 // 24/10: Premium dell'anteprima (premium = { sub, trial }): prima restava solo in memoria e chiudendo l'app spariva.
 const USER_KEYS = ["saved", "favTeam", "favDriver", "notifPrefs", "votes", "squad", "squadBase", "freeTransfers", "predAnswers", "sillyPreds", "stratPreds", "pitBest", "wxGuess", "ratings", "dotd", "notifSeenAt",
-  "theme", "sounds", "haptics", "helmet", "hidden", "trophies", "premium", "squadLog", "leagues", "holidays", "swipe", "autoLeagues", "promo", "pubHide", "look", "lang", "lvl"];   // 27/12: lang = lingua dell'app ("auto", "it", "en")
+  "theme", "sounds", "haptics", "helmet", "hidden", "trophies", "premium", "squadLog", "leagues", "holidays", "swipe", "autoLeagues", "promo", "pubHide", "look", "lang", "lvl", "games"];   // 2/1/2027: games = minigiochi del Garage (src/games/sync.js)   // 27/12: lang = lingua dell'app ("auto", "it", "en")
    // 22/11: look = icona e avvio   // 1/11: Pit Swipe (gusti, mazzo, serie, missioni, easter egg)   // 31/10: temi delle feste   // 31/10: FantaF1 vero
 const USER_SAVE_MS = 800;
 const pickUser = v => { const out = {}; if (isObj(v)) USER_KEYS.forEach(k => { if (v[k] !== undefined) out[k] = v[k]; }); return out; };
@@ -153,8 +154,9 @@ const pickUser = v => { const out = {}; if (isObj(v)) USER_KEYS.forEach(k => { i
 // salvataggio rilegge la chiave su Firebase in una transazione e aggiunge le voci che qui mancano. Solo i trofei vinti
 // ({ id: data in ms }): le altre chiavi sono impostazioni, scelte che si cambiano, liste da cui si toglie, oppure
 // (swipe, promo) oggetti con dentro anche contatori e date che un'unione renderebbe sbagliati.
-const GROW_KEYS = ["trophies"];
-const growMerge = (mine, remote) => (isObj(mine) && isObj(remote) ? { ...remote, ...mine } : mine);   // le voci di qui restano come sono
+// 2/1/2027: anche i minigiochi si uniscono, con la loro regola (src/games/sync.js: risultati, statistiche per telefono, tolti).
+const GROW_KEYS = ["trophies", "games"];
+const growMerge = (mine, remote, key) => (key === "games" ? mergeGames(mine, remote) : isObj(mine) && isObj(remote) ? { ...remote, ...mine } : mine);   // le voci di qui restano come sono
 // 13/11 (accesso lento): i dati personali stanno nel profilo (users/<email>.app2) che l'accesso ha appena letto: l'app li
 // prende da lì invece di rileggere lo stesso documento. In copia: cambiarli non tocca il profilo.
 const userDataOf = app2 => pickUser(isObj(app2) ? clone(app2) : null);
@@ -341,7 +343,7 @@ function createAppData({ fb = FB } = {}) {
         if (grow.length) writes.push(fb.dbTransact("users", email, cur => {
           if (frozen.has(email)) return null;   // account in eliminazione: non si scrive niente
           const now = isObj(cur) && isObj(cur.app2) ? cur.app2 : {};
-          return { data: { app2: Object.fromEntries(grow.map(k => [k, growMerge(p.patch[k], now[k])])) }, fields: grow.map(k => "app2." + k) };
+          return { data: { app2: Object.fromEntries(grow.map(k => [k, growMerge(p.patch[k], now[k], k)])) }, fields: grow.map(k => "app2." + k) };
         }));
         const bad = (await Promise.allSettled(writes)).find(r => r.status === "rejected");
         if (bad) throw bad.reason;

@@ -11,15 +11,24 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 2/1/2027 sera, Silly Season con dati veri (NON pubblicato): via la classifica coi tifosi simulati e il "Community: x%
+  (demo)"; la scheda ora è "I tuoi punti". Mercato 2027 chiuso il 26/11/2026: src/data/silly-2027.js ha i 6 sedili che
+  erano aperti (Câmara per Ocon). Un comunicato registrato dall'admin vale di più. Da rifare per il mercato 2028.
 - 2/1/2027 sera, minigiochi nel Garage (sezione Giochi, src/games/, pezzo scaricato all'apertura; NON pubblicato). Dai video
   di Edoardo, rifatti con grafica, parole e indizi nostri; il cruciverba si chiama "Cruciverba", non "Pulse Crossword"
   (nome di un'altra app: abbiamo già la sospensione per Impersonation).
   - Logica pura e macchine a stati: circuit.js, crossword.js (schemi generati dalla settimana, parole in
-    crossword-bank.js), lights.js, zoom.js. store.js: prima il telefono, `remote` pronto per un cloud ma oggi non usato.
+    crossword-bank.js), lights.js, zoom.js.
+  - Salvataggio: store.js scrive prima sul telefono, poi nell'account (chiave `games` di app2, al massimo ogni 4 secondi e
+    uscendo dal gioco). sync.js unisce due telefoni, anche dentro la transazione di appdata.js (GROW_KEYS): risultati per
+    id, tolti in `gone`, statistiche contate per telefono, partita più recente. Mai liste dentro liste (Firestore le
+    rifiuta; il Firebase finto delle prove no). Ospite: solo telefono.
+  - Campioni del cruciverba controllati su RacingNews365 (1950-2026).
   - Cruciverba: errore solo a parola piena e sbagliata; correggere lettera per lettera non conta. Lights Out: sotto 100 ms = falsa
     partenza; statistiche ricavate dai risultati salvati. Niente punti Fanta.
   Prove: test/unit/games.test.js, test/e2e/run179-minigiochi.js; run94 (27 piastrelle) e run70 (16 giochi) aggiornate.
-  run9 fallisce da prima ("manca: RACE"), da sistemare a parte.
+  Rosse da prima, da sistemare a parte: run9 (manca: RACE), run50, run79 (Natale e Befana), run171 (foto piloti), weekend.test.
+  run33 "dopo 5 accessi" passa a tratti (circa 6 su 8) anche sul codice di prima; run163 vuole più di 10 minuti.
 - 2/1/2027 pomeriggio, livelli e parole segnate (pubblicato sul sito alle 14:24). Chi comincia = tipo di tifoso
   "nuovo" o "matricola". Gli altri sport NON si fanno (detto da Edoardo).
   - src/logic/level.js: 0 Primo giro, 1 Pilota, 2 Ingegnere. Parte dal tipo di tifoso, salvato in app2.lvl. Sale da solo

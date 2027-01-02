@@ -46,6 +46,8 @@ const addResult = (stats, g) => {
   const s = (stats || {})[g.level] || { n: 0, won: 0, tries: 0 }, ok = g.phase === "won";
   return { ...(stats || {}), [g.level]: { n: s.n + 1, won: s.won + (ok ? 1 : 0), tries: s.tries + (ok ? g.tries : 0) } };
 };
+// Somma delle partite di tutti i telefoni: { telefono: { facile: {...} } } → { facile: {...} }.
+const total = byDevice => Object.values(byDevice || {}).reduce((out, st) => { Object.keys(st || {}).forEach(l => { const a = out[l] || { n: 0, won: 0, tries: 0 }, b = st[l]; out[l] = { n: a.n + b.n, won: a.won + b.won, tries: a.tries + b.tries }; }); return out; }, {});
 const view = s => ({ n: s.n, won: s.won, pct: s.n ? Math.round(s.won / s.n * 100) : null, avg: s.won ? s.tries / s.won : null });
 function summary(stats) {
   const rows = LEVELS.map(l => ({ ...l, ...view((stats || {})[l.id] || { n: 0, won: 0, tries: 0 }) }));
@@ -59,4 +61,4 @@ const search = (list, q) => { const k = norm(q); return k ? list.filter(c => [c.
 // Partita letta dal telefono: se non torna (circuito tolto, dati rovinati) si butta.
 const valid = (g, ids) => !!g && ["playing", "won", "lost"].includes(g.phase) && ids.includes(g.answer) && Number.isInteger(g.step) && g.step >= 1 && g.step <= STEPS && Array.isArray(g.tried) && typeof g.from === "number" && LEVELS.some(l => l.id === g.level);
 
-module.exports = { STEPS, LEVELS, levelOf, newGame, reduce, shown, slice, addResult, summary, search, valid };
+module.exports = { STEPS, LEVELS, levelOf, newGame, reduce, shown, slice, addResult, total, summary, search, valid };

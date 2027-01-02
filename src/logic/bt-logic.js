@@ -318,19 +318,11 @@
     const bonus = right ? (SILLY_RULES.early.find(([d]) => days >= d) || [0, 0])[1] : 0;
     return { points: (right ? SILLY_RULES.right + bonus : 0) + (renewRight ? SILLY_RULES.renew : 0), days, right, renewRight, bonus };
   }
-  // Classifica: io e i tifosi simulati (demo; le loro previsioni sono fisse per ogni seme). official: { sedile: { driver, at } };
-  // current: { sedile: pilota attuale }; mine: { sedile: { pick, renew, at } }.
-  const SILLY_FANS = ["TifosoRosso_88", "BoxBoxGiulia", "PitWallPaolo", "Sara_Overtake", "MonzaLover", "Ale_GrandPrix", "LucaSlipstream", "ChiaraCurva1", "Fede_Parabolica"];
-  function sillyBoard({ official, current, mine = {}, seed = 1 }) {
-    const rnd = (i, j, k) => { const x = Math.sin((seed + 1) * 15.733 + i * 91.37 + j * 47.11 + k * 13.97) * 31758.5453; return x - Math.floor(x); };
-    const seats = Object.keys(official);
-    const sum = predOf => seats.reduce((a, id) => a + sillyPoints({ pred: predOf(id), official: official[id], current: current[id] }).points, 0);
-    const rows = SILLY_FANS.map((name, i) => ({ name, me: false, points: sum((id, j = seats.indexOf(id)) => ({
-      pick: rnd(i, j, 1) < 0.45 ? official[id].driver : "altro",
-      renew: (rnd(i, j, 2) < 0.6) === (official[id].driver === current[id]) ? "rinnova" : "cambia",
-      at: official[id].at - Math.floor(rnd(i, j, 3) * 90) * 86400000 })) }));
-    rows.push({ name: "Tu", me: true, points: sum(id => mine[id]) });
-    return rows.sort((a, b) => b.points - a.points || (a.me ? -1 : b.me ? 1 : 0));
+  // I miei punti (2/1/2027: via la classifica coi tifosi simulati). official: { sedile: { driver, at } }; current: { sedile:
+  // pilota attuale }; mine: { sedile: { pick, renew, at } }.
+  function sillyMine({ official, current, mine = {} }) {
+    const rows = Object.keys(mine).map(id => ({ id, points: sillyPoints({ pred: mine[id], official: official[id], current: current[id] }).points })).sort((a, b) => b.points - a.points);
+    return { rows, total: rows.reduce((n, r) => n + r.points, 0) };
   }
 
   // ── DRAG VS DOWNFORCE ───────────────────────────────────────────────────
@@ -354,5 +346,5 @@
   }
 
   return { SESSION_MIN, startOf, endOf, wxLock, teamLock, countdown, RULES, aeroModel, sessionPoints, squadScore, transfers, nextFree, squadValue, canAfford, autoFill, bank, place, withPaid, clearSquad, fixBoost, norm, predictionCorrect, predKnown, newsAge, newestFirst, RATING_PARAMS, communityRatings,
-    PIT_WHEELS, PIT_STEPS, PIT_RULES, pitNew, pitLights, pitGo, pitTap, pitRating, SILLY_RULES, sillyPoints, SILLY_FANS, sillyBoard };
+    PIT_WHEELS, PIT_STEPS, PIT_RULES, pitNew, pitLights, pitGo, pitTap, pitRating, SILLY_RULES, sillyPoints, sillyMine };
 });

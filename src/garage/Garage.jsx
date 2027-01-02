@@ -8,6 +8,7 @@ import BtLogic from "../logic/bt-logic";
 import BtWk from "../logic/bt-weekend";
 import * as PreGara from "../logic/pregara";
 import LiveSim from "../logic/live-sim";
+import { sillyNews } from "../data/silly-2027";
 import CIRCUIT_INFO from "../data/circuit-info.json";
 import Allenamento from "./Allenamento";
 import GarageLente, { LENS_CSS, Swatch, useHold } from "./GarageLente";
@@ -17,14 +18,14 @@ const SetupScanner = withBtData(SetupScannerNow);
 const StrategyPredictor = withBtData(StrategyPredictorNow);
 const TyreDegTool = withBtData(TyreDegToolNow);
 const TeammatesTool = withBtData(TeammatesToolNow);
-const sillyRenewPct = i => { const x = Math.sin((i + 3) * 12.9898 + 78.233) * 43758.5453; return Math.round(35 + (x - Math.floor(x)) * 45); };
 function SillySeason({ preds, onPredict, official, onBack }) {
   const [tab, setTab] = useState("sedili");
   const [openSeat, setOpenSeat] = useState(null);
   useBack(!!openSeat, () => setOpenSeat(null));
   const [draft, setDraft] = useState({});
   const current = Object.fromEntries(SILLY_SEATS.map(s => [s.id, s.id]));
-  const board = BtLogic.sillyBoard({ official, current, mine: preds, seed: 27 });
+  const mine = BtLogic.sillyMine({ official, current, mine: preds }), closed = SILLY_SEATS.every(s => s.confirmed || official[s.id]);
+  const nameOf = o => o.name || sillyName(o.driver);
   const chip = (on, label, attrs, onClick) => <button key={label} className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ padding: "6px 9px", borderRadius: 9, background: on ? alpha(C.accentInk, .2) : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accentInk : C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: on ? C.text : C.muted }}>{label}</button>;
   const seatRow = (s, i) => {
     const d = driverById(s.id) || {}, off = official[s.id], pred = preds[s.id], open = !s.confirmed && !off;
@@ -35,12 +36,12 @@ function SillySeason({ preds, onPredict, official, onBack }) {
           <span style={{ width: 4, height: 30, borderRadius: 2, background: d.color || C.dim }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text }}>{d.full || s.id}</div>
-            <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.muted }}>{s.contract}</div>
+            <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.muted }}>{off ? "Sedile 2027 deciso" : s.contract}</div>
           </div>
           <span style={{ padding: "3px 7px", borderRadius: 6, background: open ? "rgba(231,179,76,.16)" : "rgba(62,214,107,.14)", fontFamily: F_HEAD, fontWeight: 900, fontSize: 9.5, letterSpacing: .4, color: open ? C.gold : "#3ED66B", whiteSpace: "nowrap" }}>{off ? "UFFICIALE" : s.confirmed ? "UFFICIALE 2027" : "MERCATO APERTO"}</span>
         </div>
-        {off && <p style={{ margin: "6px 0 0 12px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>Comunicato del {fmtDMY(off.at)}: nel 2027 c'è <b style={{ color: C.text }}>{sillyName(off.driver)}</b>.{pts ? <> La tua previsione: <b style={{ color: pts.points ? C.gold : C.text }}>+{pts.points} punti</b>{pts.right ? ` (pilota giusto +10${pts.bonus ? `, detto ${pts.days} giorni prima +${pts.bonus}` : ""}${pts.renewRight ? ", rinnovo giusto +5" : ""})` : pts.renewRight ? " (rinnovo giusto +5)" : ""}.</> : null}</p>}
-        {!off && pred && <p style={{ margin: "6px 0 0 12px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>La tua previsione: <b style={{ color: C.text }}>{sillyName(pred.pick)}</b> · {pred.renew === "rinnova" ? "Rinnova" : "Cambia scuderia"} · pubblicata il {fmtDMY(pred.at)}. Community: {sillyRenewPct(i)}% dice che {d.name || s.id} rinnova (demo).</p>}
+        {off && <p style={{ margin: "6px 0 0 12px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>{off.note || `Comunicato del ${fmtDMY(off.at)}.`} Nel 2027 c'è <b style={{ color: C.text }}>{nameOf(off)}</b>.{pts ? <> La tua previsione: <b style={{ color: pts.points ? C.gold : C.text }}>+{pts.points} punti</b>{pts.right ? ` (pilota giusto +10${pts.bonus ? `, detto ${pts.days} giorni prima +${pts.bonus}` : ""}${pts.renewRight ? ", rinnovo giusto +5" : ""})` : pts.renewRight ? " (rinnovo giusto +5)" : ""}.</> : null}</p>}
+        {!off && pred && <p style={{ margin: "6px 0 0 12px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>La tua previsione: <b style={{ color: C.text }}>{sillyName(pred.pick)}</b> · {pred.renew === "rinnova" ? "Rinnova" : "Cambia scuderia"} · pubblicata il {fmtDMY(pred.at)}.</p>}
         {open && !pred && openSeat !== s.id && <button className="press" data-silly-open="" onClick={() => { setOpenSeat(s.id); setDraft({}); }} style={{ margin: "8px 0 0 12px", padding: "7px 12px", borderRadius: 10, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>PREVEDI IL 2027</button>}
         {open && !pred && openSeat === s.id && (
           <div data-silly-form="" style={{ margin: "8px 0 0 12px", padding: 10, borderRadius: 12, background: "rgba(255,255,255,.04)", border: `1px solid ${C.border}` }}>
@@ -57,10 +58,10 @@ function SillySeason({ preds, onPredict, official, onBack }) {
   return (
     <div className="scrollcol" style={{ height: "100%" }}>
       <GameHeader title="SILLY SEASON PREDICTOR" sub="Mercato piloti 2027: indovina chi guiderà dove. Prima lo dici, più punti fai quando arriva il comunicato." onBack={onBack} />
-      <div style={{ display: "flex", gap: 6, padding: "0 16px 10px" }}>{[["sedili", "Sedili"], ["classifica", "Classifica"]].map(([k, l]) => <button key={k} className="press" data-silly-tab={k} aria-pressed={tab === k ? "true" : "false"} onClick={() => setTab(k)} style={{ flex: 1, padding: "9px 0", borderRadius: 11, background: tab === k ? C.accent : C.card, border: `1px solid ${tab === k ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: tab === k ? "#fff" : C.muted }}>{l}</button>)}</div>
+      <div style={{ display: "flex", gap: 6, padding: "0 16px 10px" }}>{[["sedili", "Sedili"], ["punti", "I tuoi punti"]].map(([k, l]) => <button key={k} className="press" data-silly-tab={k} aria-pressed={tab === k ? "true" : "false"} onClick={() => setTab(k)} style={{ flex: 1, padding: "9px 0", borderRadius: 11, background: tab === k ? C.accent : C.card, border: `1px solid ${tab === k ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: tab === k ? "#fff" : C.muted }}>{l}</button>)}</div>
       {tab === "sedili" ? (
         <div style={{ padding: "0 16px 18px" }}>
-          <p style={{ margin: "0 0 6px", fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>Contratti aggiornati al 29/09/2026 (RacingNews365, Crash.net, The Race). I comunicati ufficiali li registra il Pannello Admin.</p>
+          <p style={{ margin: "0 0 6px", fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>{closed ? "Mercato 2027 chiuso il 26/11/2026: tutti i 22 sedili sono decisi, non si fanno più previsioni. Fonti: RACER, RacingNews365, Grande Prêmio." : "Contratti aggiornati al 29/09/2026 (RacingNews365, Crash.net, The Race). I comunicati ufficiali li registra il Pannello Admin."}</p>
           {TEAMS.map(t => { const seats = SILLY_SEATS.map((s, i) => [s, i]).filter(([s]) => (driverById(s.id) || {}).teamId === t.id); return seats.length ? (
             <div key={t.id} style={{ marginTop: 8 }}>
               <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: t.color || C.gold }}>{t.name.toUpperCase()}</div>
@@ -70,14 +71,17 @@ function SillySeason({ preds, onPredict, official, onBack }) {
         </div>
       ) : (
         <div style={{ padding: "0 16px 18px" }}>
-          {board.map((r, i) => (
-            <div key={r.name} data-silly-row="" data-me={r.me ? "true" : "false"} data-points={r.points} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 11, marginBottom: 5, background: r.me ? alpha(C.accentInk, .14) : C.card, border: `1px solid ${r.me ? C.accentInk : C.border}` }}>
-              <span style={{ width: 20, fontFamily: F_HEAD, fontWeight: 900, fontSize: 13, color: i < 3 ? C.gold : C.muted }}>{i + 1}</span>
-              <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: r.me ? 800 : 600, fontSize: 12.5, color: C.text }}>{r.name}</span>
-              <span style={{ flexShrink: 0, whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: C.text }}>{r.points} pt</span>
+          <div data-silly-total={mine.total} style={{ padding: "14px 12px", borderRadius: 14, marginBottom: 8, background: C.card, border: `1px solid ${C.border}` }}>
+            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, color: C.text }}>{mine.total} {mine.total === 1 ? "punto" : "punti"}</div>
+            <div style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted }}>{mine.rows.length ? `${mine.rows.length} ${mine.rows.length === 1 ? "previsione pubblicata" : "previsioni pubblicate"}` : closed ? "Nessuna previsione pubblicata: il mercato 2027 è chiuso." : "Ancora nessuna previsione: pubblicane una dai Sedili."}</div>
+          </div>
+          {mine.rows.map(r => (
+            <div key={r.id} data-silly-row={r.id} data-points={r.points} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 11, marginBottom: 5, background: C.card, border: `1px solid ${C.border}` }}>
+              <span style={{ flex: 1, minWidth: 0, fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.4, color: C.muted }}>Sedile di {sillyName(r.id)}<br /><b style={{ color: C.text }}>{sillyName(preds[r.id].pick)}</b>, {preds[r.id].renew === "rinnova" ? "rinnova" : "cambia scuderia"}</span>
+              <span style={{ flexShrink: 0, whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: r.points ? C.gold : C.muted }}>{official[r.id] ? `${r.points} pt` : "In attesa"}</span>
             </div>
           ))}
-          <p style={{ margin: "8px 2px 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>Come si fanno punti: 10 per il pilota giusto, più un bonus per quanto prima l'avevi detto (60 giorni o più +20, 30 +15, 14 +10, 7 +5); +5 se indovini se il pilota rinnova o cambia. Le previsioni degli altri tifosi sono simulate (demo).</p>
+          <p style={{ margin: "8px 2px 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>Come si fanno punti: 10 per il pilota giusto, più un bonus per quanto prima l'avevi detto (60 giorni o più +20, 30 +15, 14 +10, 7 +5); +5 se indovini se il pilota rinnova o cambia.</p>
         </div>
       )}
     </div>
@@ -600,7 +604,7 @@ const LENS_SHORT = { ghost: "Ghost Lap", pitstop: "Pit Stop Challenge", strategy
 // Ordine nella lente, dal centro verso fuori: prima i giochi pronti, poi quelli in arrivo.
 const LENS_ORDER = ["ghost", "pitstop", "circuit", "lights", "cross", "train", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
 
-function GarageScreen({ who = null, level = 1, onTrain = null, onLevel = null, openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
+function GarageScreen({ who = null, games = null, gamesReady = false, onGames = null, level = 1, onTrain = null, onLevel = null, openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
   const [game, setGame] = useState(null);
   // 8/11 (Edoardo): la lista di prima a scelta (interruttore in alto a destra, scelta salvata su questo telefono).
   const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
@@ -611,12 +615,13 @@ function GarageScreen({ who = null, level = 1, onTrain = null, onLevel = null, o
   useEffect(() => { if (pick && goRef.current) { const t = setTimeout(() => goRef.current && goRef.current.focus({ preventScroll: true }), 260); return () => clearTimeout(t); } return undefined; }, [pick]);
   const back = () => setGame(null);
   const closeSheet = () => setPick(null);
+  const sillyOff = { ...sillyNews(nowMs()), ...sillyOfficial };   // quello che registra l'admin vale di più
   useBack(!!game, back);   // tasto indietro: dallo strumento si torna al Garage
   useBack(!game && !!pick, closeSheet);
   if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
-  if (MINI.includes(game)) return <React.Suspense fallback={null}><Games game={game} who={who} onBack={back} /></React.Suspense>;
+  if (MINI.includes(game)) return <React.Suspense fallback={null}><Games game={game} who={who} cloud={games} ready={gamesReady} onCloud={onGames} onBack={back} /></React.Suspense>;
   if (game === "train") return <Allenamento level={level} onDone={onTrain} onLevel={onLevel} onBack={back} />;   // 2/1/2027
-  if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOfficial} onBack={back} />;
+  if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOff} onBack={back} />;
   if (game === "aero") return <AeroCalc races={races} onBack={back} />;
   if (game === "ghost") return <GhostLap sessionId={(ghostForNow(races, nowMs()) || ghostSessions()[0] || [])[0]} onBack={back} />;   // 26/12: la sessione scritta sulla piastrella
   if (game === "guide") return <GuideTool races={races} onBack={back} />;
@@ -628,11 +633,12 @@ function GarageScreen({ who = null, level = 1, onTrain = null, onLevel = null, o
   if (game === "trackside") return <TracksideScreen onBack={back} />;   // 21/11: Trackside di I Built Things
   if (game === "bluff") return <BluffTool races={races} live={live} tags={bluffTags} onRefresh={onBluffRefresh} onBack={back} />;
   const open = Object.keys(sillyPreds || {}).length;
+  const sillyOpen = SILLY_SEATS.filter(s => !s.confirmed && !sillyOff[s.id]).length;
   const sNow = nowMs(), sRace = races.find(r => raceStartMs(r) + 3 * 3600e3 > sNow), sLock = sRace ? raceStartMs(sRace) - 15 * 60e3 : 0;
   const stratTag = !sRace ? null : stratPreds[sRace.id] ? "Strategia pubblicata" : sNow < sLock ? `Aperta fino a ${fmtRome(sLock)}` : "Chiusa · gara in corso";
   const tiles = [
     { id: "pitstop", sec: "giochi", title: "Pit Stop Challenge", sub: "Cambia le 4 gomme a tempo di record: obiettivo sotto i 2,0 secondi.", tag: pitBest != null ? `Il tuo record: ${fmtSec(pitBest)} s` : null },
-    { id: "silly", sec: "giochi", title: "Silly Season Predictor", sub: "Mercato piloti 2027: indovina chi guiderà dove e fai punti quando arriva il comunicato.", tag: open ? `${open} ${open === 1 ? "previsione pubblicata" : "previsioni pubblicate"}` : "6 sedili ancora aperti" },
+    { id: "silly", sec: "giochi", title: "Silly Season Predictor", sub: "Mercato piloti 2027: indovina chi guiderà dove e fai punti quando arriva il comunicato.", tag: open ? `${open} ${open === 1 ? "previsione pubblicata" : "previsioni pubblicate"}` : sillyOpen ? `${sillyOpen} ${sillyOpen === 1 ? "sedile ancora aperto" : "sedili ancora aperti"}` : "Mercato 2027 chiuso" },
     { id: "aero", sec: "giochi", title: "Drag vs Downforce", sub: "Prepara la vettura per la pista del weekend: ala posteriore e altezza da terra.", tag: null },
     { id: "circuit", sec: "giochi", title: "Circuit Challenge", sub: "Riconosci il circuito da un pezzo di pista, in 6 tentativi.", tag: null },
     { id: "lights", sec: "giochi", title: "Lights Out", sub: "Cinque luci rosse: tocca appena si spengono. Da solo o in due.", tag: null },

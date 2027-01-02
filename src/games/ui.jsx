@@ -66,6 +66,8 @@ export function Sheet({ title, onClose, children, mid = false, attr = {} }) {
   );
 }
 
+export const whereSaved = who => (who ? "Partite e statistiche si salvano nel tuo account: le ritrovi su ogni telefono. Senza rete restano qui e partono la prossima volta." : "Da ospite le partite restano solo su questo telefono. Con un account le ritrovi ovunque.");
+
 export function Confirm({ title, text, yes, onYes, onClose }) {
   return <Sheet mid title={title} onClose={onClose} attr={{ "data-gm-confirm": "" }}><p>{text}</p><button type="button" className="b2" onClick={onClose}>Annulla</button><button type="button" className="bd" data-gm-yes="" onClick={onYes}>{yes}</button></Sheet>;
 }

@@ -3,10 +3,11 @@
 module.exports = [
   { id: "campioni", title: "Campioni del mondo", words: [
     ["VETTEL", 0, "Quattro titoli di fila con la Red Bull, dal 2010 al 2013"],
-    ["HAMILTON", 0, "Sette volte campione, in Ferrari dal 2025"],
+    ["HAMILTON", 0, "Sette volte campione, arrivato in Ferrari nel 2025"],
     ["SCHUMACHER", 0, "Sette titoli, cinque di fila con la Ferrari"],
     ["SENNA", 0, "Brasiliano, tre titoli con la McLaren"],
     ["ALONSO", 0, "Spagnolo, campione nel 2005 e nel 2006"],
+    ["ANTONELLI", 0, "Italiano, campione nel 2026 con la Mercedes"],
     ["NORRIS", 0, "Inglese, campione nel 2025 con la McLaren"],
     ["VERSTAPPEN", 0, "Olandese, primo titolo ad Abu Dhabi nel 2021"],
     ["LAUDA", 0, "Austriaco, tre titoli: 1975, 1977 e 1984"],

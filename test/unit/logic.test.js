@@ -255,16 +255,15 @@ const tests = {
     const changed = L.sillyPoints({ pred: { pick: 'lindblad', renew: 'cambia', at: 0 }, official: { driver: 'lindblad', at: 70 * D }, current: 'lawson' });
     assert.strictEqual(changed.points, 35);
   },
-  'silly season: classifica con i tifosi simulati e la mia previsione'() {
-    const D = 86400000, official = { s1: { driver: 'russell', at: 100 * D } }, current = { s1: 'russell', s2: 'ocon' };
-    const mine = { s1: { pick: 'russell', renew: 'rinnova', at: 10 * D } };
-    const b1 = L.sillyBoard({ official, current, mine, seed: 7 });
-    const me = b1.find(r => r.me);
-    assert(me && me.points === 35, 'i miei punti: ' + JSON.stringify(me));
-    assert(b1.length >= 8 && b1.every((r, i) => i === 0 || b1[i - 1].points >= r.points), 'classifica non ordinata');
-    assert.deepStrictEqual(L.sillyBoard({ official, current, mine, seed: 7 }), b1, 'la classifica cambia da sola');
-    const none = L.sillyBoard({ official: {}, current, mine, seed: 7 });
-    assert(none.every(r => r.points === 0), 'punti senza comunicati ufficiali');
+  'silly season: i miei punti, senza tifosi simulati (2/1/2027)'() {
+    const D = 86400000, official = { russell: { driver: 'russell', at: 100 * D } }, current = { russell: 'russell', ocon: 'ocon' };
+    const mine = { ocon: { pick: 'altro', renew: 'cambia', at: 10 * D }, russell: { pick: 'russell', renew: 'rinnova', at: 10 * D } };
+    assert.deepStrictEqual(L.sillyMine({ official, current, mine }), { total: 35, rows: [{ id: 'russell', points: 35 }, { id: 'ocon', points: 0 }] });
+    assert.deepStrictEqual(L.sillyMine({ official, current, mine: {} }), { total: 0, rows: [] });
+    assert(!('sillyBoard' in L) && !('SILLY_FANS' in L), 'la classifica demo c\'è ancora');
+    const { sillyNews } = require('../../src/data/silly-2027');
+    assert.deepStrictEqual(Object.keys(sillyNews(Date.parse('2026-10-07T10:00:00Z'))), [], 'a ottobre sedili aperti');
+    assert.deepStrictEqual(Object.keys(sillyNews(Date.parse('2027-01-02'))).sort(), ['antonelli', 'bearman', 'lawson', 'lindblad', 'ocon', 'russell']);
   },
   'drag vs downforce: più ala = meno velocità in rettilineo e più in curva; troppo carico a Monza = avviso'() {
     const monza = { share: 0.55, lapTime: 82 }, monaco = { share: 0.06, lapTime: 74.5 };

@@ -471,7 +471,7 @@ t('loadUserData: solo le chiavi dei dati personali; flushUserData salva subito',
   await A.flushUserData();
   assert.deepStrictEqual(firebase.__fake.doc('users/a@b.it').app2, { saved: ['n1'], votes: { home: 'norris' }, strano: 1, pitBest: 2.41 });
   // Tappa 3: colori dell'app, suoni, vibrazioni, casco e notizie nascoste si salvano nell'account.
-  assert.ok(D.USER_KEYS.includes('notifSeenAt') && ['theme', 'sounds', 'haptics', 'helmet', 'hidden'].every(k => D.USER_KEYS.includes(k)) && ['squadLog', 'leagues'].every(k => D.USER_KEYS.includes(k)) && D.USER_KEYS.length === 33 && D.USER_KEYS.includes("lvl") && D.USER_KEYS.includes("lang") && D.USER_KEYS.includes("look") && D.USER_KEYS.includes('autoLeagues') && D.USER_KEYS.includes('swipe') && D.USER_KEYS.includes('holidays'))   // 31/10: storia della squadra e leghe FantaF1;
+  assert.ok(D.USER_KEYS.includes('notifSeenAt') && ['theme', 'sounds', 'haptics', 'helmet', 'hidden'].every(k => D.USER_KEYS.includes(k)) && ['squadLog', 'leagues'].every(k => D.USER_KEYS.includes(k)) && D.USER_KEYS.length === 34 && D.USER_KEYS.includes("games") && D.USER_KEYS.includes("lvl") && D.USER_KEYS.includes("lang") && D.USER_KEYS.includes("look") && D.USER_KEYS.includes('autoLeagues') && D.USER_KEYS.includes('swipe') && D.USER_KEYS.includes('holidays'))   // 31/10: storia della squadra e leghe FantaF1;
   // Trofei vinti (G31): { id: data in ms } nell'account.
   assert.ok(D.USER_KEYS.includes('trophies'), 'trofei nei dati dell\'account');
   // 24/10: il Premium dell'anteprima (abbonamento di prova e prova per un GP) resta nell'account.
@@ -568,12 +568,25 @@ t('13/12 due telefoni vincono trofei diversi: restano tutti e due (unione in una
   const doc = firebase.__fake.doc('users/a@b.it');
   assert.deepStrictEqual(doc.app2.trophies, { pitcrew: 1, radar: 2, sgasata: 3 }, 'trofei: ' + JSON.stringify(doc.app2.trophies));
   assert.strictEqual(doc.app2.favTeam, 'ferrari'); assert.strictEqual(doc.name, 'A');
-  assert.deepStrictEqual(D.GROW_KEYS, ['trophies']);
+  assert.deepStrictEqual(D.GROW_KEYS, ['trophies', 'games']);
   // insieme a una chiave normale nello stesso salvataggio: tutte e due scritte, la data di un trofeo di qui resta la sua
   await A.saveUserData('a@b.it', { trophies: { pitcrew: 9, radar: 2 }, favDriver: 'leclerc' }, 0);
   const d2 = firebase.__fake.doc('users/a@b.it').app2;
   assert.deepStrictEqual(d2.trophies, { pitcrew: 9, radar: 2, sgasata: 3 });
   assert.strictEqual(d2.favDriver, 'leclerc');
+});
+
+t('2/1/2027 minigiochi da due telefoni: risultati e statistiche si uniscono, un risultato tolto non torna', async () => {
+  const { firebase } = seed(TWO), rec = (id, at) => ({ id, at, mode: 'solo', list: [200, null] }), st = n => ({ facile: { n, won: 1, tries: 2 } });
+  const A = D.createAppData(), B = D.createAppData();
+  await A.saveUserData('a@b.it', { games: { at: 1, lights: [rec('x', 1)], circuit: { stats: { telA: st(3) } } } }, 0);
+  await B.saveUserData('a@b.it', { games: { at: 2, lights: [rec('y', 2)], circuit: { stats: { telB: st(2) } } } }, 0);
+  let g = firebase.__fake.doc('users/a@b.it').app2.games;
+  assert.deepStrictEqual([g.lights.map(r => r.id), Object.keys(g.circuit.stats).sort()], [['y', 'x'], ['telA', 'telB']]);
+  await A.saveUserData('a@b.it', { games: { at: 3, gone: ['x'], lights: [] } }, 0);
+  await B.saveUserData('a@b.it', { games: { at: 4, lights: [rec('y', 2), rec('x', 1)] } }, 0);
+  g = firebase.__fake.doc('users/a@b.it').app2.games;
+  assert.deepStrictEqual(g.lights.map(r => r.id), ['y']);
 });
 
 t('13/12 due telefoni su una chiave normale (squadra del cuore, notizie salvate): vince l\'ultimo, come prima', async () => {

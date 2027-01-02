@@ -101,4 +101,33 @@ run({
     assert(rows && tabs === 'squadra,pron,leghe', 'giochi nel Garage, Fanta con le sue 3 schede: ' + rows + tabs);
     assert(!errs.length, errs.join(' | '));
   },
+  async '2/1/2027 giochi nell\'account: un telefono nuovo ritrova risultati e cruciverba; un risultato tolto resta tolto'(b) {
+    const { ctx, p, errs } = await start(b, 'lights');
+    await tapSel(p, '[data-lo-start]'); await w(p, 200); await tapSel(p, '[data-lo-mode="solo"]'); await w(p, 200);
+    for (let i = 0; i < 5; i++) { await click(p, '[data-lo-pad]'); await w(p, 40); await p.evaluate(() => document.querySelector('[data-lo-pad]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await w(p, 40); await tapSel(p, '[data-lo-next]'); await w(p, 40); }
+    await tapSel(p, '[data-lo-home]'); await w(p, 200); await tapSel(p, '[aria-label="Indietro"]'); await w(p, 400);
+    await tapSel(p, '[data-game="cross"]'); await w(p, 400); const id = await attr(p, '[data-cw-open$=":facile"]', 'data-cw-open'); await tapSel(p, `[data-cw-open="${id}"]`); await w(p, 200); await click(p, '[data-cw-key="Q"]'); await w(p, 200);
+    await tapSel(p, '[aria-label="Indietro"]'); await w(p, 100); await tapSel(p, '[aria-label="Indietro"]'); await w(p, 1500);
+    const cloud = () => p.evaluate(() => { const d = window.firebase.__fake.doc('users/a@b.it'); return (d && d.app2 && d.app2.games) || null; });
+    const c1 = await cloud();
+    await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('bt-games-')).forEach(k => localStorage.removeItem(k)));   // come un telefono nuovo
+    await tapSel(p, '[data-game="cross"]'); await w(p, 400); const row = await txt(p, `[data-cw-open="${id}"]`); await tapSel(p, '[aria-label="Indietro"]'); await w(p, 300);
+    await tapSel(p, '[data-game="lights"]'); await w(p, 300); const st = await txt(p, '[data-lo-stats]'); await tapSel(p, '[data-lo-old]'); await w(p, 200); await tapSel(p, '[data-lo-del]'); await w(p, 100); await tapSel(p, '[data-gm-yes]'); await w(p, 200);
+    await tapSel(p, '[aria-label="Indietro"]'); await w(p, 100); await tapSel(p, '[aria-label="Indietro"]'); await w(p, 1500); const c2 = await cloud();
+    await ctx.close();
+    assert(c1 && c1.lights.length === 1 && Object.keys(c1.cross[id].fill).length === 1, 'nell\'account: ' + JSON.stringify(c1));
+    assert(/Riprendi/.test(row) && /100% False partenze/.test(st), row + ' / ' + st);
+    assert(c2.lights.length === 0 && c2.gone.length === 1, 'tolto: ' + JSON.stringify(c2));
+    assert(!errs.length, errs.join(' | '));
+  },
+  async '2/1/2027 Silly Season a mercato chiuso: 22 sedili decisi, Câmara per Ocon, niente classifica demo'(b) {
+    const { ctx, p, errs } = await open(b, { now: '2027-01-02T10:00:00Z' }); await login(p); await w(p, 2000); await tapSel(p, '[aria-label="Chiudi"]'); await w(p, 400); await goTab(p, 'GARAGE'); await w(p, 1600); await tapSel(p, '[data-garage-view="lista"]'); await w(p, 300);
+    const tile = await txt(p, '[data-game="silly"]'); await tapSel(p, '[data-game="silly"]'); await w(p, 500);
+    const open6 = await p.evaluate(() => document.querySelectorAll('[data-seat-open="true"]').length), ocon = await txt(p, '[data-seat="ocon"]'), rus = await txt(p, '[data-seat="russell"]'); await shot(p, 'silly');
+    await tapSel(p, '[data-silly-tab="punti"]'); await w(p, 200); const all = await p.evaluate(() => document.body.innerText); await shot(p, 'silly-punti');
+    await ctx.close();
+    assert(/Mercato 2027 chiuso/.test(tile) && open6 === 0 && /Rafael Câmara/.test(ocon) && /15\/10/.test(ocon) && /non ha fatto un comunicato/.test(rus), [tile, open6, ocon, rus].join(' | '));
+    assert(!/TifosoRosso|BoxBoxGiulia|demo/i.test(all) && /0 punti/.test(all), all.slice(0, 400));
+    assert(!errs.length, errs.join(' | '));
+  },
 });

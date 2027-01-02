@@ -3,7 +3,7 @@ import React, { useEffect, useReducer, useRef, useState } from "react";
 import { fx } from "../services/fx";
 import { Icon, memoFmt, useBack } from "../App";
 import L from "./lights";
-import { Confirm, SaveState, Sheet, Top } from "./ui";
+import { Confirm, SaveState, Sheet, Top, whereSaved } from "./ui";
 
 const ms = v => (v == null ? "–" : v + " ms");
 const pct = v => (v == null ? "–" : String(v).replace(".", ",") + "%");
@@ -85,7 +85,7 @@ function Vs({ store, onSave, onBack }) {
   const chk = L.checkSetup({ names, me }), err = shown ? chk.err : {};
   useEffect(() => {
     if (!v) { saved.current = false; return; }
-    if (v.phase === "over" && !saved.current) { saved.current = true; onSave({ mode: "vs", names: v.names, me: v.me, lists: v.runs.map(r => r.list) }); }
+    if (v.phase === "over" && !saved.current) { saved.current = true; onSave({ mode: "vs", names: v.names, me: v.me, a: v.runs[0].list, b: v.runs[1].list }); }
   }, [v && v.phase]);   // eslint-disable-line react-hooks/exhaustive-deps
   const back = () => { if (v && v.phase !== "over") { send({ type: "abort" }); setAsk(true); } else onBack(); };
   useBack(!ask, back);
@@ -122,7 +122,7 @@ function History({ list, onRemove, onBack }) {
     <div className="body scrollcol" data-lo-history={list.length}>
       <p style={{ fontSize: 14 }}>Le tue statistiche nascono da questi risultati: eliminandone uno si ricalcolano.</p>
       {!list.length && <div className="card"><p>Ancora nessun risultato.</p></div>}
-      {list.map(r => { const v = r.mode === "vs" ? L.verdict(r.lists) : null; return (
+      {list.map(r => { const v = r.mode === "vs" ? L.verdict([r.a, r.b]) : null; return (
         <div key={r.id} className="card" data-lo-rec={r.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 12px 12px 16px" }}>
           <button type="button" onClick={() => setOpen(r)} style={{ flex: 1, minWidth: 0, minHeight: 44, padding: 0, border: 0, background: "none", textAlign: "left" }}>
             <b style={{ display: "block", fontSize: 16, overflowWrap: "anywhere" }}>{r.mode === "solo" ? "Solo: " + (L.best(r.list) == null ? "nessun tempo valido" : L.best(r.list) + " ms") : r.names.join(" contro ")}</b>
@@ -132,12 +132,12 @@ function History({ list, onRemove, onBack }) {
         </div>
       ); })}
     </div>
-    {open && <Sheet title={open.mode === "solo" ? "Sessione Solo" : "Incontro VS"} onClose={() => setOpen(null)}>{open.mode === "vs" ? <Outcome names={open.names} lists={open.lists} /> : <p>{open.list.map(t => (t == null ? "Falsa partenza" : t + " ms")).join(", ")}</p>}<button type="button" className="b2" onClick={() => setOpen(null)}>Chiudi</button></Sheet>}
+    {open && <Sheet title={open.mode === "solo" ? "Sessione Solo" : "Incontro VS"} onClose={() => setOpen(null)}>{open.mode === "vs" ? <Outcome names={open.names} lists={[open.a, open.b]} /> : <p>{open.list.map(t => (t == null ? "Falsa partenza" : t + " ms")).join(", ")}</p>}<button type="button" className="b2" onClick={() => setOpen(null)}>Chiudi</button></Sheet>}
     {del && <Confirm title="Eliminare il risultato?" text="Non si può recuperare." yes="Elimina" onYes={() => { onRemove(del.id); setDel(null); }} onClose={() => setDel(null)} />}
   </>;
 }
 
-export default function LightsOut({ store, onBack }) {
+export default function LightsOut({ store, who, onBack }) {
   const [list, setList] = useState(() => store.get("lights") || []);
   const [page, setPage] = useState("hub"), [open, setOpen] = useState(null);   // pagina: hub | solo | vs | history; foglio: mode | help
   const first = useRef(true), home = () => setPage("hub");
@@ -147,7 +147,7 @@ export default function LightsOut({ store, onBack }) {
   const s = L.stats(list);
   if (page === "solo") return <Solo record={s.best} store={store} onSave={save} onBack={home} />;
   if (page === "vs") return <Vs store={store} onSave={save} onBack={home} />;
-  if (page === "history") return <History list={list} onRemove={id => setList(a => L.remove(a, id))} onBack={home} />;
+  if (page === "history") return <History list={list} onRemove={id => { store.set("gone", [...(store.get("gone") || []), id]); setList(a => L.remove(a, id)); }} onBack={home} />;
   const pick = p => { setOpen(null); setPage(p); };
   return <>
     <Top title="Lights Out" onBack={onBack} right={<button type="button" className="lk" onClick={() => setOpen("help")}>Aiuto</button>} />
@@ -166,7 +166,7 @@ export default function LightsOut({ store, onBack }) {
       <p><b style={{ color: "var(--text)" }}>Aspetta lo spegnimento.</b> Le cinque luci si accendono una alla volta. Tocca solo quando si spengono tutte.</p>
       <p><b style={{ color: "var(--text)" }}>Reagisci.</b> Il tempo è in millisecondi: più è basso, meglio è.</p>
       <p><b style={{ color: "var(--text)" }}>Niente false partenze.</b> Un tocco in anticipo consuma il tentativo. Vale anche sotto i {L.MIN_MS} ms: nessuno reagisce così in fretta, è stato tirato a caso.</p>
-      <p>I risultati restano su questo telefono.</p>
+      <p>{whereSaved(who)}</p>
       <button type="button" className="b1" onClick={() => setOpen(null)}>Ho capito</button></Sheet>}
   </>;
 }

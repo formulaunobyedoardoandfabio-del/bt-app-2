@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { fx } from "../services/fx";
 import { Icon, nowMs, useBack } from "../App";
 import X from "./crossword";
-import { Confirm, SaveState, Top } from "./ui";
+import { Confirm, SaveState, Top, whereSaved } from "./ui";
 
 const WEEKS = 4;
 const KEYS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
@@ -43,7 +43,7 @@ function Play({ p, saved, store, onSave, onBack }) {
   // Il tempo corre solo con la pagina visibile; si salva a ogni mossa e quando si esce, non a ogni secondo.
   useEffect(() => { if (done) return undefined; const t = setInterval(() => { if (!document.hidden) send({ type: "tick", ms: 1000 }); }, 1000); return () => clearInterval(t); }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
   const first = useRef(true);
-  useEffect(() => { if (first.current) { first.current = false; return; } onSave(ref.current); }, [s.fill, s.cell, s.dir, s.phase, s.errors, s.hints]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (first.current) { first.current = false; return; } onSave(ref.current, true); }, [s.fill, s.cell, s.dir, s.phase, s.errors, s.hints]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const keep = () => onSave(ref.current); window.addEventListener("pagehide", keep); return () => { window.removeEventListener("pagehide", keep); keep(); }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const k = e => {
@@ -79,20 +79,21 @@ function Play({ p, saved, store, onSave, onBack }) {
   </>;
 }
 
-export default function Crossword({ store, onBack }) {
+export default function Crossword({ store, who, onBack }) {
   const [now] = useState(() => X.weekNo(nowMs()));
   const [all, setAll] = useState(() => store.get("cross") || {});
   const [id, setId] = useState(null);   // [settimana, livello]
   useBack(!!id, () => setId(null));
   const weeks = Array.from({ length: WEEKS }, (_, k) => now - k);
-  const save = s => setAll(a => { if (a[s.id] === s) return a; const n = { ...a, [s.id]: s }; Object.keys(n).forEach(k => { if (!weeks.includes(Number(k.split(":")[0]))) delete n[k]; }); return n; });
+  const save = (s, move) => setAll(a => { const old = a[s.id]; if (!old && !move) return a; const n = { ...a, [s.id]: { ...s, at: move ? Date.now() : old.at } };   // at: ultima mossa, decide tra due telefoni
+    Object.keys(n).forEach(k => { if (!weeks.includes(Number(k.split(":")[0]))) delete n[k]; }); return n; });
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } store.set("cross", all); }, [all]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (id) { const p = X.puzzle(id[0], id[1]); return <Play key={p.id} p={p} saved={all[p.id]} store={store} onSave={save} onBack={() => setId(null)} />; }
   return <>
     <Top title="Cruciverba" onBack={onBack} />
     <div className="body scrollcol" data-cw-hub="">
-      <p>Ogni lunedì un cruciverba nuovo. Restano aperti gli ultimi quattro. Si salvano su questo telefono.</p>
+      <p>Ogni lunedì un cruciverba nuovo. Restano aperti gli ultimi quattro. {whereSaved(who)}</p>
       {weeks.map(n => { const l = X.weekLabel(n); return (
         <div key={n} className="card" data-cw-week={l.week} style={{ paddingBottom: 4 }}>
           <div style={{ fontSize: 13, color: "var(--muted)" }}>{l.year}, settimana {l.week}</div>

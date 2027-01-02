@@ -6,7 +6,7 @@ import { fx } from "../services/fx";
 import { useBack } from "../App";
 import CC from "./circuit";
 import Zoom from "./zoom";
-import { Confirm, SaveState, Sheet, Top } from "./ui";
+import { Confirm, SaveState, Sheet, Top, whereSaved } from "./ui";
 
 const COUNTRY = { au: "Australia", cn: "Cina", jp: "Giappone", us: "Stati Uniti", ca: "Canada", mc: "Monaco", es: "Spagna", at: "Austria", gb: "Gran Bretagna", be: "Belgio", hu: "Ungheria", nl: "Paesi Bassi", it: "Italia", az: "Azerbaigian", my: "Malesia", sg: "Singapore", mx: "Messico", br: "Brasile", qa: "Qatar", ae: "Emirati Arabi Uniti" };
 const LIST = Object.values(CIRCUITS).map(c => ({ id: c.id, name: c.name, place: (GEO[c.id] || {}).place || "", country: COUNTRY[c.id.slice(0, 2)] || "" })).sort((a, b) => a.place.localeCompare(b.place, "it"));
@@ -78,18 +78,18 @@ function Picker({ tried, value, onPick, onClose }) {
   );
 }
 
-const Help = ({ onClose }) => (
+const Help = ({ who, onClose }) => (
   <Sheet title="Come si gioca" onClose={onClose} attr={{ "data-cc-help": "" }}>
     <p>Vedi solo un pezzo del tracciato: indovina quale circuito è. Hai 6 tentativi.</p>
     <p>Ogni risposta sbagliata consuma un tentativo e mostra un altro pezzo di pista. Anche "Rivela di più" consuma un tentativo.</p>
     <p>"Rivela risposta" chiude la partita senza successo.</p>
-    <p>La partita e le statistiche si salvano su questo telefono, separate per ogni account. Non vanno nel cloud: su un altro telefono riparti da zero.</p>
+    <p>{whereSaved(who)}</p>
     <p>Accessibilità: il tracciato si ingrandisce a tutto schermo e ogni comando funziona anche con la tastiera e il lettore dello schermo. Il gioco però si basa su un disegno, che il lettore non può descrivere.</p>
     <button type="button" className="b1" onClick={onClose}>Ho capito</button>
   </Sheet>
 );
 
-export default function CircuitChallenge({ store, onBack }) {
+export default function CircuitChallenge({ store, who, onBack }) {
   const [data, setData] = useState(() => { const d = store.get("circuit") || {}; return { stats: d.stats || {}, game: CC.valid(d.game, IDS) ? d.game : null }; });
   const [page, setPage] = useState("hub");       // hub | game
   const [open, setOpen] = useState(null);        // levels | help | pick | zoom | replace | giveUp
@@ -103,9 +103,9 @@ export default function CircuitChallenge({ store, onBack }) {
     const n = CC.reduce(g, e); if (n === g) return;
     setSel(null); setOpen(null);
     fx.play(n.phase === "won" ? "done" : "tick"); fx.buzz(n.phase === "won" ? "success" : e.type === "guess" ? "error" : "light");
-    setData(d => ({ game: n, stats: CC.addResult(d.stats, n) }));
+    setData(d => ({ game: { ...n, at: Date.now() }, stats: { ...d.stats, [store.device]: CC.addResult(d.stats[store.device], n) } }));
   };
-  const begin = level => { setData(d => ({ ...d, game: CC.newGame(level, IDS) })); setSel(null); setOpen(null); setPage("game"); };
+  const begin = level => { setData(d => ({ ...d, game: { ...CC.newGame(level, IDS), at: Date.now() } })); setSel(null); setOpen(null); setPage("game"); };
   const help = <button type="button" className="lk" onClick={() => setOpen("help")}>Aiuto</button>;
   const levels = open === "levels" && (
     <Sheet title="Difficoltà" onClose={close} attr={{ "data-cc-levels": "" }}>
@@ -115,7 +115,7 @@ export default function CircuitChallenge({ store, onBack }) {
   );
 
   if (page === "hub" || !g) {
-    const s = CC.summary(data.stats);
+    const s = CC.summary(CC.total(data.stats));
     return <>
       <Top title="Circuit Challenge" onBack={onBack} right={help} />
       <div className="body scrollcol" data-cc-hub="">
@@ -135,7 +135,7 @@ export default function CircuitChallenge({ store, onBack }) {
         <SaveState store={store} />
       </div>
       {levels}
-      {open === "help" && <Help onClose={close} />}
+      {open === "help" && <Help who={who} onClose={close} />}
       {open === "replace" && <Confirm title="Iniziare una nuova partita?" text="La partita salvata si perde. Le partite non finite non contano nelle statistiche." yes="Nuova partita" onYes={() => setOpen("levels")} onClose={close} />}
     </>;
   }
@@ -171,7 +171,7 @@ export default function CircuitChallenge({ store, onBack }) {
     {open === "zoom" && <ZoomView g={g} onClose={close} />}
     {open === "pick" && <Picker tried={g.tried} value={sel} onPick={id => { setSel(id); setOpen(null); }} onClose={close} />}
     {open === "giveUp" && <Confirm title="Rivelare la risposta?" text="Stai per terminare la partita senza successo. Conterà nelle statistiche." yes="Rivela risposta" onYes={() => send({ type: "giveUp" })} onClose={close} />}
-    {open === "help" && <Help onClose={close} />}
+    {open === "help" && <Help who={who} onClose={close} />}
     {levels}
   </>;
 }
