@@ -1,5 +1,21 @@
 # Handoff del ramo sector4-agent-lab
 
+## 2/1/2027: revisione Agent Lab e rapporto dei 100 profili
+- Corretto il runner: prima usava `signals`, `unitFiles` e funzioni non inizializzate, quindi il rapporto non poteva partire.
+- Aggiunto `tools/sector4-agent-audit.js`: 20 controlli statici in quattro aree. Il controllo separa sorgente app, test e documentazione per limitare i falsi positivi.
+- Aggiornato `tools/sector4-agent-lab.js`: ogni profilo è associato a uno scenario, a un controllo concreto, all'esito e ai file-indizio. Eliminati i voti individuali fuorvianti dal rapporto.
+- Aggiunto `test/unit/sector4-agent-audit.test.js`.
+- Generato `test/logs/sector4-agent-lab-report.md`: 100 profili, 20/20 indicatori statici trovati; inventario remoto: 120 file unitari `*.test.js` e 149 script E2E numerati.
+- Verificato il modulo audit con fixture sintetiche in runtime: 20 controlli, riepilogo per gruppi e separazione della documentazione; PASS. Verificata la sintassi dei file aggiornati: PASS.
+- Analizzati realmente `src/App.jsx` e `src/App.css`: etichette aria, semantica, attributi data-*, responsive, reduced-motion, focus, accesso ospite, login, offline, navigazione, OpenF1, Jolpica e disclaimer sono presenti.
+- Non eseguiti i 120 test unitari, i 149 E2E, la build o test su dispositivo in questa sessione. La copertura 20/20 è inventario statico, non voto qualità. Nel precedente test locale era già emerso il FAIL noto in `weekend.test.js` (Messico FP2, `FP2` undefined); da rieseguire.
+- Tutte le modifiche sono rimaste su `sector4-agent-lab`; nessun workflow, deploy, Android o ramo principale modificato.
+
+## Prossimo passo
+- Quando disponibile un PC: `node tools/sector4-agent-lab.js --unit`; verificare FAIL e poi eseguire il gruppo browser separatamente. Non considerare il 100% statico come approvazione dell'app.
+
+# Handoff del ramo sector4-agent-lab
+
 ## 2/1/2027: aggiornamento laboratorio e protezione ramo
 - Allineato il laboratorio alle ultime modifiche di `tappa-3` con merge commit `4e7bc3d`. Il commit ha due genitori: il vecchio ramo laboratorio e l'attuale `tappa-3`; l'aggiornamento è rimasto solo su `sector4-agent-lab`.
 - Aggiunto `tools/sector4-agent-personas.js`: 100 profili, 25 per gruppo, con 25 combinazioni di profilo distinte per gruppo, scenario, obiettivo e priorità di valutazione.
