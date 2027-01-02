@@ -4,7 +4,7 @@
 
 Laboratorio di valutazione senza emulatori, servizi AI esterni, chiavi API, abbonamenti o infrastrutture cloud. Tutto gira sul computer di sviluppo usando Node.js e, solo se già installati, gli strumenti browser già previsti dal repository.
 
-Le 100 personas sono simulazioni deterministiche: 25 UI/UX, 25 F1, 25 funzionalità e 25 profili utente. Non sono persone reali e i loro voti sono indicatori euristici, non giudizi umani o output di un modello AI.
+Le 100 personas sono simulazioni deterministiche: 25 UI/UX, 25 F1, 25 funzionalità e 25 utenti generali. Ogni profilo combina abitudini, dispositivo, esperienza, obiettivo e scenario; ogni tester dà priorità a segnali diversi, quindi i punteggi individuali possono variare. Non sono persone reali, agenti AI autonomi o test di usabilità: i voti sono indicatori euristici ricavati dal codice.
 
 Prima di lavorare su questo ramo leggi `REGOLE.md`; lo stato del lavoro è in `HANDOFF.md`, in questa cartella.
 
@@ -34,7 +34,7 @@ Non usare `npm install`, non avviare emulatori e non lanciare workflow GitHub pe
 - Funzionalità: inventario dei test unitari, browser e moduli API.
 - Utenti: riconoscimento di flussi ospite/login, navigazione e stato offline.
 
-I punteggi non provano che una funzione funzioni: sono una lettura statica del repository. Le prove browser esistenti usano un Firebase finto e non certificano i servizi live. La verifica con persone reali resta necessaria per misurare usabilità e soddisfazione.
+I punteggi individuali sono medie pesate di segnali statici: descrivono priorità diverse, non 100 prove indipendenti. Lo scenario è assegnato al profilo, ma lo script non simula tap, navigazione o sessioni reali. I punteggi non provano che una funzione funzioni: sono una lettura statica del repository. Le prove browser esistenti usano un Firebase finto e non certificano i servizi live. La verifica con persone reali resta necessaria per misurare usabilità e soddisfazione.
 
 ## Costi e limiti
 
