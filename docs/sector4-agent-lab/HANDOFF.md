@@ -14,7 +14,6 @@
 ## Prossimo passo
 - Quando disponibile un PC: `node tools/sector4-agent-lab.js --unit`; verificare FAIL e poi eseguire il gruppo browser separatamente. Non considerare il 100% statico come approvazione dell'app.
 
-# Handoff del ramo sector4-agent-lab
 
 ## 2/1/2027: aggiornamento laboratorio e protezione ramo
 - Allineato il laboratorio alle ultime modifiche di `tappa-3` con merge commit `4e7bc3d`. Il commit ha due genitori: il vecchio ramo laboratorio e l'attuale `tappa-3`; l'aggiornamento è rimasto solo su `sector4-agent-lab`.
