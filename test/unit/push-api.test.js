@@ -57,6 +57,21 @@ t('POST: manda la notifica nuova una volta sola (la seconda chiamata non rimanda
   assert.strictEqual(r1.headers['Access-Control-Allow-Origin'], '*');
 });
 
+t('2/1/2027 GET (lavoro di ogni mattina): annuncia l\'inizio di una festa una volta sola, col massimo di una al giorno', async () => {
+  const run = (iso, extra = {}) => {
+    const g = fakeGoogle(extra); g.G.getShared = async k => { assert.ok(['bt-races', 'bt-holidays'].includes(k), k); return (extra.docs || {})[k] || null; };
+    return { ...g, h: createPush({ google: g.G, now: () => Date.parse(iso), env: { FIREBASE_SERVICE_ACCOUNT: '{}' } }) };
+  };
+  const b = run('2027-01-05T09:10:00Z'), r1 = await call(b.h, 'GET'), r2 = await call(b.h, 'GET');
+  assert.ok(r1.body.sent === 1 && r2.body.sent === 0); const m = b.log.sent[0].message;
+  assert.ok(/Befana/.test(m.notification.title) && /6 gennaio/.test(m.notification.body) && m.data.id === 'festa-befana-2027' && m.data.kind === 'festa');
+  for (const d of ['2027-01-02T09:10:00Z', '2027-01-07T09:10:00Z', '2026-12-10T09:10:00Z', '2027-01-05T22:10:00Z']) { const x = run(d); await call(x.h, 'GET'); assert.strictEqual(x.log.sent.length, 0, d); }
+  const busy = run('2026-12-01T09:10:00Z', { days: ['2026-12-01'] }); assert.ok((await call(busy.h, 'GET')).body.daily, 'già una oggi');
+  const next = run('2026-12-02T09:10:00Z'); assert.strictEqual((await call(next.h, 'GET')).body.sent, 1, 'recupera il giorno dopo');
+  const off = run('2027-01-05T09:10:00Z', { docs: { 'bt-holidays': { off: ['befana'] } } }); assert.strictEqual((await call(off.h, 'GET')).body.sent, 0, 'festa spenta');
+  assert.deepStrictEqual(require('../../vercel.json').crons, [{ path: '/api/push', schedule: '0 9 * * *' }]);
+});
+
 t('niente di nuovo: non manda niente; chi chiama non può far mandare un testo suo', async () => {
   const { G, log } = fakeGoogle({ list: [N('old', 90)] });
   const r = await call(createPush({ google: G, now: () => NOW, env: { FIREBASE_SERVICE_ACCOUNT: '{}' } }));
@@ -78,7 +93,7 @@ t('senza l\'account di servizio su Vercel: 503 "config"; GET non ammesso; OPTION
   assert.strictEqual(noCfg.statusCode, 503);
   assert.strictEqual(noCfg.body.reason, 'config');
   const h = createPush({ google: G, now: () => NOW, env: { FIREBASE_SERVICE_ACCOUNT: '{}' } });
-  assert.strictEqual((await call(h, 'GET')).statusCode, 405);
+  assert.strictEqual((await call(h, 'PUT')).statusCode, 405);   // 2/1/2027: GET ora è il lavoro delle feste
   assert.strictEqual((await call(h, 'OPTIONS')).statusCode, 204);
 });
 

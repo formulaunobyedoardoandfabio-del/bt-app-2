@@ -4,6 +4,7 @@
   "installCommand": "npm install",
   "buildCommand": "CI=false DISABLE_ESLINT_PLUGIN=true GENERATE_SOURCEMAP=false NODE_OPTIONS=--max-old-space-size=6144 npm run build",
   "outputDirectory": "build",
+  "crons": [{ "path": "/api/push", "schedule": "0 9 * * *" }],
   "rewrites": [
     { "source": "/api/gp-vote", "destination": "/api/servizi?fn=gp-vote" },
     { "source": "/api/news-translate", "destination": "/api/servizi?fn=news-translate" },

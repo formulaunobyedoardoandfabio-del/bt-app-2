@@ -10,15 +10,15 @@
 (function (root) {
   const HOLIDAYS = {
     halloween: { name: "Halloween", title: "La notte del Ghost Lap", color: "#FF7A1A", from: [10, 30], to: [11, 1],
-      sounds: { drs: "howl" } },
+      sounds: { drs: "howl" }, hello: "Sector 4 si veste di Halloween fino al 1 novembre. Passa a vedere." },
     blackfriday: { name: "Black Friday", title: "Black Friday ai box", color: "#E7B34C", blackFriday: true,
-      sounds: { tick: "gun" }, sale: 50 },
+      sounds: { tick: "gun" }, sale: 50, hello: "Sector 4 si veste di nero e oro fino a lunedì. Passa a vedere." },
     natale: { name: "Natale", title: "Parco chiuso di Natale", color: "#D7263D", from: [12, 1], to: [12, 25],
-      sounds: { tick: "bell" }, sale: 30 },
+      sounds: { tick: "bell" }, sale: 30, hello: "Si apre la griglia dell'Avvento: una casella al giorno fino al 24 dicembre." },
     befana: { name: "Befana", title: "La Befana spazza la pista", color: "#F2A541", from: [1, 5], to: [1, 6],
-      sounds: { drs: "swoosh" }, sale: 20 },
+      sounds: { drs: "swoosh" }, sale: 20, hello: "È arrivata la Befana: la trovi in Sector 4 fino al 6 gennaio." },
     monza: { name: "Monza", title: "Tempio della velocità", color: "#CE2B37", circuit: "it-1922",
-      sounds: { drs: "rev" }, sale: 25 },
+      sounds: { drs: "rev" }, sale: 25, hello: "È il weekend di Monza: Sector 4 si veste di rosso fino a lunedì." },
   };
   const IDS = Object.keys(HOLIDAYS);
   // Data di Roma: [anno, mese, giorno].
@@ -78,8 +78,22 @@
     });
     return hit || null;
   }
+  // Festa appena cominciata (2/1/2027, Edoardo: notifica automatica all'inizio): nei primi 2 giorni, { id, key, at, title,
+  // body }, altrimenti null. key cambia ogni anno; at = mezzanotte UTC del primo giorno. Il secondo giorno serve se il
+  // primo una notifica era già partita (al massimo una al giorno).
+  function holidayStart({ now = Date.now(), races = [], config = null } = {}) {
+    const id = activeHoliday({ now, races, config });
+    if (!id) return null;
+    const cfg = cleanConfig(config), DAY = 86400000;
+    let at = null;
+    if (cfg.force === id && cfg.forceAt) at = cfg.forceAt;
+    else for (let k = 1; k <= 2 && at == null; k++) if (activeHoliday({ now: now - k * DAY, races, config }) !== id) at = now - (k - 1) * DAY;
+    if (at == null || now - at >= 2 * DAY) return null;
+    const day = romeDay(at);
+    return { id, key: `festa-${id}-${day.slice(0, 4)}`, at: Date.parse(day + "T00:00:00Z"), title: HOLIDAYS[id].title, body: HOLIDAYS[id].hello };
+  }
   // Sconto del Premium adesso: { id, name, pct } o null.
   const saleOf = id => (id && HOLIDAYS[id] && HOLIDAYS[id].sale ? { id, name: HOLIDAYS[id].name, pct: HOLIDAYS[id].sale } : null);
-  const api = { HOLIDAYS, IDS, activeHoliday, cleanConfig, forceLive, romeDay, romeParts, blackFriday, saleOf };
+  const api = { HOLIDAYS, IDS, activeHoliday, holidayStart, cleanConfig, forceLive, romeDay, romeParts, blackFriday, saleOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BtHolidays = api;
 })(typeof window !== "undefined" ? window : this);

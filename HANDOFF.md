@@ -11,10 +11,13 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
-- 2/1/2027 sera, Silly Season con dati veri (NON pubblicato): via la classifica coi tifosi simulati e il "Community: x%
+- 2/1/2027 sera, avvisi automatici: notizia pubblicata (anche bozza resa pubblica) e sconto acceso partono dall'app dell'admin
+  (autoNotif in App.jsx: bt-notifs + api/push); inizio festa da Vercel ogni mattina (crons in vercel.json → GET /api/push →
+  holidays.holidayStart, primi 2 giorni, una volta l'anno). Restano: una notifica al giorno ai telefoni, mai 22-8.
+- 2/1/2027 sera, Silly Season con dati veri (pubblicato alle 17:15): via la classifica coi tifosi simulati e il "Community: x%
   (demo)"; la scheda ora è "I tuoi punti". Mercato 2027 chiuso il 26/11/2026: src/data/silly-2027.js ha i 6 sedili che
   erano aperti (Câmara per Ocon). Un comunicato registrato dall'admin vale di più. Da rifare per il mercato 2028.
-- 2/1/2027 sera, minigiochi nel Garage (sezione Giochi, src/games/, pezzo scaricato all'apertura; NON pubblicato). Dai video
+- 2/1/2027 sera, minigiochi nel Garage (sezione Giochi, src/games/, pezzo scaricato all'apertura; pubblicato alle 17:15). Dai video
   di Edoardo, rifatti con grafica, parole e indizi nostri; il cruciverba si chiama "Cruciverba", non "Pulse Crossword"
   (nome di un'altra app: abbiamo già la sospensione per Impersonation).
   - Logica pura e macchine a stati: circuit.js, crossword.js (schemi generati dalla settimana, parole in

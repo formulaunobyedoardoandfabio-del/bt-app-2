@@ -5,9 +5,14 @@
 // Sicurezza: non si fida di chi la chiama e non accetta testi. Legge shared/bt-notifs, che su Firebase può scrivere solo
 // l'admin (docs/firestore.rules), e manda solo le notifiche degli ultimi 15 minuti, una volta sola: prima di mandare
 // "prenota" pushlog/<id> (si crea solo se non c'è). Chiunque la chiami, al massimo fa partire ciò che l'admin ha scritto.
+// 2/1/2027: GET è il lavoro di ogni mattina (crons in vercel.json): il giorno in cui comincia una festa la annuncia, una
+// volta l'anno, anche se nessuno apre l'app. Chi la chiama a mano non può far partire altro.
 // Segreto: FIREBASE_SERVICE_ACCOUNT nelle variabili di Vercel (lo stesso dei pagamenti), mai nell'app né su GitHub.
 const { send, createGoogle } = require("./_lib/pay");
 const { fetchT } = require("./_lib/net");   // 6/12: chiamate esterne con un tempo massimo
+const H = require("../src/logic/holidays");
+const C = require("../src/services/compat");
+const F1 = require("../src/data/f1-2026");
 
 const TOPIC = "novita";
 const WINDOW_MS = 15 * 60000, MAX = 3;
@@ -28,7 +33,7 @@ function message(n) {
     topic: TOPIC,
     notification: { title: clip(n.title, 120), body: clip(n.text || n.body, 500) },
     android: { priority: "HIGH", notification: { channel_id: "bt-news", icon: "ic_stat_bt", color: "#FF1801" } },
-    data: { kind: "admin", id: String(n.id) },
+    data: { kind: n.kind || "admin", id: String(n.id) },
   } };
 }
 // 13/12 (Edoardo: "massimo una notifica al giorno, mai tra le 22 e le 8"): giorno e ora di Roma di un momento.
@@ -43,17 +48,22 @@ const docId = id => String(id).replace(/[^0-9A-Za-z_-]/g, "_").slice(0, 100) || 
 function createPush({ fetchImpl = fetchT, env = process.env, now = () => Date.now(), google = null } = {}) {
   return async function handler(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
     if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
-    if (req.method !== "POST") return send(res, 405, { ok: false, reason: "method" });
+    if (req.method !== "POST" && req.method !== "GET") return send(res, 405, { ok: false, reason: "method" });
     if (!env.FIREBASE_SERVICE_ACCOUNT) return send(res, 503, { ok: false, reason: "config" });
     const G = google || createGoogle({ fetchImpl, env, now });
     try {
       // Di notte (22-8 di Roma) niente ai telefoni: la notifica resta nella campanella, non si rimanda dopo.
       const rome = romeNow(now());
       if (isQuiet(rome.h)) return send(res, 200, { ok: true, sent: 0, quiet: true });
-      const todo = fresh(await G.getShared("bt-notifs"), now());
+      let todo;
+      if (req.method === "GET") {
+        const [raw, config] = await Promise.all([G.getShared("bt-races"), G.getShared("bt-holidays")]);
+        const h = H.holidayStart({ now: now(), races: C.mergeRaces(F1.RACES, raw, now()).races, config });
+        todo = h ? [{ id: h.key, kind: "festa", title: h.title, text: h.body }] : [];
+      } else todo = fresh(await G.getShared("bt-notifs"), now());
       let sent = 0, skipped = 0;
       for (const n of todo) {
         const id = docId(n.id);
