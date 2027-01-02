@@ -10,7 +10,12 @@ App dei tifosi di Formula 1 di B&T (non ufficiale): notizie, FantaF1, chat tra t
 - `src/logic/` e `src/data/`: calcoli dei giochi e degli strumenti, dati veri 2026 (circuiti, Ghost Lap, guida dei tracciati, weekend di gara).
 - `docs/`: progetto, piano di lavoro, regole di Firebase e guide.
 
-## Agent Lab (solo ramo sector4-agent-lab)\n- `node tools/sector4-agent-lab.js`: genera il rapporto con 100 profili simulati e 20 controlli statici.\n- `node tools/sector4-agent-lab.js --unit`: esegue anche i test `*.test.js` in `test/unit`.\n- Il rapporto viene salvato in `test/logs/sector4-agent-lab-report.md`. Le personas non sono tester umani o agenti AI autonomi; la copertura statica non dimostra il funzionamento a runtime.\n\n## Come si prova (sul computer di sviluppo)
+## Agent Lab (solo ramo sector4-agent-lab)
+- `node tools/sector4-agent-lab.js`: genera il rapporto con 100 profili simulati e 20 controlli statici.
+- `node tools/sector4-agent-lab.js --unit`: esegue anche i test `*.test.js` in `test/unit`.
+- Il rapporto viene salvato in `test/logs/sector4-agent-lab-report.md`. Le personas non sono tester umani o agenti AI autonomi; la copertura statica non dimostra il funzionamento a runtime.
+
+## Come si prova (sul computer di sviluppo)
 - `bash test/all.sh`: tutte le prove (Node e browser). I log completi finiscono in `test/logs/`.
 - `node test/build-test.js`: costruisce la pagina di prova `test/e2e/test.html` con un Firebase finto, senza toccare i dati veri.
 
