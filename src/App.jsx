@@ -1047,7 +1047,7 @@ function TabMenu({ spec, tabId, box, onClose, onPick }) {
     </>
   );
 }
-function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false, menuOf = null }) {
+function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false, menuOf = null, onSlideStart = null, onSlide = null, onSlideEnd = null }) {
   const taps = useRef({ n: 0, t: 0 });
   const [menu, setMenu] = useState(null);   // { id, spec, box } della scheda tenuta premuta
   const hold = useRef({ timer: 0, x: 0, y: 0, on: false }), skipClick = useRef(false), btns = useRef({});
@@ -1077,40 +1077,46 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false,
   };
   const holdMove = e => { const h = hold.current; if (h.on && Math.hypot(e.clientX - h.x, e.clientY - h.y) > MENU_SLOP) holdCancel(); };   // 15/11: tre tocchi sulla scheda dove sei già → pallino rosso
   const idx = Math.max(0, TAB_IDS.indexOf(active)), cur = TABS[idx];
-  // 30/12 (Edoardo): il pallino rosso si tiene premuto e si trascina: segue il dito lungo la barra e, lasciandolo sopra
-  // un'altra scheda, si va lì (vibrazione a ogni scheda attraversata). Usa --nav-drag e .dragging come lo swipe della pagina.
+  // 30/12 (Edoardo): il pallino rosso si trascina lungo la barra. 2/1/2027 (Edoardo: "inverti nella bar sotto lo scorrimento
+  // delle pagine, per facilitare lo spostamento spostando la pallina"): un gesto solo, da qualunque punto della barra, nel
+  // verso del dito: a destra la palla va a destra ed entra la pagina di destra (onSlide, in schede: 1 = quella accanto).
+  // Lasciando si va alla scheda sotto la palla; un colpo veloce basta per quella accanto. Sulla pagina lo swipe resta com'era.
   const drag = useRef(null);
-  const ballDown = (e, id) => {
-    if (id !== active || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const ballDown = e => {
+    if ((e.pointerType === "mouse" && e.button !== 0) || e.isPrimary === false) return;
     const nav = e.currentTarget.closest("nav"), bar = e.currentTarget.parentElement;
     if (!nav || !bar) return;
-    drag.current = { x: e.clientX, pid: e.pointerId, el: e.currentTarget, nav, w: bar.getBoundingClientRect().width / TABS.length, on: false, at: idx };
+    drag.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, el: e.currentTarget, nav, w: bar.getBoundingClientRect().width / TABS.length, on: false, at: idx, idx };
   };
   const ballMove = e => {
-    const d = drag.current; if (!d) return;
+    const d = drag.current; if (!d || e.pointerId !== d.pid) return;
     const dx = e.clientX - d.x;
     if (!d.on) {
-      if (Math.abs(dx) < 12) return;
-      d.on = true; holdCancel(); skipClick.current = true;
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - d.y)) return;
+      d.on = true; d.idx = d.at = idx; holdCancel(); skipClick.current = true; if (menu) setMenu(null);
       try { d.el.setPointerCapture(d.pid); } catch (err) { /* niente */ }
       d.nav.classList.add("dragging");
     }
-    const off = Math.max(-idx, Math.min(TABS.length - 1 - idx, dx / d.w));
+    const off = Math.max(-d.idx, Math.min(TABS.length - 1 - d.idx, dx / d.w));
     d.nav.style.setProperty("--nav-drag", String(off));
-    const near = Math.round(idx + off);
+    if (onSlide) onSlide(off);
+    const near = Math.round(d.idx + off);
     if (near !== d.at) { d.at = near; fx.buzz("select"); }
   };
   const ballEnd = (e, go) => {
-    const d = drag.current; drag.current = null;
-    if (!d || !d.on) return;
-    d.nav.classList.remove("dragging"); d.nav.style.setProperty("--nav-drag", "0");
+    const d = drag.current; if (!d || e.pointerId !== d.pid) return;
+    drag.current = null;
+    if (!d.on) return;
+    d.nav.classList.remove("dragging");
     setTimeout(() => { skipClick.current = false; }, 150);
-    const to = TABS[d.at];
-    if (go && to && to.id !== active) { fx.play("tick"); onChange(to.id); }
+    const flick = d.at === d.idx ? classifySwipe({ dx: e.clientX - d.x, dy: e.clientY - d.y, dt: e.timeStamp - d.t }) : null;
+    const to = go ? TABS[d.at + (flick === "right" ? 1 : flick === "left" ? -1 : 0)] : null, next = to && to.id !== TABS[d.idx].id ? to.id : null;
+    if (next) fx.buzz("drs");   // come lo swipe della pagina: vibrazione, niente suono (8/11)
+    if (onSlideEnd) onSlideEnd(next); else { d.nav.style.setProperty("--nav-drag", "0"); if (next) onChange(next); }
   };
   const move = { position: "absolute", top: 0, left: 0, width: 100 / TABS.length + "%", transform: "translateX(calc((var(--nav-i) + var(--nav-drag, 0)) * 100%))" };
   return (
-    <nav ref={pillRef} aria-label="Sezioni" data-bottom-nav="" data-nav-pill="" className="nav-root" aria-hidden={hidden ? "true" : undefined} style={{ opacity: hidden ? 0 : 1, pointerEvents: hidden ? "none" : undefined, transition: "opacity 160ms ease", "--nav-i": idx, position: "relative", zIndex: 2, padding: "14px 12px 10px", background: "#000000", flexShrink: 0 }}>
+    <nav ref={pillRef} aria-label="Sezioni" data-bottom-nav="" data-nav-pill="" className="nav-root" aria-hidden={hidden ? "true" : undefined} style={{ opacity: hidden ? 0 : 1, pointerEvents: hidden ? "none" : undefined, transition: "opacity 160ms ease", "--nav-i": idx, position: "relative", zIndex: 2, padding: "14px 12px 10px", background: "#000000", flexShrink: 0, touchAction: "none" }}>
       <div style={{ position: "relative", height: NAV_H }}>
         {/* fondo della barra con l'incavo (un cerchio del colore della pagina che scivola sul bordo) */}
         <div aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: 22, background: NAV_BAR, boxShadow: `inset 0 0 0 1px ${NAV_EDGE}, 0 10px 24px rgba(0,0,0,.45)`, overflow: "hidden" }}>
@@ -1131,8 +1137,8 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false,
             const on = t.id === active;
             return (
               <button key={t.id} ref={el => { btns.current[t.id] = el; }} className="press" data-nav-tab={t.id} aria-current={on ? "page" : undefined} aria-haspopup={menuOf ? "menu" : undefined} aria-expanded={menuOf ? (menu && menu.id === t.id ? "true" : "false") : undefined}
-                onPointerDown={e => { holdStart(e, t.id); ballDown(e, t.id); }} onPointerMove={e => { holdMove(e); ballMove(e); }} onPointerUp={e => { holdCancel(); ballEnd(e, true); }} onPointerCancel={e => { holdCancel(); ballEnd(e, false); }} onPointerLeave={holdCancel}
-                onContextMenu={e => { if (!menuOf) return; e.preventDefault(); holdCancel(); if (!menu && openMenu(t.id)) swallowRelease(); }}
+                onPointerDown={e => { if (onSlideStart) onSlideStart(); holdStart(e, t.id); ballDown(e); }} onPointerMove={e => { holdMove(e); ballMove(e); }} onPointerUp={e => { holdCancel(); ballEnd(e, true); }} onPointerCancel={e => { holdCancel(); ballEnd(e, false); }} onPointerLeave={holdCancel}
+                onContextMenu={e => { if (!menuOf) return; e.preventDefault(); holdCancel(); if (!menu && !(drag.current && drag.current.on) && openMenu(t.id)) swallowRelease(); }}
                 onKeyDown={e => { if (menuOf && ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu")) { e.preventDefault(); openMenu(t.id); } }}
                 onClick={() => { if (skipClick.current) return; const r = taps.current, now = Date.now(); if (on && onTriple) { r.n = now - r.t < 700 ? r.n + 1 : 1; r.t = now; if (r.n >= 3) { r.n = 0; onTriple(t.id); return; } } else { r.n = 0; } onChange(t.id); }} style={{ position: "relative", flex: 1, height: "100%", padding: 0, border: 0, borderRadius: 18, background: menu && menu.id === t.id ? "rgba(255,255,255,.12)" : "transparent", WebkitTouchCallout: "none", userSelect: "none", touchAction: on ? "none" : undefined }}>
                 <span className="nav-ico" style={{ position: "absolute", left: "50%", top: NAV_H / 2 - 11, marginLeft: -11, opacity: on ? 0 : 1 }}><NavGlyph name={t.icon} color={NAV_OFF} /></span>
@@ -10330,8 +10336,9 @@ const APP_TOUR = [
 const BT_LOGO_W = "data:image/png;base64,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";
 
 const CHANGELOG = [
+  { date: "2/1", title: "Barra in basso: la pagina ora va nello stesso verso della pallina, da qualunque punto", tag: "Nuovo", go: { tab: "home", sel: "[data-bottom-nav]" } },
   { date: "2/1", title: "Cruciverba: tocca una parola e si ingrandisce, o allarga con due dita", tag: "Nuovo", go: { tab: "garage", sel: "[data-game=cross]" } },
-  { date: "2/1", title: "Cruciverba: il suggerimento ora è un secondo indizio, non una lettera" },
+  { date: "2/1", title: "Cruciverba: ogni parola ha un suggerimento, un secondo indizio e mai le lettere" },
   { date: "2/1", title: "Senza rete ora giochi anche a Circuit Challenge, Cruciverba e Lights Out", tag: "Nuovo" },
   { date: "2/1", title: "Lights Out: il tuo tempo resta a schermo finché non vai avanti tu" },
   { date: "2/1", title: "Un avviso quando esce una notizia, parte uno sconto o comincia una festa", tag: "Nuovo" },
@@ -14812,7 +14819,7 @@ function App() {
   // pagine finiscono la corsa insieme (più veloce se il dito era veloce) e la scheda accanto diventa quella attiva
   // senza rimontarla (stessa key), oppure tornano a posto. Ai bordi (niente scheda accanto) resta l'elastico.
   const [nb, setNb] = useState(null);   // { id, side: "left" | "right" }
-  const nbNow = useRef(null), nbPageRef = useRef(null), settleTimer = useRef(0);
+  const nbNow = useRef(null), nbPageRef = useRef(null), settleTimer = useRef(0), settleNow = useRef(null);   // settleNow: finisce subito la corsa in atto (un altro dito è già sulla barra)
   useLayoutEffect(() => {
     const box = swipeBoxRef.current, page = tabPageRef.current, pill = navPillRef.current;
     if (box) box.style.removeProperty("--drag-x");
@@ -14834,19 +14841,24 @@ function App() {
     go();
     return () => cancelAnimationFrame(raf);
   }, [nb && nb.id]);
-  const dragPaint = (s, dx) => {
+  // La pagina attiva spostata di off px, con accanto la scheda j (se c'è). La usano lo swipe e il trascinamento della palla.
+  const slidePaint = (s, off, j) => {
     const page = tabPageRef.current, box = swipeBoxRef.current;
-    if (!page || !box) return;
-    const i = TAB_IDS.indexOf(tab), j = dx < 0 ? i + 1 : i - 1, can = j >= 0 && j < TAB_IDS.length;
-    const width = box.clientWidth || 390, off = can ? Math.max(-width, Math.min(width, dx)) : dragFollow(dx, width, false);
-    s.off = off; s.width = width;
-    if (can && (!nbNow.current || nbNow.current.id !== TAB_IDS[j])) { nbNow.current = { id: TAB_IDS[j], side: dx < 0 ? "right" : "left" }; setNb(nbNow.current); }
+    s.off = off; s.width = box.clientWidth || 390;
+    if (j != null && (!nbNow.current || nbNow.current.id !== TAB_IDS[j])) { nbNow.current = { id: TAB_IDS[j], side: j > TAB_IDS.indexOf(tab) ? "right" : "left" }; setNb(nbNow.current); }
     if (page.btBack) { clearTimeout(page.btBack); page.btBack = 0; }
     page.classList.remove("tab-back", "tab-enter-left", "tab-enter-right");
     page.style.transition = "none"; page.style.opacity = "";
     box.style.setProperty("--drag-x", off + "px");
     page.style.transform = "translate3d(var(--drag-x, 0px), 0, 0)";
     if (nbPageRef.current) nbPageRef.current.style.transition = "none";
+  };
+  const dragPaint = (s, dx) => {
+    const page = tabPageRef.current, box = swipeBoxRef.current;
+    if (!page || !box) return;
+    const i = TAB_IDS.indexOf(tab), j = dx < 0 ? i + 1 : i - 1, can = j >= 0 && j < TAB_IDS.length;
+    const width = box.clientWidth || 390, off = can ? Math.max(-width, Math.min(width, dx)) : dragFollow(dx, width, false);
+    slidePaint(s, off, can ? j : null);
     const pill = navPillRef.current;
     if (pill) { pill.classList.add("dragging"); pill.style.setProperty("--nav-drag", String(can ? -off / width : 0)); }
   };
@@ -14861,16 +14873,33 @@ function App() {
     if (page) page.style.transition = ease;
     if (nbEl) nbEl.style.transition = ease;
     if (box) box.style.setProperty("--drag-x", target + "px");
-    if (pill) { pill.classList.remove("dragging"); pill.style.setProperty("--nav-drag", String(next ? (side === "right" ? 1 : -1) : 0)); }
+    if (pill) { pill.classList.remove("dragging"); pill.style.setProperty("--nav-drag", String(next ? TAB_IDS.indexOf(next) - TAB_IDS.indexOf(tab) : 0)); }
     clearTimeout(settleTimer.current);
-    settleTimer.current = setTimeout(() => {
+    settleNow.current = () => {
+      clearTimeout(settleTimer.current); settleNow.current = null;
       nbNow.current = null;
       if (next) { setTabEnter(null); setTabLeave(null); setTabIn(null); setNb(null); goTab(next); return; }
       if (page) { page.style.transition = ""; page.style.transform = ""; }
       if (box) box.style.removeProperty("--drag-x");
       if (pill) pill.style.removeProperty("--nav-drag");
       setNb(null);
-    }, ms + 20);
+    };
+    settleTimer.current = setTimeout(() => { if (settleNow.current) settleNow.current(); }, ms + 20);
+  };
+  // 2/1/2027: la palla trascinata nella barra. off in schede (1 = tutta quella a destra); oltre la prima si vede la pagina
+  // sotto la palla. Con "Rimuovi animazioni" si muove solo la palla.
+  const barS = useRef(null);
+  const barSlide = off => {
+    if (!tabPageRef.current || !swipeBoxRef.current || prefersReduced()) return;
+    const i = TAB_IDS.indexOf(tab), dir = off > 0 ? 1 : off < 0 ? -1 : 0, j = !dir ? null : Math.abs(off) <= 1 ? i + dir : Math.round(i + off);
+    if (!barS.current) barS.current = {};
+    slidePaint(barS.current, -dir * Math.min(1, Math.abs(off)) * (swipeBoxRef.current.clientWidth || 390), j);
+  };
+  const barSlideEnd = next => {
+    const s = barS.current, pill = navPillRef.current; barS.current = null;
+    if (s && (!next || (nbNow.current && nbNow.current.id === next))) { dragSettle(next, s); return; }
+    if (s) dragSettle(null, s); else if (pill) pill.style.removeProperty("--nav-drag");
+    if (next) switchTab(next, null);
   };
   const swipeStart = (x, y, t, target, root) => { tabSwipe.current = ownGesture(target, root) ? null : { x, y, t, still: prefersReduced(), on: false, off: 0, op: 1 }; };
   const swipeMove = (x, y) => {
@@ -16806,17 +16835,9 @@ function App() {
         </div>
         {miniPitShow && !offMode && <MiniPitBoard st={liveSt} driverId={favDriver} onOpen={() => { setView("tab"); if (tab !== "race") switchTab("race"); }} onClose={() => { setMiniPitHidden(miniPitKey); fx.play("tick"); }} onEgg={psEgg} />}
         {/* 13/12: il pallino di Enzo in Home, sopra la barra a destra (non con fogli, giro guidato, Novità o Mini Pit Board) */}
-        {/* 29/10: lo swipe cambia scheda anche partendo dalla barra in basso. */}
-        {showBottomNav && <div data-nav-swipe="" style={{ flexShrink: 0 }}
-          onTouchStart={showBottomNav ? e => { const k = e.touches[0]; if (e.touches.length === 1) swipeStart(k.clientX, k.clientY, e.timeStamp, e.target, e.currentTarget); else swipeCancel(); } : undefined}
-          onTouchMove={showBottomNav ? e => { const k = e.touches[0]; if (k && e.touches.length === 1) swipeMove(k.clientX, k.clientY); } : undefined}
-          onTouchEnd={showBottomNav ? e => { const k = e.changedTouches[0]; if (k) swipeEnd(k.clientX, k.clientY, e.timeStamp, e.currentTarget.clientWidth, false); } : undefined}
-          onTouchCancel={swipeCancel}
-          onPointerDown={showBottomNav ? e => { if (e.pointerType === "mouse" && e.button === 0) swipeStart(e.clientX, e.clientY, e.timeStamp, e.target, e.currentTarget); } : undefined}
-          onPointerMove={showBottomNav ? e => { if (e.pointerType === "mouse" && (e.buttons & 1)) swipeMove(e.clientX, e.clientY); } : undefined}
-          onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
-          onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
-          <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} menuOf={tabMenuOf} /></div>}
+        {/* 29/10: si cambia scheda anche scorrendo sulla barra in basso; dal 2/1/2027 nel verso della palla (BottomNav) */}
+        {showBottomNav && <div data-nav-swipe="" style={{ flexShrink: 0 }}>
+          <BottomNav active={tab} pillRef={navPillRef} onChange={t => switchTab(t)} hidden={!!redOrb} onTriple={enzoOpen} menuOf={tabMenuOf} onSlideStart={() => { if (settleNow.current) settleNow.current(); }} onSlide={barSlide} onSlideEnd={barSlideEnd} /></div>}
       {redOrb && <EnzoChat start={enzoStart} accent={C.accent} offline={offline} raceToday={enzoRaceToday()} getData={enzoData} getAttachments={enzoAttachments} onAction={enzoAction} onNav={enzoNav} onLogin={() => { setRedOrb(false); needLogin("Per fare cose con Enzo serve un account."); }} terminal={enzoTerminal} askAi={guest || !account ? null : (q, o, model) => EnzoAi.ask(q, enzoAiContext(enzoData(), nowMs(), o), model)} listModels={() => EnzoAi.models()} askWiki={q => EnzoWiki.lookup(q)} onOpenUrl={openUrl} premium={accPaid || isAdminNow} adult={!!account && !!account.about && !!account.about.birthDate && !under18(account.about, nowMs())} onPremium={() => { setRedOrb(false); setPremiumOpen(true); }} modelPref={guest || !account ? "" : local.get("bt-enzo-model:" + (account.aid || "x")) || ""} onModelPref={v => { if (account) local.set("bt-enzo-model:" + (account.aid || "x"), v); }} now={nowMs} useBack={useBack} onOpenArticle={id => { setRedOrb(false); openArticle(id); }} onDemo={d => { setView("tab"); setTab(d.tab); }} onRate={f => Feedback.sendEnzo({ ...f, email: account ? account.email : "" })} onClose={() => setRedOrb(false)} />}
         {showBottomNav && adH > 0 && <div data-ad-space="" aria-hidden="true" style={{ height: adH + AD_GAP, flexShrink: 0 }} />}
         {pumpkinAt && holiday === "halloween" && view === "tab" && pumpkinAt.tab === tab && (

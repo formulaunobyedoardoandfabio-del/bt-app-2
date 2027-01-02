@@ -11,11 +11,15 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 2/1/2027 sera (19:31, Edoardo: "inverti nella bar sotto lo scorrimento delle pagine"): sulla barra c'è un gesto solo, in BottomNav
+  (pointer events, touch-action none), nel verso del dito: a destra pallina e pagina di destra. Prima partiva insieme lo swipe delle
+  pagine, al contrario. La pagina la muovono barSlide/barSlideEnd in App (slidePaint in comune con lo swipe). Sulla pagina lo swipe
+  resta com'era (a sinistra = dopo). Prove: run175 (dito vero), run76.
 - 2/1/2027 sera, ritocchi chiesti da Edoardo (18:21 e 18:56):
   - Cruciverba: zoom (src/games/useZoom.js, calcoli in zoom.js, lo stesso del tracciato di Circuit Challenge). Toccata una parola
     o cambiata con le frecce si ingrandisce (caselle 36-46 px), scrivendo segue la casella, due dita a mano, "Vedi tutto".
   - Il suggerimento è un secondo indizio (4° valore in crossword-bank.js, uno per parola), MAI una lettera: detto da Edoardo.
-    3 a partita, uno per parola (`helped`). `given` resta solo per le partite cominciate prima. Una parola nuova vuole anche
+    Uno per ogni parola, senza limite a partita (`helped`; il limite di 3 tolto alle 19:38: sembrava a caso). `given` resta solo per le partite cominciate prima. Una parola nuova vuole anche
     l'aiuto: games.test lo controlla (niente risposta dentro, niente altre parole dello stesso tema).
   - Lights Out: il clic del dito che fermava il tempo premeva "Prossimo tentativo", comparso lì sotto. Ora conta solo una
     pressione nuova dopo 600 ms (Next in LightsOut.jsx). Per provarlo serve un tocco vero (touchscreen.tap), non un clic finto.
