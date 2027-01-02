@@ -6,8 +6,8 @@ Generato: 2027-01-02
 ## Risultato generale
 - Indicatori statici presenti: **20/20** (100%).
 - Profili: **100** (25 per gruppo).
-- File di test unitari: **0**.
-- Script E2E numerati: **0**.
+- File di test unitari: **120**.
+- Script E2E numerati: **149**.
 - Test automatici completi non eseguiti in questa sessione.
 
 ## Controlli per area
