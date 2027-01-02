@@ -123,7 +123,8 @@ const tests = {
     const t = norm(await text(p)); const still = await widgets(p);
     await tapSel(p, '[data-ss-chip="gomme"]'); await w(p, 200); await tapSel(p, '[data-ss-chip="voto"]'); await w(p, 200);
     const after = await widgets(p); await ctx.close();
-    assert(chips.includes('voto') && chips.includes('settori') && chips.length === 10, 'grafiche disponibili: ' + chips.join(','));
+    // 2/1/2027: + Onboard 1-4 coi dati (run177): 14 grafiche.
+    assert(chips.includes('voto') && chips.includes('settori') && chips.length === 14, 'grafiche disponibili: ' + chips.join(','));
     assert(four.length === 4, 'di serie le grafiche sono: ' + four.join(','));
     assert(still.length === 4 && !still.includes('meteo') && /massimo 4/i.test(t), 'con lo spazio pieno la grafica in più non va rifiutata così: ' + still.join(','));
     assert(after.length === 4 && after.includes('voto') && !after.includes('gomme'), 'tolta una grafica, la nuova non entra: ' + after.join(','));

@@ -6,6 +6,7 @@ import { local } from "../services/firebase";
 import { fx } from "../services/fx";
 import LiveSim from "../logic/live-sim";
 import Oled from "../logic/oled";
+import { ObDataCard, WatchPanel, ssObCar } from "../App";
 import { C, DnfRow, DnfTile, DotdVote, FLAG_UI, F_BODY, F_HEAD, Icon, InsightBanner, InsightPopup, LiveMap, LiveNotice, RADIO_EMPTY, RaceControlList, RadioList, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, TEAMS, TIMING, TYRES_EMPTY, WX_EMPTY, Watermark, alpha, driverById, fmtGap, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, radioFeed, sessionName, sessionWeather, ssChosen, trackOf, tyreUi, useBack, useKeepAwake, weekendWeather } from "../App";
 
 // Due colonne ai lati della mappa, ognuna alta 2 posti (4 mezzi posti): una grafica è alta ½ posto (h 1),
@@ -129,6 +130,20 @@ function SsSheet({ id, st, live, race, standings, prefs, setPrefs, vote, onVote,
   else if (id === "radio") body = isOf1Live(live) ? <RadioList live={live} st={st} />
     : !st ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12.5, color: C.dim }}>{RADIO_EMPTY}</p>
     : radioFeed(st, 8).map((r, i) => <div key={i} style={{ padding: "7px 0", borderTop: i ? `1px solid ${C.divider}` : "none", fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.4 }}><b style={{ color: C.text, fontFamily: F_HEAD }}>{r.who}</b> <span style={{ color: C.dim }}>{r.when}</span> · {r.text}</div>);
+  else if (/^onboard[1-4]$/.test(id)) {
+    // 2/1/2027: Onboard coi dati a tutto schermo; a sinistra si sceglie il pilota (lo stesso della grafica).
+    const cur = st ? ssObCar(st, prefs, id, Number(id.slice(-1)) - 1) : null;
+    attrs = { "data-ss-ob-driver": cur || "" };
+    body = !st ? noLive : (
+      <div style={{ display: "grid", gridTemplateColumns: "150px minmax(0, 1fr)", gap: 14 }}>
+        <div className="scrollcol" style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: "100%" }}>
+          <span style={{ ...th, padding: "0 2px 4px" }}>SCEGLI IL PILOTA</span>
+          {st.cars.map(c => <button key={c.id} className="press" data-pick-driver={c.id} aria-pressed={cur === c.id ? "true" : "false"} onClick={() => setPrefs(p => ({ ...p, ob: { ...(p.ob || {}), [id]: c.id } }))} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 7px", borderRadius: 8, background: cur === c.id ? alpha(C.accentInk, .18) : "rgba(255,255,255,.04)", border: `1px solid ${cur === c.id ? C.accentInk : "transparent"}`, textAlign: "left" }}><span style={{ width: 3, height: 13, borderRadius: 2, background: c.color }} /><b style={{ fontFamily: F_HEAD, fontSize: 11.5, color: C.text }}>{c.code}</b><span style={{ marginLeft: "auto", fontFamily: F_BODY, fontSize: 10, color: C.dim }}>P{c.pos}</span></button>)}
+        </div>
+        <div style={{ minWidth: 0 }}><ObDataCard live={live} st={st} carId={cur} size="l" /></div>
+      </div>
+    );
+  }
   else body = st ? <RaceControlList messages={st.messages} /> : noLive;
   return (
     <div data-ss-sheet={id} {...attrs} role="dialog" aria-label={title} onClick={e => { if (e && e.stopPropagation) e.stopPropagation(); }} style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", flexDirection: "column", background: "#09090B", padding: "8px 12px 10px", gap: 8 }}>
@@ -215,6 +230,7 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
   const [picker, setPicker] = useState(null);     // elenco aperto: "gomme", "settori", "telemetria", "vote-driver", "vote-team"
   const [pickMsg, setPickMsg] = useState(null);
   const [sheet, setSheet] = useState(null);       // scheda aperta di una grafica
+  const [watch, setWatch] = useState(false);      // 2/1/2027: Diretta accanto (F1 TV, Sky Go o NOW nell'altra metà)
   useBack(edit, () => setEdit(false));
   useBack(!!pick, () => setPick(null));
   useBack(!!picker, () => setPicker(null));
@@ -226,6 +242,10 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
   const hintTimer = useRef(null);
   useEffect(() => () => clearTimeout(hintTimer.current), []);
   const track = live ? live.track : race ? trackOf(race.circuitId) : null;
+  // In mezzo: la mappa o l'Onboard coi dati (pilota in prefs.ob.center, di norma il primo in gara).
+  const center = prefs.center === "onboard" ? "onboard" : "map";
+  const obC = st ? ssObCar(st, prefs, "center", 0) : null;
+  const obStep = dir => { if (!st) return; const ids = st.cars.map(c => c.id); setPrefs(p => ({ ...p, ob: { ...(p.ob || {}), center: ids[(ids.indexOf(obC) + dir + ids.length) % ids.length] } })); };
   const all = [...layout.left, ...layout.right];
   const used = ssUsed(layout.left) + ssUsed(layout.right);
   const FULL = "Non c'è più posto: ci sono 4 posti in tutto (al massimo 4 grafiche da un posto). Rimpicciolisci o togli una grafica.";
@@ -352,13 +372,15 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
   };
   const pickerView = () => {
     const multi = picker === "gomme" || picker === "settori", isTeam = picker === "vote-team", isVote = picker === "vote-driver" || isTeam;
+    const obKey = picker.startsWith("ob:") ? picker.slice(3) : null;   // Onboard coi dati: onboard1..4 o center
+    const obCur = obKey && st ? ssObCar(st, prefs, obKey, obKey === "center" ? 0 : Number(obKey.slice(-1)) - 1) : null;
     const cars = st ? st.cars : [];
     const list = isTeam ? TEAMS.map(t => ({ id: t.id, label: t.name, sub: "", color: t.color })) : cars.map(c => ({ id: c.id, label: c.code, sub: c.dnf ? "RIT" : "P" + c.pos, color: c.color }));
     const key = picker === "gomme" ? "tyre" : "sec";
     // Quanti piloti: dipende da quanto è alta la grafica (½ → 2, 1 → 4, 1½ → 6, 2 → 10).
     const wh = multi ? hOfLayout(layout, picker) : 2, limit = SS_DRIVERS[wh] || SS_DRIVERS[2];
     const sel = !multi ? [] : prefs[key] == null ? ssChosen(st, null, limit).map(c => c.id) : prefs[key].length > limit ? ssChosen(st, prefs[key], limit).map(c => c.id) : prefs[key];
-    const heading = { gomme: `Usura gomme: scegli fino a ${limit} piloti`, settori: `Settori e minisettori: scegli fino a ${limit} piloti`, telemetria: "Telemetria: scegli il pilota", "vote-driver": "Vota il pilota del giorno", "vote-team": "Vota la scuderia del giorno" }[picker];
+    const heading = obKey ? "Onboard coi dati: scegli il pilota" : { gomme: `Usura gomme: scegli fino a ${limit} piloti`, settori: `Settori e minisettori: scegli fino a ${limit} piloti`, telemetria: "Telemetria: scegli il pilota", "vote-driver": "Vota il pilota del giorno", "vote-team": "Vota la scuderia del giorno" }[picker];
     const choose = id => {
       if (multi) {
         const on = sel.includes(id);
@@ -366,6 +388,7 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
         setPrefs(p => ({ ...p, [key]: on ? sel.filter(x => x !== id) : [...sel, id] })); setPickMsg(null); return;
       }
       if (picker === "telemetria") setPrefs(p => ({ ...p, tel: id }));
+      else if (obKey) setPrefs(p => ({ ...p, ob: { ...(p.ob || {}), [obKey]: id } }));
       else onVote(isTeam ? "team" : "driver", id);
       setPicker(null); setPickMsg(null);
     };
@@ -380,7 +403,7 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
         </div>
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${isTeam ? 120 : 76}px, 1fr))`, gap: 6, alignContent: "start" }}>
           {list.map(o => {
-            const on = multi ? sel.includes(o.id) : picker === "telemetria" && prefs.tel === o.id;
+            const on = multi ? sel.includes(o.id) : obKey ? obCur === o.id : picker === "telemetria" && prefs.tel === o.id;
             return (
               <button key={o.id} className="press" data-pick-driver={isTeam ? undefined : o.id} data-vote-option={isVote ? o.id : undefined} aria-pressed={on ? "true" : "false"} onClick={() => choose(o.id)}
                 style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 8px", borderRadius: 10, background: on ? alpha(C.accentInk, .18) : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accentInk : C.border}`, textAlign: "left" }}>
@@ -405,6 +428,7 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
           <span style={{ fontFamily: F_BODY, fontSize: 11, color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{race ? race.name : ""} · {st ? `${sessionName(st.type)} · ${liveCounter(st)}` : "Nessuna sessione in corso"}</span>
           {st && FLAG_UI[st.flag] && <span style={{ padding: "3px 8px", borderRadius: 7, background: FLAG_UI[st.flag].color, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, color: FLAG_UI[st.flag].ink, whiteSpace: "nowrap" }}>{st.flag === "yellow" ? "GIALLA" : st.flag === "red" ? "ROSSA" : st.flag.toUpperCase()}</span>}
           <div style={{ flex: 1 }} />
+          <button className="press" data-ss-watch="" aria-label="Diretta accanto: apri F1 TV, Sky Go o NOW nell'altra metà dello schermo" onClick={() => setWatch(true)} style={{ height: 28, padding: "0 10px", borderRadius: 9, background: "rgba(255,255,255,.08)", border: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 5, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: "#fff", flexShrink: 0 }}><Icon name="tv" size={13} color="#fff" />Diretta</button>
           {wx && <button className="press" aria-label="Radar meteo sulla mappa" aria-pressed={prefs.radar ? "true" : "false"} onClick={() => setPrefs(p => ({ ...p, radar: !p.radar }))} style={{ height: 28, padding: "0 10px", borderRadius: 9, background: prefs.radar ? "rgba(76,141,255,.22)" : "rgba(255,255,255,.08)", border: `1px solid ${prefs.radar ? "#4C8DFF" : C.border}`, display: "flex", alignItems: "center", gap: 5, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: "#fff" }}><SkyIcon kind="rain" size={14} bg="transparent" />Radar</button>}
           <button className="press" aria-label="Schermo sempre attivo" aria-pressed={awake ? "true" : "false"} data-ss-awake={awake ? "on" : "off"} onClick={awakeTap} style={{ width: 32, height: 28, borderRadius: 9, background: awake ? C.accent : "rgba(255,255,255,.08)", border: `1px solid ${awake ? C.accent : C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="sun" size={14} color="#fff" /></button>
           {iconBtn("Modifica grafiche", <Icon name="grid" size={12} color="#fff" />, () => { setEdit(e => !e); setPick(null); setMsg(null); setSheet(null); }, edit)}
@@ -413,11 +437,28 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
         </div>
         <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(150px, 25%) 1fr minmax(150px, 25%)", gridTemplateRows: "minmax(0, 1fr)", gridTemplateAreas: '"left map right"', gap: 8 }}>
           {column("left")}
-          <div data-ss-map="" style={{ gridArea: "map", position: "relative", minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 14, background: "rgba(13,13,16,.7)" }}>
-            {track ? <LiveMap track={track} st={st} big svgStyle={{ width: "100%", height: "100%" }} /> : <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Mappa non disponibile</span>}
-            {prefs.radar && wx && <RadarOverlay cells={cells} windDeg={wx.current.windDir} />}
-            {prefs.radar && wx && <span style={{ position: "absolute", left: 10, top: 8, zIndex: 3, padding: "3px 8px", borderRadius: 7, background: "rgba(10,10,12,.72)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, letterSpacing: .6, color: C.muted, pointerEvents: "none" }}>RADAR METEO · DEMO · {wx.current.rain ? "PIOGGIA IN CORSO" : `PIOGGIA ${rainChance}%`}</span>}
-            <InsightPopup live={live} st={st} race={race} hidden={edit} />
+          <div data-ss-map="" data-ss-center={center} style={{ gridArea: "map", position: "relative", minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 14, background: "rgba(13,13,16,.7)" }}>
+            {center === "onboard" ? (
+              // 2/1/2027: in mezzo, al posto della mappa, l'Onboard coi dati del pilota scelto.
+              <div data-ss-center-ob={obC || ""} className="scrollcol" style={{ position: "absolute", inset: 0, padding: "44px 12px 10px", boxSizing: "border-box" }}>
+                {st ? <ObDataCard live={live} st={st} carId={obC} size="l" onStep={obStep} /> : <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim, textAlign: "center" }}>L'onboard coi dati del pilota si vede durante le sessioni in diretta.</p>}
+              </div>
+            ) : (
+              <>
+                {track ? <LiveMap track={track} st={st} big svgStyle={{ width: "100%", height: "100%" }} /> : <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Mappa non disponibile</span>}
+                {prefs.radar && wx && <RadarOverlay cells={cells} windDeg={wx.current.windDir} />}
+                {prefs.radar && wx && <span style={{ position: "absolute", left: 10, top: 8, zIndex: 3, padding: "3px 8px", borderRadius: 7, background: "rgba(10,10,12,.72)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, letterSpacing: .6, color: C.muted, pointerEvents: "none" }}>RADAR METEO · DEMO · {wx.current.rain ? "PIOGGIA IN CORSO" : `PIOGGIA ${rainChance}%`}</span>}
+                <InsightPopup live={live} st={st} race={race} hidden={edit} />
+              </>
+            )}
+            <div style={{ position: "absolute", right: 8, top: 8, zIndex: 4, display: "flex", gap: 6 }}>
+              {center === "onboard" && st && <button className="press" data-ss-center-pick="" aria-label="Scegli il pilota dell'onboard in mezzo" onClick={() => openPicker("ob:center")} style={{ height: 30, padding: "0 10px", borderRadius: 9, background: "rgba(24,24,28,.92)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: "#fff" }}>Scegli</button>}
+              <div role="group" aria-label="In mezzo" style={{ display: "flex", borderRadius: 9, background: "rgba(24,24,28,.92)", border: `1px solid ${C.border}`, overflow: "hidden" }}>
+                {[["map", "Mappa"], ["onboard", "Onboard"]].map(([k, l]) => { const on = center === k; return (
+                  <button key={k} className="press" data-ss-center-view={k} aria-pressed={on ? "true" : "false"} onClick={() => { if (!on) { setPrefs(p => ({ ...p, center: k })); fx.buzz("select"); } }} style={{ height: 30, padding: "0 10px", background: on ? C.accent : "transparent", border: "none", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: on ? "#fff" : C.muted }}>{l}</button>
+                ); })}
+              </div>
+            </div>
             <Watermark />
           </div>
           {column("right")}
@@ -435,6 +476,7 @@ function SecondScreen({ race, live, st, standings, layout, setLayout, prefs, set
         )}
         {sheet && <SsSheet id={sheet} st={st} live={live} race={race} standings={standings} prefs={prefs} setPrefs={setPrefs} vote={vote} onVote={onVote} onOpenPicker={openPicker} onBack={() => setSheet(null)} chat={chat} blocked={blocked} onChatSend={onChatSend} />}
         {picker && pickerView()}
+        {watch && <WatchPanel inStage onClose={() => setWatch(false)} />}
         {hint && !sheet && !picker && (
           <div data-ss-hint="" role="status" style={{ position: "absolute", top: 44, left: "50%", transform: "translateX(-50%)", width: "min(440px, 62%)", zIndex: 40, display: "flex", alignItems: "center", gap: 8, padding: "8px 11px", borderRadius: 12, background: "rgba(16,16,20,.96)", border: `1px solid ${C.gold}`, boxShadow: "0 12px 28px -12px rgba(0,0,0,.8)", pointerEvents: "none" }}>
             <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: "50%", background: C.gold, color: "#15120A", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F_HEAD, fontWeight: 900, fontSize: 12, flexShrink: 0 }}>!</span>

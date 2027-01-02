@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-06 sera by Claude (claude-opus-5-5)   Branch: tappa-3   (vedi "6/12" in fondo per l'ultimo lavoro)
+Updated: 2027-01-02 by Claude (claude-opus-5-5)   Branch: tappa-3   (ultimo lavoro: "2/1/2027 tarda mattina" in State)
 
 ## Goal
 Tappa 3 della 2.0: "fai prima tutti gli easter egg e le nuove grafiche, poi vedo l'apk di prova e poi ci sono altre
@@ -11,7 +11,26 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
-- 2/1/2027 (NON pubblicato: manca il via di Edoardo; i promemoria li programma il telefono, quindi serve anche un APK nuovo):
+- 2/1/2027 tarda mattina, Diretta accanto e Onboard coi dati (Edoardo: "collegare F1 TV o Sky e scegliere cosa guardare della
+  diretta... al posto della mappa o come una delle 4 funzioni... la telecamera Cockpit, helmet camera... più di una
+  assieme"). Il video di F1 TV, Sky Go e NOW NON si può mettere in Sector 4 (DRM Widevine/PlayReady, condizioni F1 TV
+  9.2(a) e 9.2(m), vedi claude/f1tv-e-schermo-pc.md e claude/diretta-accanto.md del progetto), quindi:
+  - Diretta accanto: src/services/watch.js (PROVIDERS f1tv com.formulaone.production, skygo it.sky.anywhere, now solo
+    sito nowtv.it; ordine: ultima scelta bt-watch-last, poi installate) + plugin nativo resources/android-watch/
+    BtWatchPlugin.java (apps, open con FLAG_ACTIVITY_LAUNCH_ADJACENT), registrato da scripts/prepare_android.py dopo
+    BtIcon con i due package in <queries>. WatchPanel in App.jsx: tasto "Diretta" nella scheda della diretta (Race) e
+    nell'intestazione del Second Screen (dentro lo stage). Nel sito apre il loro sito in una scheda nuova.
+    Il Java NON è compilato qui: si verifica solo con l'APK di prova.
+  - Onboard coi dati (ObDataCard in App.jsx; NON chiamarla OnboardCard: esiste già, è la scheda dei primi passi):
+    Race → Mappa | Box | Onboard (Premium come la telemetria: proGate("telemetry")), piloti in fila (di serie il
+    preferito se corre, se no P1); Second Screen → grafiche Onboard 1-4 (SS_WIDGETS, prefs.ob[id], di serie P1..P4),
+    in mezzo Mappa | Onboard (prefs.center, prefs.ob.center, tasto Scegli → picker "ob:center"), scheda a tutto schermo.
+    Contagiri ha `now` (telemetria di adesso: solo DEMO; OpenF1 dà null e allora grafici dell'ultimo giro), `max`, `bare`.
+  - tools/sem.js ora segnala anche due `function X` con lo stesso nome (TypeScript nei .js non lo fa).
+  Prove: run177 5/0 (nuova), watch.test 3/0, run130 3/0, run131 1/0, run14 31/0, run16 12/0, run17 18/0, run18 9/0,
+  run176 5/0, run85 7/0; run16/17/18 aggiornate: 14 grafiche invece di 10. run134 (collegamento PC) ballerina sotto
+  carico anche sulla base (un caso diverso a ogni giro); da sola passa.
+- 2/1/2027 (pubblicato il 2/1 alle 10:03 su tappa-3 e apk-prova; i promemoria li programma il telefono, quindi serve anche l'APK nuovo):
   notifiche per chi sa poco di F1 e meno insistenti. src/services/reminders.js: testi semplici se il tipo di tifoso è
   "matricola" o "nuovo" (simple); serie di Pit Swipe senza "in pericolo"; pronostico chiesto solo se manca quello di
   quella sessione (predsLeft per sessione); squadra del Fanta 2 ore prima della chiusura solo se iniziata e incompleta

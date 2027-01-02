@@ -215,7 +215,8 @@ const tests = {
     const chipsAfter = await count(p, '[data-ss-chip]'), sheet = await has(p, '[data-ss-sheet]');
     await ctx.close();
     assert(free && /posto libero/i.test(free), 'fuori da Modifica il posto libero non si vede: ' + free);
-    assert(chipsBefore === 0 && chipsAfter === 10 && !sheet, `toccando il posto libero non si apre Modifica: ${chipsBefore} → ${chipsAfter}`);
+    // 2/1/2027: + Onboard 1-4 coi dati (run177): 14 grafiche tra le scelte.
+    assert(chipsBefore === 0 && chipsAfter === 14 && !sheet, `toccando il posto libero non si apre Modifica: ${chipsBefore} → ${chipsAfter}`);
     assert(!errs.length, errs.join(' | '));
   },
   async 'insights: nomi e colori nostri (Chi raggiunge chi, Strategie ai box, Ritmo gara, Frenata a confronto, Pagella monoposto)'(b) {

@@ -442,3 +442,28 @@ if "BtIcon_classica" not in manifest:
     manifest = manifest.replace(block, new_block + aliases, 1)
     open(MANIFEST, "w").write(manifest)
 print(f"Icone dell'app: classica + {len(alt_ids)} da scegliere ({', '.join(alt_ids)}), plugin BtIcon registrato")
+
+
+# ── 2/1/2027 Diretta accanto: apre F1 TV, Sky Go o NOW nell'altra metà dello schermo ──
+# Plugin nativo BtWatch (resources/android-watch/BtWatchPlugin.java, __PKG__ = package di MainActivity). Le app da
+# riconoscere sono dichiarate in <queries>: da Android 11 senza questa riga il telefono non dice se sono installate.
+WATCH_PKGS = ("com.formulaone.production", "it.sky.anywhere")   # F1 TV, Sky Go Italia (NOW si apre dal sito nowtv.it)
+tpl = open("resources/android-watch/BtWatchPlugin.java", encoding="utf-8").read()
+open(os.path.join(java_dir, "BtWatchPlugin.java"), "w", encoding="utf-8").write(tpl.replace("__PKG__", pkg))
+src = open(main_act, encoding="utf-8").read()
+if "BtWatchPlugin" not in src:
+    anchor = "registerPlugin(BtIconPlugin.class);"
+    if anchor not in src:
+        sys.exit(f"ERRORE: riga di BtIcon non trovata in {main_act}, plugin BtWatch non registrato")
+    src = src.replace(anchor, anchor + "\n        registerPlugin(BtWatchPlugin.class);", 1)
+    open(main_act, "w", encoding="utf-8").write(src)
+manifest = open(MANIFEST).read()
+missing = [p for p in WATCH_PKGS if f'android:name="{p}"' not in manifest]
+if missing:
+    rows = "".join(f'\n        <package android:name="{p}" />' for p in missing)
+    if "<queries>" in manifest:
+        manifest = manifest.replace("<queries>", "<queries>" + rows, 1)
+    else:
+        manifest = manifest.replace("<application", "<queries>" + rows + "\n    </queries>\n    <application", 1)
+    open(MANIFEST, "w").write(manifest)
+print("Plugin BtWatch registrato (diretta accanto), app riconosciute: " + ", ".join(WATCH_PKGS))

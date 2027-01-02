@@ -34,6 +34,7 @@ import BtTrophyPro from "./logic/trophypro";
 import { createSwipeVotes } from "./services/swipevotes";
 import Reminders from "./services/reminders";
 import Push from "./services/push";
+import Watch from "./services/watch";
 import { createDuels, duelState } from "./services/duels";
 import Colors from "./logic/colors";
 import { filterNews, TYRES, LANES } from "./logic/newsfilter";
@@ -4483,13 +4484,136 @@ function LivePitDial({ race, st, track, live }) {
   );
 }
 
-function LiveCard({ race, st, track, source, onExpand, replay, live }) {
+// Diretta accanto (2/1/2027, Edoardo: "collegare F1 TV o Sky e scegliere cosa guardare della diretta"). Il video di F1 TV,
+// Sky Go e NOW è protetto e le loro condizioni vietano di metterlo dentro un'altra app: Sector 4 apre la LORO app (o il
+// sito) nell'altra metà dello schermo (src/services/watch.js e il plugin BtWatch). La camera (onboard, casco, più
+// riquadri) si sceglie dentro F1 TV. In cima: l'ultima scelta e le app che ci sono sul telefono (quale account uno ha
+// collegato non si può sapere). inStage: dentro il Second Screen (segue la sua rotazione).
+function WatchPanel({ onClose, inStage = false }) {
+  useBack(true, onClose);
+  const plugin = capPlugin("BtWatch");
+  const [inst, setInst] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { let on = true; Watch.installed(plugin).then(r => { if (on) setInst(r); }); return () => { on = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const last = local.get(Watch.LAST_KEY);
+  const list = Watch.ordered(inst, last);
+  const go = p => {
+    if (busy) return;
+    setBusy(p.id); setMsg(null); fx.buzz("select");
+    Watch.open(plugin, p).then(r => {
+      setBusy(null);
+      if (!r.ok) { setMsg(`Non riesco ad aprire ${p.name}: aprila tu dal telefono.`); return; }
+      local.set(Watch.LAST_KEY, p.id);
+      setMsg(r.split ? `${p.name} si apre nell'altra metà dello schermo: per cambiare le misure trascina la barra nel mezzo.`
+        : plugin ? `Se ${p.name} si è aperta a tutto schermo: apri le app recenti, tieni premuta l'icona di Sector 4 e scegli Schermo diviso.`
+        : `${p.name} si è aperta in una scheda nuova.`);
+    });
+  };
+  const txt = { margin: 0, fontFamily: F_BODY, fontSize: 12.5, lineHeight: 1.45, color: C.muted };
+  return (
+    <div data-watch="" onClick={onClose} style={{ position: "absolute", inset: 0, zIndex: inStage ? 70 : 640, background: "rgba(0,0,0,.62)", display: "flex", alignItems: inStage ? "center" : "flex-end", justifyContent: "center" }}>
+      <div data-watch-panel="" role="dialog" aria-modal="true" aria-labelledby="watchTitle" onClick={e => { if (e && e.stopPropagation) e.stopPropagation(); }}
+        style={{ width: inStage ? "min(560px, 94%)" : "100%", maxWidth: 560, maxHeight: inStage ? "94%" : "84%", overflowY: "auto", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 10, padding: inStage ? "12px 14px" : "18px 16px calc(env(safe-area-inset-bottom, 0px) + 18px)", borderRadius: inStage ? 16 : "20px 20px 0 0", background: "#141418", border: `1px solid ${C.border}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: alpha(C.accentInk, .16), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="tv" size={18} color={C.accentInk} /></span>
+          <h2 id="watchTitle" style={{ flex: 1, margin: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text }}>Diretta accanto</h2>
+          <button className="press" aria-label="Chiudi" onClick={onClose} style={{ width: 44, height: 44, borderRadius: 12, background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="close" size={14} sw={2.4} /></button>
+        </div>
+        <p style={txt}>Apro l'app che usi per la diretta nell'altra metà dello schermo: di qua restano mappa, tempi e grafiche. Serve l'abbonamento a quel servizio.</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {list.map(p => (
+            <button key={p.id} className="press" data-watch-open={p.id} data-watch-installed={p.installed ? "" : undefined} disabled={!!busy} onClick={() => go(p)}
+              style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 60, padding: "10px 12px", borderRadius: 14, background: p.id === last ? alpha(C.accentInk, .12) : "rgba(255,255,255,.04)", border: `1px solid ${p.id === last ? C.accentInk : C.border}`, textAlign: "left", opacity: busy && busy !== p.id ? .55 : 1 }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <b style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text }}>{p.name}</b>
+                  {p.id === last && <span style={{ padding: "2px 7px", borderRadius: 6, background: C.accentInk, fontFamily: F_HEAD, fontWeight: 900, fontSize: 9.5, letterSpacing: .6, color: "#fff" }}>ULTIMA SCELTA</span>}
+                  {p.installed && <span style={{ padding: "2px 7px", borderRadius: 6, background: "rgba(61,213,109,.16)", fontFamily: F_HEAD, fontWeight: 900, fontSize: 9.5, letterSpacing: .6, color: "#3DD56D" }}>SUL TELEFONO</span>}
+                </span>
+                <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 11.5, color: C.dim }}>{p.note}</span>
+              </span>
+              <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: C.text, whiteSpace: "nowrap" }}>{busy === p.id ? "Apro…" : p.installed ? "Apri" : "Apri il sito"}</span>
+            </button>
+          ))}
+        </div>
+        <p style={{ ...txt, fontSize: 11.5, color: C.dim }}>La camera (onboard, camera sul casco, più riquadri insieme) si sceglie dentro F1 TV: Sector 4 non può mostrare quel video. Qui accanto puoi mettere l'Onboard coi dati del pilota che segui.</p>
+        {msg && <p role="status" data-watch-msg="" style={{ ...txt, color: C.text }}>{msg}</p>}
+      </div>
+    </div>
+  );
+}
+
+// Onboard coi dati (2/1/2027, Edoardo: "modificare la visuale che vuole vedere, la telecamera Cockpit, helmet camera"):
+// il video onboard è di F1 TV (si apre con Diretta accanto); qui il pilota scelto coi suoi dati veri: posizione,
+// distacco, gomma, contagiri di adesso (prova DEMO) o il grafico dell'ultimo giro (OpenF1: la telemetria arriva giro per
+// giro). Sopra c'è scritto DATI, mai video. size: xs (½ posto), s (1 posto), ms (1½ o 2 posti), m (pagina Race),
+// l (in mezzo al Second Screen o nella sua scheda).
+const obFirst = (st, i = 0) => { const run = st.cars.filter(c => !c.dnf); return ((run[i] || run[0] || st.cars[0]) || {}).id || null; };
+const ssObCar = (st, prefs, key, i = 0) => { const v = prefs && prefs.ob ? prefs.ob[key] : null; return st.cars.some(c => c.id === v) ? v : obFirst(st, i); };
+function ObDataCard({ live, st, carId, size = "m", onStep = null }) {
+  const [hover, setHover] = useState(null);
+  const car = st.cars.find(c => c.id === carId);
+  if (!car) return <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11, color: C.dim }}>Nessun pilota in pista.</p>;
+  const lt = live && live.sim && typeof live.sim.liveTelemetry === "function" ? live.sim.liveTelemetry(car.id) : null;
+  const xs = size === "xs", sm = size === "s", ms = size === "ms", big = size === "l";
+  const gap = car.dnf ? "RITIRATO" : isRaceType(st.type) ? (car.pos === 1 ? "LEADER" : car.lapsDown > 0 ? `+${car.lapsDown} ${car.lapsDown === 1 ? "giro" : "giri"}` : fmtGap(car.interval)) : car.best ? LiveSim.fmtLap(car.best.time) : "–";
+  const [tc, tn] = tyreUi(car.tyre);
+  const arrow = (dir, label) => onStep && (
+    <button className="press" aria-label={label} onClick={e => { if (e && e.stopPropagation) e.stopPropagation(); onStep(dir); }} style={{ width: big ? 32 : 22, height: big ? 32 : 22, borderRadius: 7, background: "rgba(255,255,255,.07)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      <span style={{ display: "inline-flex", transform: dir < 0 ? "rotate(180deg)" : "none" }}><Icon name="chevron" size={big ? 13 : 10} sw={2.6} /></span>
+    </button>
+  );
+  const fs = big ? 12 : 10;
+  const nums = lt ? <span data-ob-now="" style={{ fontFamily: F_BODY, fontSize: fs, color: C.muted, fontVariantNumeric: "tabular-nums" }}><b style={{ color: C.text }}>{lt.speed} km/h</b> · marcia <b style={{ color: C.text }}>{lt.pit ? "N" : lt.gear}</b> · gas <b style={{ color: C.text }}>{lt.throttle || 0}%</b> · freno <b style={{ color: C.text }}>{lt.brake ? "sì" : "no"}</b></span>
+    : <span data-ob-now="empty" style={{ fontFamily: F_BODY, fontSize: fs, color: C.dim }}>{car.last ? `Ultimo giro ${LiveSim.fmtLap(car.last.time)}` : "Nessun giro completato"}{car.best ? ` · migliore ${LiveSim.fmtLap(car.best.time)}` : ""}</span>;
+  const dial = max => lt && <Contagiri now={lt} code={car.code} color={car.color} max={max} bare />;
+  return (
+    <div data-ob-card={car.id} data-ob-size={size} style={{ display: "flex", flexDirection: "column", gap: big ? 8 : 4, minWidth: 0 }}>
+      <div data-ob-head="" style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        {arrow(-1, "Pilota precedente")}
+        <span aria-hidden="true" style={{ width: 3, height: big ? 18 : 13, borderRadius: 2, background: car.color, flexShrink: 0 }} />
+        <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: big ? 18 : 13, color: C.text }}>{car.code}</span>
+        <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: fs, color: C.muted }}>P{car.pos}</span>
+        <span style={{ fontFamily: F_BODY, fontSize: fs, color: car.dnf ? "#FF5A5F" : C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{gap}</span>
+        <span title={tn} style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, fontFamily: F_BODY, fontSize: fs, color: C.muted, whiteSpace: "nowrap" }}><span style={{ width: 10, height: 10, borderRadius: "50%", border: `2.5px solid ${tc}` }} />{car.pit ? "BOX" : car.tyreAge != null ? car.tyreAge + "g" : ""}</span>
+        {arrow(1, "Pilota successivo")}
+      </div>
+      {xs ? nums : sm || ms ? (
+          <>
+            {lt && <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>{dial(84)}<div style={{ flex: 1, minWidth: 0 }}>{nums}</div></div>}
+            {(!lt || ms) && <SsLapCharts live={live} st={st} carId={car.id} charts={!lt && ms ? ["speed", "throttle"] : ["speed"]} />}
+          </>
+        )
+        : big ? (
+          <div style={{ display: "grid", gridTemplateColumns: lt ? "minmax(0, 0.8fr) minmax(0, 1.6fr)" : "minmax(0, 1fr)", gap: 14, alignItems: "start" }}>
+            {lt && <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>{dial(230)}{nums}</div>}
+            <div style={{ minWidth: 0 }}>{!lt && <div style={{ marginBottom: 6 }}>{nums}</div>}<SsLapCharts live={live} st={st} carId={car.id} charts={["speed", "throttle", "brake", "gear"]} hover={hover} onHover={setHover} grid /></div>
+          </div>
+        ) : (
+          <>
+            {lt && <div style={{ display: "flex", justifyContent: "center" }}>{dial(150)}</div>}
+            {nums}
+            <SsLapCharts live={live} st={st} carId={car.id} charts={lt ? ["speed"] : ["speed", "throttle"]} />
+          </>
+        )}
+      {(big || size === "m") && <p data-ob-note="" style={{ margin: 0, fontFamily: F_BODY, fontSize: big ? 11 : 10.5, lineHeight: 1.4, color: C.dim }}>Dati della telemetria, non il video: l'onboard video si guarda su F1 TV con Diretta accanto.{lt ? "" : " Con OpenF1 la telemetria arriva a fine giro."}</p>}
+    </div>
+  );
+}
+
+function LiveCard({ race, st, track, source, onExpand, replay, live, onWatch = null, onOnboard = null, favId = null }) {
   const demo = source === "demo", of1 = source === "openf1";
   const lastMsg = st.messages[st.messages.length - 1];
   const rbtn = { padding: "7px 11px", borderRadius: 9, background: "rgba(255,255,255,.07)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text, whiteSpace: "nowrap" };
   const [view, setView] = useState("map");
+  const [obId, setObId] = useState(null);   // 2/1/2027: pilota dell'Onboard coi dati (di norma il preferito, se corre)
   const canDial = isRaceType(st.type) && !!track && track.lenM > 0;
-  const box = canDial && view === "box";
+  const box = canDial && view === "box", ob = view === "onboard";
+  const obCar = st.cars.some(c => c.id === obId) ? obId : st.cars.some(c => c.id === favId && !c.dnf) ? favId : obFirst(st, 0);
+  const views = [["map", "Mappa"], ...(canDial ? [["box", "Box"]] : []), ["onboard", "Onboard"]];
+  // Onboard coi dati: è telemetria, quindi Premium (come la pagina della telemetria); onOnboard apre la richiesta.
+  const pickView = k => { if (view === k) return; const go = () => { setView(k); fx.play("tick"); }; if (k === "onboard" && onOnboard) onOnboard(go); else go(); };
   return (
     <div data-live-card="" data-live-source={source} data-live-lap={st ? (st.lap != null ? st.lap : Math.max(0, ...(st.cars || []).map(c => c.lap || 0))) : undefined} style={{ margin: "4px 16px 14px", padding: "14px 14px 12px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -4502,18 +4626,33 @@ function LiveCard({ race, st, track, source, onExpand, replay, live }) {
       <h1 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 20, color: C.text, margin: "0 0 2px" }}>{race.name}</h1>
       <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted }}>{race.circuit}{demo ? " · sessione simulata, la vedi solo tu" : of1 ? " · " + OF1_SRC : ""}</span>
       <FlagBanner st={st} style={{ marginTop: 10 }} />
-      {canDial && (
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
-          <div role="group" aria-label="Vista" style={{ display: "flex", borderRadius: 12, background: "#141418", border: `1px solid ${C.border}`, overflow: "hidden" }}>
-            {[["map", "Mappa"], ["box", "Box"]].map(([k, l]) => { const on = view === k; return (
-              <button key={k} type="button" className="press" data-live-view={k} aria-pressed={on ? "true" : "false"} aria-label={k === "box" ? "Box: quadrante dei box, dove rientra chi si ferma adesso" : undefined}
-                onClick={() => { if (!on) { setView(k); fx.play("tick"); } }}
-                style={{ minHeight: 44, minWidth: 56, padding: "0 12px", background: on ? C.accent : "transparent", border: "none", fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: on ? "#fff" : C.muted }}>{l}</button>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+        {onWatch && <button type="button" className="press" data-watch-open-btn="" aria-label="Diretta accanto: apri F1 TV, Sky Go o NOW nell'altra metà dello schermo" onClick={onWatch}
+          style={{ minHeight: 44, padding: "0 12px", borderRadius: 12, background: "#141418", border: `1px solid ${C.border}`, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: C.text, whiteSpace: "nowrap" }}><Icon name="tv" size={15} />Diretta</button>}
+        <div style={{ flex: 1 }} />
+        <div role="group" aria-label="Vista" style={{ display: "flex", borderRadius: 12, background: "#141418", border: `1px solid ${C.border}`, overflow: "hidden" }}>
+          {views.map(([k, l]) => { const on = (k === "box" ? box : view === k); return (
+            <button key={k} type="button" className="press" data-live-view={k} aria-pressed={on ? "true" : "false"} aria-label={k === "box" ? "Box: quadrante dei box, dove rientra chi si ferma adesso" : k === "onboard" ? "Onboard coi dati del pilota che scegli" : undefined}
+              onClick={() => pickView(k)}
+              style={{ minHeight: 44, minWidth: 56, padding: "0 12px", background: on ? C.accent : "transparent", border: "none", fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: on ? "#fff" : C.muted }}>{l}</button>
+          ); })}
+        </div>
+      </div>
+      {box ? <LivePitDial race={race} st={st} track={track} live={live} /> : ob ? (
+        <div data-live-onboard="" style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div role="group" aria-label="Pilota dell'onboard" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, scrollbarWidth: "none" }}>
+            {st.cars.map(c => { const on = c.id === obCar; return (
+              <button key={c.id} type="button" className="press" data-ob-pick={c.id} aria-pressed={on ? "true" : "false"} onClick={() => { setObId(c.id); fx.play("tick"); }}
+                style={{ flexShrink: 0, minHeight: 44, padding: "0 10px", borderRadius: 11, background: on ? alpha(C.accentInk, .18) : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accentInk : C.border}`, display: "inline-flex", alignItems: "center", gap: 6, opacity: c.dnf ? .55 : 1 }}>
+                <span aria-hidden="true" style={{ width: 3, height: 14, borderRadius: 2, background: c.color }} />
+                <b style={{ fontFamily: F_HEAD, fontSize: 12, color: C.text }}>{c.code}</b>
+                <span style={{ fontFamily: F_BODY, fontSize: 10, color: C.dim }}>P{c.pos}</span>
+              </button>
             ); })}
           </div>
+          <div style={{ borderRadius: 12, background: "#0D0D10", padding: "10px 10px 8px" }}><ObDataCard live={live} st={st} carId={obCar} size="m" /></div>
         </div>
-      )}
-      {box ? <LivePitDial race={race} st={st} track={track} live={live} /> : (
+      ) : (
       <div data-live-card-map="" style={{ position: "relative", marginTop: 8, borderRadius: 12, background: "#0D0D10", padding: "6px 4px" }}>
         <LiveMap track={track} st={st} />
         <Watermark style={{ left: 10, right: "auto", bottom: 8 }} />
@@ -5427,9 +5566,10 @@ function InsightPopup({ live, st, race, style, hidden = false }) {
 }
 
 /* ── SECOND SCREEN: in orizzontale, mappa grande e grafiche ai lati ─────── */
-const SS_WIDGETS = [["classifica", "Classifica"], ["settori", "Settori e minisettori"], ["telemetria", "Telemetria pilota"], ["gomme", "Usura gomme"], ["meteo", "Meteo"], ["radio", "Radio"], ["direzione", "Direzione gara"], ["voto", "Pilota e scuderia del giorno"], ["insights", "B&T Insights"], ["chat", "Chat dei tifosi"]];
-// gomme e settori: i piloti scelti (null = i primi in gara); telemetria: il pilota scelto; radar sulla mappa
-const SS_PREFS_INIT = { tyre: null, sec: null, tel: null, radar: false };
+const SS_WIDGETS = [["classifica", "Classifica"], ["settori", "Settori e minisettori"], ["telemetria", "Telemetria pilota"], ["gomme", "Usura gomme"], ["meteo", "Meteo"], ["radio", "Radio"], ["direzione", "Direzione gara"], ["voto", "Pilota e scuderia del giorno"], ["insights", "B&T Insights"], ["chat", "Chat dei tifosi"], ["onboard1", "Onboard 1"], ["onboard2", "Onboard 2"], ["onboard3", "Onboard 3"], ["onboard4", "Onboard 4"]];
+// gomme e settori: i piloti scelti (null = i primi in gara); telemetria: il pilota scelto; radar sulla mappa;
+// ob: il pilota di ogni Onboard coi dati (onboard1..4 e center; di norma P1, P2...); center: "map" o "onboard" in mezzo
+const SS_PREFS_INIT = { tyre: null, sec: null, tel: null, radar: false, ob: null, center: "map" };
 const SS_SIZE_SHORT = { 1: "½", 2: "1", 3: "1½", 4: "2" };
 // Più è alta la grafica, più piloti si scelgono (gomme e settori).
 const SS_DRIVERS = { 1: 2, 2: 4, 3: 6, 4: 10 };
@@ -5692,6 +5832,16 @@ function SsWidget({ id, h = 2, st, live, race, standings, prefs, setPrefs, onPic
         </div>
       ))}</div>
     </SsCard>;
+  }
+  if (/^onboard[1-4]$/.test(id)) {
+    if (!st) return <SsCard id={id} title={title}><p style={{ margin: 0, fontFamily: F_BODY, fontSize: 11, color: C.dim, lineHeight: 1.4 }}>L'onboard coi dati del pilota si vede durante le sessioni in diretta.</p></SsCard>;
+    const ids = st.cars.map(c => c.id), cur = ssObCar(st, prefs, id, Number(id.slice(-1)) - 1);
+    const step = dir => setPrefs(p => ({ ...p, ob: { ...(p.ob || {}), [id]: ids[(ids.indexOf(cur) + dir + ids.length) % ids.length] } }));
+    return (
+      <SsCard id={id} title={title + " · DATI"} attrs={{ "data-ss-ob-driver": cur }} action={ssAction("Scegli il pilota dell'onboard", () => onPicker("ob:" + id))}>
+        <ObDataCard live={live} st={st} carId={cur} size={h === 1 ? "xs" : h === 2 ? "s" : "ms"} onStep={step} />
+      </SsCard>
+    );
   }
   if (id === "chat") {
     const msgs = (chat ? chat.messages : []).filter(m => !isBlockedMsg(blocked, m)).slice(-({ 1: 2, 2: 4, 3: 6, 4: 9 }[h] || 4));
@@ -6140,7 +6290,8 @@ const pcId = v => typeof v === "string" || (typeof v === "number" && isFinite(v)
 function pcPrefsOf(p) {
   const o = p && typeof p === "object" && !Array.isArray(p) ? p : {};
   const ids = v => (Array.isArray(v) ? v.filter(pcId).slice(0, 10) : null);
-  return { ...SS_PREFS_INIT, tyre: ids(o.tyre), sec: ids(o.sec), tel: pcId(o.tel) ? o.tel : null, radar: o.radar === true };
+  const ob = o.ob && typeof o.ob === "object" && !Array.isArray(o.ob) ? Object.keys(o.ob).filter(k => /^(onboard[1-4]|center)$/.test(k) && pcId(o.ob[k])).reduce((a, k) => ({ ...a, [k]: o.ob[k] }), {}) : null;
+  return { ...SS_PREFS_INIT, tyre: ids(o.tyre), sec: ids(o.sec), tel: pcId(o.tel) ? o.tel : null, radar: o.radar === true, ob, center: o.center === "onboard" ? "onboard" : "map" };
 }
 
 // PC: codice nuovo ogni 2 minuti finché nessuno lo usa; ogni 2,5 secondi legge pair/<codice>. Collegato: tiene il
@@ -7721,7 +7872,9 @@ const gfSource = src => { const m = /^TracingInsights \((.+)\), dati FastF1 dal 
 // verde a sinistra, freno rosso a destra (acceso o spento), marcia. Niente giri motore né DRS: il dato non c'è. Sotto i
 // 140 px (misurati dal riquadro) solo velocità e marcia. Gli archi seguono i dati, senza animazioni.
 const KMH_BLUE = "#3D8BFF", THR_GREEN = "#3DD56D", BRK_RED = "#FF3B3B";
-function Contagiri({ lap, d, code, color }) {
+// 2/1/2027: con `now` (la telemetria di adesso della diretta: speed, throttle 0-100, brake, gear) legge quella invece
+// di un giro; `max` è la larghezza massima (l'Onboard coi dati del Second Screen lo vuole più piccolo o più grande).
+function Contagiri({ lap, d, code, color, now = null, max = 190, bare = false }) {
   useLang();
   const box = useRef(null), [px, setPx] = useState(160);
   useEffect(() => {
@@ -7732,13 +7885,14 @@ function Contagiri({ lap, d, code, color }) {
     return () => ro.disconnect();
   }, []);
   // 26/12: marcia e freno a gradini (l'ultimo campione vero); senza il canale niente arco e niente stato, mai uno zero.
-  const hasT = lap && BtGhost.has(lap, "thr"), hasB = lap && BtGhost.has(lap, "brk");
-  const r = lap && d != null ? BtContagiri.reading({ v: BtGhost.at(lap, "v", d), thr: hasT ? BtGhost.at(lap, "thr", d) : null, brk: BtGhost.stepAt(lap, "brk", d), g: BtGhost.stepAt(lap, "g", d) }) : null;
+  const hasT = now ? now.throttle != null : lap && BtGhost.has(lap, "thr"), hasB = now ? now.brake != null : lap && BtGhost.has(lap, "brk");
+  const r = now ? BtContagiri.reading({ v: now.speed, thr: now.throttle, brk: now.brake ? 1 : 0, g: now.pit ? null : now.gear })
+    : lap && d != null ? BtContagiri.reading({ v: BtGhost.at(lap, "v", d), thr: hasT ? BtGhost.at(lap, "thr", d) : null, brk: BtGhost.stepAt(lap, "brk", d), g: BtGhost.stepAt(lap, "g", d) }) : null;
   if (!r) return null;
   const small = BtContagiri.compact(px), ped = BtContagiri.pedals(r), K = BtContagiri, R0 = 50, R1 = 39;
   return (
-    <div ref={box} data-contagiri={code} data-compact={small ? "" : undefined} data-brake={hasB ? (r.brake ? "on" : "off") : undefined} data-throttle={hasT ? r.throttle.toFixed(2) : undefined} style={{ flex: "1 1 0", minWidth: 0, maxWidth: 190 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text }}><span aria-hidden="true" style={{ width: 3, height: 12, borderRadius: 2, background: color }} />{code}</div>
+    <div ref={box} data-contagiri={code} data-compact={small ? "" : undefined} data-brake={hasB ? (r.brake ? "on" : "off") : undefined} data-throttle={hasT ? r.throttle.toFixed(2) : undefined} style={{ flex: "1 1 0", minWidth: 0, maxWidth: max }}>
+      {!bare && <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text }}><span aria-hidden="true" style={{ width: 3, height: 12, borderRadius: 2, background: color }} />{code}</div>}
       <svg viewBox="0 0 120 120" style={{ display: "block", width: "100%" }} role="img" aria-label={`${code}: ${r.v} km/h${r.gear ? ", " + tl("ghost.dial_gear_aria", "marcia {g}", { g: r.gear }) : ""}${hasT ? `, ${tl("ghost.full_thr", "gas")} ${Math.round(r.throttle * 100)}%` : ""}${r.brake ? ", " + tl("ghost.full_brk", "freno") : ""}`}>
         <circle cx="60" cy="60" r="59" fill="#0B0B0E" stroke={alpha(color, .5)} strokeWidth="1" />
         <path d={K.arc(60, 60, R0, -135, 135)} fill="none" stroke="#1E1E23" strokeWidth="6" strokeLinecap="round" />
@@ -8617,7 +8771,7 @@ function EndSpy({ onEnd }) {
   }, []);
   return <div ref={ref} data-end-spy="" aria-hidden="true" style={{ height: 1 }} />;
 }
-function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null }) {
+function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null, onWatch = null, onOnboard = null }) {
   const [pitOpen, setPitOpen] = useState(null);   // 1/11 notte: pilota con le gomme dei pit aperte (scheda Gomme)
   const [trophyPage, setTrophyPage] = useState(false);   // 8/11: pagina dei B&T Trophies
   useBack(trophyPage, () => setTrophyPage(false));
@@ -8679,7 +8833,7 @@ function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonE
       {st && st.flag === "red" && <div role="status" data-red-banner="" style={{ position: "sticky", top: 0, zIndex: 6, margin: "0 0 10px", padding: "10px 12px", background: FLAG_UI.red.color, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, letterSpacing: .8, color: "#fff", textAlign: "center", overflow: "hidden" }}><WarnPulse />BANDIERA ROSSA · SESSIONE SOSPESA</div>}
       {st && curTab === "classifica" && <PitBoard st={st} driverId={favDriver} visible={board} />}
       {realLive && (!live || live.source === "openf1") && <SessionPicker sessions={of1Sessions} onPick={onOf1Pick} note={st ? sessionNote : null} />}
-      {st && liveRace ? <LiveCard race={liveRace} st={st} track={live.track} source={live.source} onExpand={onExpandMap} replay={replay} live={live} /> : seasonEnd ? <SeasonEndCard d={seasonEnd.d} onOpen={seasonEnd.onOpen} /> : shown && hasCover(shown.circuitId) ? (
+      {st && liveRace ? <LiveCard race={liveRace} st={st} track={live.track} source={live.source} onExpand={onExpandMap} replay={replay} live={live} onWatch={onWatch} onOnboard={proOk || proUnlocked.includes("telemetry") ? null : onOnboard} favId={favDriver} /> : seasonEnd ? <SeasonEndCard d={seasonEnd.d} onOpen={seasonEnd.onOpen} /> : shown && hasCover(shown.circuitId) ? (
       // 1/12: la prossima gara con la copertina del GP (grafica di Edoardo); sotto, la scheda del circuito
       <div data-next-cover="" style={{ margin: "4px 16px 14px" }}>
         <CopertinaGP race={shown} live={shown.status === "LIVE"} total={races.length} />
@@ -10082,6 +10236,8 @@ const APP_TOUR = [
 const BT_LOGO_W = "data:image/png;base64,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";
 
 const CHANGELOG = [
+  { date: "2/1", title: "Diretta accanto: F1 TV, Sky Go o NOW nell'altra metà dello schermo", tag: "Nuovo", go: { tab: "race" } },
+  { date: "2/1", title: "Onboard coi dati del pilota che scegli, in Race e nel Second Screen", tag: "Nuovo", go: { tab: "race" } },
   { date: "2/1", title: "Notifiche più semplici e meno insistenti, con la pausa", tag: "Nuovo", go: { view: "notifiche" } },
   { date: "30/12", title: "Notifiche: scorri a sinistra per eliminarle", tag: "Nuovo", go: { view: "notifiche" } },
   { date: "30/12", title: "Barra in basso: trascina il pallino rosso per cambiare scheda", tag: "Nuovo", go: { tab: "home", sel: "[data-bottom-nav]" } },
@@ -13534,6 +13690,7 @@ function App() {
   const [telemetry, setTelemetry] = useState(null); // { carId, lapNo, sector }
   const [lapList, setLapList] = useState(null);     // pilota di cui vedere tutti i tempi sul giro
   const [ssOpen, setSsOpen] = useState(false);      // Second Screen a tutto schermo
+  const [watchOpen, setWatchOpen] = useState(false);   // 2/1/2027: Diretta accanto (F1 TV, Sky Go o NOW nell'altra metà)
   const [ssLayout, setSsLayout] = useState(SS_LAYOUT_INIT);   // grafiche scelte e loro posto
   const [ssPrefs, setSsPrefs] = useState(SS_PREFS_INIT);      // piloti delle gomme, pilota della telemetria, radar
   const [dotd, setDotd] = useState({});                       // voti del pilota e della scuderia del giorno, per gara
@@ -16360,7 +16517,7 @@ function App() {
       </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => openInstagram(ig && ig.handle)} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
-    else if (tab === "race") body = <RaceScreen seasonDone={osOver} btRank={osOver ? deltaProps : null} pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
+    else if (tab === "race") body = <RaceScreen seasonDone={osOver} btRank={osOver ? deltaProps : null} pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} onWatch={() => setWatchOpen(true)} onOnboard={then => proGate("telemetry", then)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
@@ -16507,6 +16664,7 @@ function App() {
         {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} onReplayLast={replayLastRace} />}
         {liveTrackOpen && <LiveMapView race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} onClose={() => setLiveTrackOpen(false)} />}
         {ssOpen && <Suspense fallback={<LazyWait full />}><SecondScreen chat={chats.find(c => c.id === "generale")} blocked={blocked} onChatSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : t => sendMessage("generale", t)} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} standings={shownStandings} layout={ssLayout} setLayout={setSsLayout} prefs={ssPrefs} setPrefs={setSsPrefs} vote={live ? votesNow.dotd[live.raceId] || {} : {}} onVote={(k, id) => live && voteDotd(live.raceId, k, id)} notice={notice} onCloseNotice={nextNotice} onClose={() => setSsOpen(false)} /></Suspense>}
+        {watchOpen && !ssOpen && <WatchPanel onClose={() => setWatchOpen(false)} />}
         {ssOpen && !proHas("ss") && <SsFrost busy={adBusy} hint={proHintOf("ss")} trialFree={!trial} onAd={Ads.canReward() ? () => watchAdPro() : null} onPremium={() => { setSsOpen(false); setPremiumOpen(true); }} onClose={() => setSsOpen(false)} />}
         {payFail && <PayFailCard onDone={() => setPayFail(false)} />}
         {champShow && <ChampionTakeover champ={champion} onClose={() => { local.set(champKey, true); setChampSeen(true); }} />}
@@ -16555,4 +16713,5 @@ export default App;
 export { weekendWeather, RACES_INIT, premiumOffer, of1NeedsReload };
 // Usati dai file caricati a parte (React.lazy):
 export { FantaL, RadioBus, of1RadiosAt };
+export { ObDataCard, WatchPanel, ssObCar };
 export { ABOUT_INIT, AeroCalc, BIRTH_YEARS, BtWeekend, C, CHANGELOG, CIRCUIT_IDS, CarSilhouette, ClashTool, DRIVERS, DnfRow, DnfTile, DotdVote, DriverFace, EntityPicker, F1_DISCLAIMER, FLAG_UI, FOLLOW_STEPS, F_BODY, F_HEAD, FanTypePicker, GARAGE_COLS, GARAGE_GAP, GameHeader, GarageIcon, GhostLap, GuideTool, Headshot, HelmetArt, Icon, InsightBanner, InsightPopup, LED_RED, LiveMap, LiveNotice, MEDAL, MEDAL_INFO, Medal, NumPad, OF1_SRC, OdometerYears, PRIVACY_URL, PW_SHOWN, PitDialView, PitStopGame, Podium, PremiumLockCard, PwEye, RADIO_EMPTY, RaceControlList, RadioList, RollNumber, SESSION_DEL, SILLY_SEATS, SOCIAL_NAME, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, SubHeader, TEAMS, TIMING, TREND_DOWN, TREND_UP, TYRES_EMPTY, TeamBadge, Toggle, TracksideScreen, WX_EMPTY, Watermark, alpha, camAvail, copyText, dialPlace, driverById, driverCode, fanLabel, fmtBirth, fmtDMY, fmtGap, fmtK, fmtLapMs, fmtRome, fmtSec, followOf, ghostForNow, ghostInfo, ghostSessions, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, madeTag, memoFmt, nativeShareKind, nfcPlug, nowMs, openUrl, predLabel, prefersReduced, raceStartMs, radioFeed, sessionLabelIt, sessionName, sessionWeather, shareNative, shortCircuit, sillyName, ssChosen, teamById, trackOf, trendStyle, trialDaysLeft, tyreUi, useBack, useCommonsPhoto, useKeepAwake, withBtData, yearsLabel };
