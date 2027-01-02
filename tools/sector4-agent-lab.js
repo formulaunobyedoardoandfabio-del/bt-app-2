@@ -111,35 +111,9 @@ function scoreUser() {
     Math.min(s.accessibilityLabels, 20) * 0.4);
 }
 
-const groups = [
-  { key: "uiux", label: "UI/UX", score: scoreUI,
-    names: ["Giulia","Marco","Sara","Luca","Elena","Matteo","Chiara","Davide","Alice","Tommaso","Sofia","Andrea","Francesca","Gabriele","Martina","Riccardo","Beatrice","Nicolo","Emma","Federico","Aurora","Pietro","Irene","Samuele","Camilla"],
-    traits: ["minimalista","attento ai dettagli","lettore veloce","utente mobile","utente desktop"] },
-  { key: "f1", label: "F1", score: scoreF1,
-    names: ["Alessio","Stefano","Michele","Filippo","Giorgio","Claudio","Emanuele","Simone","Enrico","Vittorio","Massimo","Fabio","Daniele","Roberto","Paolo","Alberto","Cristian","Lorenzo","Dario","Nicolò","Giovanni","Raffaele","Mirko","Sergio","Umberto"],
-    traits: ["segue ogni GP","esperto di strategie","appassionato di storia","fan occasionale","analista dati"] },
-  { key: "functions", label: "Funzionalità", score: scoreFunctions,
-    names: ["Nadia","Stefania","Valentina","Marta","Giorgia","Noemi","Arianna","Silvia","Claudia","Veronica","Teresa","Livia","Rebecca","Serena","Eleonora","Greta","Ludovica","Asia","Viola","Melissa","Daniela","Cecilia","Rita","Patrizia","Miriam"],
-    traits: ["tester metodico","cerca casi limite","utente impaziente","attento agli errori","utente poco tecnico"] },
-  { key: "users", label: "Utenti simulati", score: scoreUser,
-    names: ["Ahmed","Yuki","Noah","Mia","Alex","Sofia","Leo","Maya","Ethan","Lina","Adam","Zoe","Ryan","Nina","Omar","Eva","Luis","Ava","Kai","Amir","Iris","Theo","Luna","Milo","Ana"],
-    traits: ["nuovo utente","utente abituale","connessione lenta","schermo piccolo","non esperto F1"] }
-];
-const scenarios = [
-  "primo accesso e onboarding","consultazione durante le prove libere","uso durante le qualifiche",
-  "uso durante la gara","consultazione quotidiana","connessione lenta o assente",
-  "ricerca di una notizia","salvataggio di un contenuto","navigazione tra le sezioni","lettura di dati e classifiche"
-];
-const reviewers = [];
-for (const group of groups) {
-  for (let i = 0; i < 25; i++) {
-    reviewers.push({
-      id: group.key.toUpperCase() + "-" + String(i + 1).padStart(2, "0"),
-      group: group.label, name: group.names[i], trait: group.traits[i % group.traits.length],
-      scenario: scenarios[(i + groups.indexOf(group)) % scenarios.length], score: group.score()
-    });
-  }
-}
+const { buildPersonas, summarizePersonas } = require("./sector4-agent-personas");
+const reviewers = buildPersonas(signals);
+const { groups, average: avg } = summarizePersonas(reviewers);
 
 const findings = [];
 if (!signals.ui.reducedMotion) findings.push(["Media","UI/UX","Verificare il supporto a prefers-reduced-motion nel CSS dell'app.","Da verificare"]);
@@ -171,7 +145,7 @@ if (runBrowser) {
 const passed = execution.filter(x => !x.skip && x.code === 0).length;
 const failed = execution.filter(x => !x.skip && x.code !== 0).length;
 const skipped = execution.filter(x => x.skip).length;
-const avg = Math.round(reviewers.reduce((sum,p) => sum + p.score, 0) / reviewers.length);
+
 const date = new Date().toISOString();
 const tick = String.fromCharCode(96);
 const lines = [
@@ -187,7 +161,7 @@ const lines = [
   "- Prove eseguite in questa sessione: **" + execution.length + "** (" + passed + " superate, " + failed + " fallite, " + skipped + " saltate).", "",
   "## Valutazione per gruppo", "",
   "| Gruppo | Tester | Punteggio euristico |", "|---|---:|---:|",
-  ...groups.map(g => "| " + g.label + " | 25 | " + g.score() + "/100 |"),
+  ...groups.map(g => "| " + g.label + " | " + g.count + " | " + g.score + "/100 |"),
   "", "## Evidenze statiche", "", "### UI/UX",
   "- Attributi aria-label/aria-labelledby: " + signals.ui.aria + ".",
   "- Attributi role: " + signals.ui.roles + ".",
@@ -204,8 +178,8 @@ const lines = [
   "", "## Problemi e controlli consigliati", "",
   ...(findings.length ? findings.map(([severity,area,detail,status]) => "- **" + severity + " - " + area + " (" + status + "):** " + detail) : ["- Nessun avviso euristico generato. Questo non equivale a un audit completo."]),
   "", "## I 100 tester simulati", "",
-  "| ID | Nome | Gruppo | Profilo | Scenario | Voto |", "|---|---|---|---|---|---:|",
-  ...reviewers.map(p => "| " + p.id + " | " + p.name + " | " + p.group + " | " + p.trait + " | " + p.scenario + " | " + p.score + "/100 |"),
+  "| ID | Nome | Gruppo | Profilo | Scenario | Focus | Voto |", "|---|---|---|---|---|---|---:|",
+  ...reviewers.map(p => "| " + p.id + " | " + p.name + " | " + p.group + " | " + p.profile + " | " + p.scenario + " | " + p.focus + " | " + p.score + "/100 |"),
   "", "## Risultati delle prove eseguite", "",
   ...(execution.length ? execution.map(x => "### " + (x.skip ? "SKIP" : x.code === 0 ? "PASS" : "FAIL") + " - " + x.name + "\n\n" +
     (x.error ? "Errore: " + x.error + "\n\n" : "") + tick + tick + tick + "text\n" + (x.output || "(nessun output)") + "\n" + tick + tick + tick) :
