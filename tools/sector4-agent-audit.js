@@ -25,11 +25,11 @@ function scan(files) {
     check('FN-02','functions','Test browser/E2E presenti',tests.some(f=>/^test\/e2e\//.test(f.path)),pick(tests,/^test\/e2e\//)),
     check('FN-03','functions','Script build definito',/"build"\s*:/i.test((all.find(f=>f.path==='package.json')||{}).content||''),['package.json']),
     check('FN-04','functions','Test offline identificabile',/offline/i.test(testText),pick(tests,/offline/i)),
-    check('FN-05','functions','Script di test E2E identificabili',tests.some(f=>/^test\/e2e\/run\d+.*\.js$/i.test(f.path)),pick(tests,/runner|run.*test|suite/i)),
+    check('FN-05','functions','Script di test E2E identificabili',tests.some(f=>/^test\/e2e\/run\d+.*\.js$/i.test(f.path)),pick(tests,/^test\/e2e\/run\d+.*\.js$/i)),
     check('USR-01','users','Accesso ospite esplicito',/data-login-guest|onGuest|guestA/i.test(appText),pick(app,/\.(js|jsx|ts|tsx)$/i)),
     check('USR-02','users','Autenticazione/login',/signIn|sign-in|login|autenticazione/i.test(appText),pick(app,/\.(js|jsx|ts|tsx)$/i)),
     check('USR-03','users','Stato o gestione offline',/offline|navigator\.onLine|online/i.test(appText),pick(app,/\.(js|jsx|ts|tsx)$/i)),
-    check('USR-04','users','Navigazione principale',/function BottomNav|data-bottom-nav|<nav\\b/i.test(appText),pick(app,/\.(js|jsx|ts|tsx)$/i))
+    check('USR-04','users','Navigazione principale',/function BottomNav|data-bottom-nav|<nav\b/i.test(appText),pick(app,/\.(js|jsx|ts|tsx)$/i)),
   ];
   return checks;
 }
