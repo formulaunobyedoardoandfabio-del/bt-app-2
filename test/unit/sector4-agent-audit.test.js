@@ -2,7 +2,7 @@
 const assert=require('assert');
 const {scan,summarize}=require('../../tools/sector4-agent-audit');
 const checks=scan([
-  {path:'src/App.jsx',content:'<main aria-label="Home"><button role="button">Go</button></main> data-testid="home" guest login navigation'},
+  {path:'src/App.jsx',content:'<main aria-label="Home"><button role="button">Go</button></main> data-testid="home" data-login-guest="" login navigation <nav data-bottom-nav="">'},
   {path:'src/App.css',content:'@media (max-width: 600px) {} :focus-visible {} @media (prefers-reduced-motion: reduce) {}'},
   {path:'api/openf1.js',content:'OpenF1 Jolpica weekend circuit disclaimer'},
   {path:'test/unit/offline.test.js',content:'offline unit'},
