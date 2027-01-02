@@ -58,7 +58,7 @@ function layout(words, want, rnd) {
 }
 
 const cache = new Map();
-// { id, week, level, title, rows, cols, words: [{ n, dir, clue, answer, cells: ["r,c"] }], letters: { "r,c": "A" }, numbers }
+// { id, week, level, title, rows, cols, words: [{ n, dir, clue, hint, answer, cells: ["r,c"] }], letters: { "r,c": "A" }, numbers }
 function puzzle(week, levelId) {
   const id = week + ":" + levelId;
   if (cache.has(id)) return cache.get(id);
@@ -77,7 +77,7 @@ function puzzle(week, levelId) {
   const words = abs.map(p => {
     const cells = [...p.w[0]].map((l, i) => { const k = K(p.r + (p.dir === "v" ? i : 0), p.c + (p.dir === "h" ? i : 0)); letters[k] = l; return k; });
     if (!numbers[cells[0]]) numbers[cells[0]] = ++n;
-    return { n: numbers[cells[0]], dir: p.dir, clue: p.w[2], answer: p.w[0], cells };
+    return { n: numbers[cells[0]], dir: p.dir, clue: p.w[2], hint: p.w[3], answer: p.w[0], cells };
   });
   const out = { id, week, level: levelId, title: theme.title, rows: box.r1 - box.r0 + 1, cols: box.c1 - box.c0 + 1, words, letters, numbers };
   cache.set(id, out);
@@ -87,9 +87,13 @@ function puzzle(week, levelId) {
 const wordAt = (p, cell, dir) => p.words.find(w => w.dir === dir && w.cells.includes(cell)) || null;
 const textOf = (s, w) => w.cells.map(c => s.fill[c] || " ").join("");
 const solved = (p, s, w) => textOf(s, w) === w.answer;
+// given: lettere regalate dai suggerimenti di prima del 2/1/2027 sera; restano valide nelle partite già cominciate.
 const locked = (p, s, cell) => !!(s.given && s.given.includes(cell)) || p.words.some(w => w.cells.includes(cell) && s.ok.includes(p.words.indexOf(w)));
 
-const start = p => ({ phase: "playing", id: p.id, fill: {}, cell: p.words[0].cells[0], dir: p.words[0].dir, ok: [], bad: [], given: [], errors: 0, hints: 0, ms: 0 });
+// Il suggerimento è un secondo indizio sulla parola, mai una lettera: helped = le parole per cui è stato chiesto.
+const helped = (s, i) => !!s.helped && s.helped.includes(i);
+
+const start = p => ({ phase: "playing", id: p.id, fill: {}, cell: p.words[0].cells[0], dir: p.words[0].dir, ok: [], bad: [], given: [], helped: [], errors: 0, hints: 0, ms: 0 });
 
 // Dopo una lettera: avanti nella parola, saltando le caselle bloccate; finita la parola, la prossima da risolvere.
 function forward(p, s) {
@@ -139,9 +143,8 @@ function reduce(p, s, e) {
     return prev ? clear(s, prev) : s;
   }
   if (e.type === "hint") {
-    if (s.hints >= HINTS || locked(p, s, s.cell)) return s;
-    const n = check(p, { ...s, fill: { ...s.fill, [s.cell]: p.letters[s.cell] }, given: [...s.given, s.cell], hints: s.hints + 1 }, s.cell);
-    return n.phase === "done" ? n : forward(p, n);
+    const i = p.words.indexOf(wordAt(p, s.cell, s.dir));
+    return s.hints >= HINTS || s.ok.includes(i) || helped(s, i) ? s : { ...s, helped: [...(s.helped || []), i], hints: s.hints + 1 };
   }
   return s;
 }
@@ -151,4 +154,4 @@ const wrong = (p, s, cell) => s.bad.includes(cell + ":" + s.fill[cell]);
 const clock = ms => { const t = Math.floor(ms / 1000); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
 const valid = (p, s) => !!s && s.id === p.id && ["playing", "done"].includes(s.phase) && !!p.letters[s.cell] && !!wordAt(p, s.cell, s.dir) && Array.isArray(s.ok) && Array.isArray(s.bad) && Array.isArray(s.given) && !!s.fill;
 
-module.exports = { BANK, LEVELS, SIZE, HINTS, weekNo, weekLabel, themeOf, puzzle, start, reduce, wordAt, solved, locked, wrong, clock, valid };
+module.exports = { BANK, LEVELS, SIZE, HINTS, weekNo, weekLabel, themeOf, puzzle, start, reduce, wordAt, solved, locked, wrong, helped, clock, valid };

@@ -12,7 +12,7 @@ import { sillyNews } from "../data/silly-2027";
 import CIRCUIT_INFO from "../data/circuit-info.json";
 import Allenamento from "./Allenamento";
 import GarageLente, { LENS_CSS, Swatch, useHold } from "./GarageLente";
-import { AeroCalc, BtWeekend, C, CIRCUIT_IDS, ClashTool, DRIVERS, F_BODY, F_HEAD, GameHeader, GhostLap, GuideTool, Headshot, Icon, LED_RED, OF1_SRC, PitStopGame, SILLY_SEATS, TEAMS, TIMING, TracksideScreen, alpha, driverById, driverCode, fmtDMY, fmtLapMs, fmtRome, fmtSec, ghostForNow, ghostInfo, ghostSessions, isDemoLive, isOf1Live, isRaceType, nowMs, raceStartMs, shortCircuit, sillyName, teamById, useBack, withBtData } from "../App";
+import { AeroCalc, BtWeekend, C, CIRCUIT_IDS, ClashTool, DRIVERS, F_BODY, F_HEAD, GameHeader, GamesScreen, GhostLap, GuideTool, Headshot, Icon, LED_RED, MINI_GAMES, OF1_SRC, PitStopGame, SILLY_SEATS, TEAMS, TIMING, TracksideScreen, alpha, driverById, driverCode, fmtDMY, fmtLapMs, fmtRome, fmtSec, ghostForNow, ghostInfo, ghostSessions, isDemoLive, isOf1Live, isRaceType, nowMs, raceStartMs, shortCircuit, sillyName, teamById, useBack, withBtData } from "../App";
 
 const SetupScanner = withBtData(SetupScannerNow);
 const StrategyPredictor = withBtData(StrategyPredictorNow);
@@ -572,9 +572,6 @@ function BluffTool({ races, live, tags = [], onRefresh, onBack }) {
   );
 }
 
-// 2/1/2027 (Edoardo): minigiochi nel Garage; il codice si scarica solo aprendone uno.
-const Games = React.lazy(() => import("../games/Games"));
-const MINI = ["circuit", "cross", "lights"];
 
 // Giochi e strumenti annunciati nel Garage ("In arrivo"): non si aprono ancora.
 const GARAGE_SOON = [
@@ -604,7 +601,7 @@ const LENS_SHORT = { ghost: "Ghost Lap", pitstop: "Pit Stop Challenge", strategy
 // Ordine nella lente, dal centro verso fuori: prima i giochi pronti, poi quelli in arrivo.
 const LENS_ORDER = ["ghost", "pitstop", "circuit", "lights", "cross", "train", "strategy", "guide", "silly", "setup", "mates", "clash", "aero", "deg", "bluff", "trackside", "reaction", "cutoff", "crew", "telemetry", "delta", "engineer", "stewards", "radar", "attack", "stint", "telecronaca"];
 
-function GarageScreen({ who = null, games = null, gamesReady = false, onGames = null, level = 1, onTrain = null, onLevel = null, openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
+function GarageScreen({ miniGames = {}, level = 1, onTrain = null, onLevel = null, openGame = null, onGameOpened = null, races, pitBest, onPitResult, sillyPreds, onPredict, sillyOfficial, live, stratPreds = {}, onStrat, league = null, bluffTags = [], onBluffRefresh }) {
   const [game, setGame] = useState(null);
   // 8/11 (Edoardo): la lista di prima a scelta (interruttore in alto a destra, scelta salvata su questo telefono).
   const [view, setView] = useState(() => (local.get("bt-garage-view") === "lista" ? "lista" : "griglia"));
@@ -619,7 +616,7 @@ function GarageScreen({ who = null, games = null, gamesReady = false, onGames = 
   useBack(!!game, back);   // tasto indietro: dallo strumento si torna al Garage
   useBack(!game && !!pick, closeSheet);
   if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
-  if (MINI.includes(game)) return <React.Suspense fallback={null}><Games game={game} who={who} cloud={games} ready={gamesReady} onCloud={onGames} onBack={back} /></React.Suspense>;
+  if (MINI_GAMES.includes(game)) return <React.Suspense fallback={null}><GamesScreen game={game} {...miniGames} onBack={back} /></React.Suspense>;   // 2/1/2027: minigiochi
   if (game === "train") return <Allenamento level={level} onDone={onTrain} onLevel={onLevel} onBack={back} />;   // 2/1/2027
   if (game === "silly") return <SillySeason preds={sillyPreds} onPredict={onPredict} official={sillyOff} onBack={back} />;
   if (game === "aero") return <AeroCalc races={races} onBack={back} />;

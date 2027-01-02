@@ -11,6 +11,20 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 2/1/2027 sera, ritocchi chiesti da Edoardo (18:21 e 18:56):
+  - Cruciverba: zoom (src/games/useZoom.js, calcoli in zoom.js, lo stesso del tracciato di Circuit Challenge). Toccata una parola
+    o cambiata con le frecce si ingrandisce (caselle 36-46 px), scrivendo segue la casella, due dita a mano, "Vedi tutto".
+  - Il suggerimento è un secondo indizio (4° valore in crossword-bank.js, uno per parola), MAI una lettera: detto da Edoardo.
+    3 a partita, uno per parola (`helped`). `given` resta solo per le partite cominciate prima. Una parola nuova vuole anche
+    l'aiuto: games.test lo controlla (niente risposta dentro, niente altre parole dello stesso tema).
+  - Lights Out: il clic del dito che fermava il tempo premeva "Prossimo tentativo", comparso lì sotto. Ora conta solo una
+    pressione nuova dopo 600 ms (Next in LightsOut.jsx). Per provarlo serve un tocco vero (touchscreen.tap), non un clic finto.
+  - Circuit Challenge: scelta del circuito a tutta altezza con la ricerca in cima e sopra la tastiera (useKeyboard in ui.jsx).
+  - Home: la notizia appena salvata diventa quella illuminata finché non si scorre di 48 px (focusNews in HomeScreen).
+  - Senza rete: via le ultime notizie (restano le salvate), in cima i tre minigiochi; il pezzo "games" si scarica da solo dopo
+    l'avvio. Il gioco aperto lo tiene App (offGame): se la rete torna la partita non si chiude.
+  Prove: games.test, run179, run113, run181 (nuova). Ballerina anche prima: run66. Rossa da stamattina: run61 (la riga "pausa" non
+  ha l'icona). Non provato: tastiera vera e due dita su un telefono vero.
 - 2/1/2027 sera, avvisi automatici: notizia pubblicata (anche bozza resa pubblica) e sconto acceso partono dall'app dell'admin
   (autoNotif in App.jsx: bt-notifs + api/push); inizio festa da Vercel ogni mattina (crons in vercel.json → GET /api/push →
   holidays.holidayStart, primi 2 giorni, una volta l'anno). Restano: una notifica al giorno ai telefoni, mai 22-8.

@@ -6,6 +6,7 @@ import { fx } from "../services/fx";
 import { useBack } from "../App";
 import CC from "./circuit";
 import Zoom from "./zoom";
+import { useZoom } from "./useZoom";
 import { Confirm, SaveState, Sheet, Top, whereSaved } from "./ui";
 
 const COUNTRY = { au: "Australia", cn: "Cina", jp: "Giappone", us: "Stati Uniti", ca: "Canada", mc: "Monaco", es: "Spagna", at: "Austria", gb: "Gran Bretagna", be: "Belgio", hu: "Ungheria", nl: "Paesi Bassi", it: "Italia", az: "Azerbaigian", my: "Malesia", sg: "Singapore", mx: "Messico", br: "Brasile", qa: "Qatar", ae: "Emirati Arabi Uniti" };
@@ -29,44 +30,32 @@ function Track({ g }) {
 // Tracciato a tutto schermo: si trascina con un dito, si ingrandisce con due, con la rotella o coi tasti.
 function ZoomView({ g, onClose }) {
   useBack(true, onClose);
-  const box = useRef(null), fingers = useRef(new Map()), [z, setZ] = useState(Zoom.BASE);
-  const size = () => { const r = box.current.getBoundingClientRect(); return [r.width, r.height]; };
-  const mid = (x, y) => { const r = box.current.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
-  const move = e => {
-    const f = fingers.current, was = f.get(e.pointerId); if (!was) return;
-    const now = [e.clientX, e.clientY], sz = size(), other = [...f].find(([id]) => id !== e.pointerId);
-    f.set(e.pointerId, now);
-    if (!other) { setZ(v => Zoom.pan(v, now[0] - was[0], now[1] - was[1], sz)); return; }
-    const o = other[1], d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, c = mid((now[0] + o[0]) / 2, (now[1] + o[1]) / 2);
-    setZ(v => Zoom.pan(Zoom.scale(v, d(now, o) / d(was, o), sz, c[0], c[1]), (now[0] - was[0]) / 2, (now[1] - was[1]) / 2, sz));
-  };
-  const up = e => fingers.current.delete(e.pointerId);
-  const by = f => setZ(v => Zoom.scale(v, f, size()));
+  const zm = useZoom(), { z } = zm;
   return (
     <div data-cc-zoom="" role="dialog" aria-modal="true" aria-label="Tracciato ingrandito" style={{ position: "absolute", inset: 0, zIndex: 25, display: "flex", flexDirection: "column", background: "#000" }}>
       <Top title="Tracciato" onBack={onClose} />
-      <div ref={box} data-cc-zoom-k={z.k.toFixed(2)} onPointerDown={e => { fingers.current.set(e.pointerId, [e.clientX, e.clientY]); if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-        onWheel={e => { const c = mid(e.clientX, e.clientY); setZ(v => Zoom.scale(v, e.deltaY < 0 ? 1.15 : 1 / 1.15, size(), c[0], c[1])); }} style={{ flex: 1, minHeight: 0, overflow: "hidden", touchAction: "none" }}>
-        <div style={{ width: "100%", height: "100%", transform: `translate(${z.x}px, ${z.y}px) scale(${z.k})` }}><Track g={g} /></div>
+      <div {...zm.bind} data-cc-zoom-k={z.k.toFixed(2)} style={{ flex: 1, minHeight: 0, overflow: "hidden", touchAction: "none" }}>
+        <div className="zm" style={zm.style}><Track g={g} /></div>
       </div>
       <div style={{ display: "flex", gap: 8, padding: "10px 16px 16px" }}>
-        <button type="button" className="ib" style={{ width: 54, height: 50 }} aria-label="Rimpicciolisci" disabled={z.k <= 1} onClick={() => by(1 / 1.5)}>−</button>
-        <button type="button" className="ib" style={{ width: 54, height: 50 }} aria-label="Ingrandisci" disabled={z.k >= Zoom.MAX} onClick={() => by(1.5)}>+</button>
-        <button type="button" className="b2" data-cc-zoom-reset="" disabled={!Zoom.moved(z)} style={{ opacity: Zoom.moved(z) ? 1 : .5 }} onClick={() => setZ(Zoom.BASE)}>Reimposta zoom</button>
+        <button type="button" className="ib" style={{ width: 54, height: 50 }} aria-label="Rimpicciolisci" disabled={z.k <= 1} onClick={() => zm.by(1 / 1.5)}>−</button>
+        <button type="button" className="ib" style={{ width: 54, height: 50 }} aria-label="Ingrandisci" disabled={z.k >= Zoom.MAX} onClick={() => zm.by(1.5)}>+</button>
+        <button type="button" className="b2" data-cc-zoom-reset="" disabled={!zm.moved} style={{ opacity: zm.moved ? 1 : .5 }} onClick={zm.reset}>Reimposta zoom</button>
       </div>
     </div>
   );
 }
 
+// A tutta altezza, con la ricerca in cima: la tastiera del telefono copre solo il fondo dell'elenco, mai la ricerca.
 function Picker({ tried, value, onPick, onClose }) {
   const [q, setQ] = useState("");
   const rows = CC.search(LIST, q);
   return (
-    <Sheet title="Scegli circuito" onClose={onClose} attr={{ "data-cc-picker": "" }}>
+    <Sheet tall title="Scegli circuito" onClose={onClose} attr={{ "data-cc-picker": "" }}>
       <label style={{ fontSize: 14, color: "var(--muted)" }}>Cerca paese, circuito o località
         <input className="in" data-cc-search="" type="search" autoComplete="off" value={q} onChange={e => setQ(e.target.value)} style={{ marginTop: 6 }} />
       </label>
-      <div style={{ overflowY: "auto", minHeight: 260 }}>
+      <div className="scrollcol" data-cc-list="" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {rows.map(c => { const old = tried.includes(c.id); return (
           <button key={c.id} type="button" className="rowb" data-cc-opt={c.id} disabled={old} aria-pressed={value === c.id ? "true" : "false"} onClick={() => onPick(c.id)}>
             <span>{c.place}<small>{c.name}, {c.country}</small></span>{old ? <i style={{ color: "var(--muted)" }}>Già scelto</i> : value === c.id ? <i>Scelto</i> : null}
@@ -157,9 +146,9 @@ export default function CircuitChallenge({ store, who, onBack }) {
         {playing ? <>
           <button type="button" className="b2" data-cc-pick="" aria-haspopup="dialog" onClick={() => setOpen("pick")} style={{ textAlign: "left", fontWeight: 600 }}><small style={{ display: "block", color: "var(--a)", fontSize: 13 }}>La tua risposta</small>{picked ? `${picked.place} (${picked.name})` : "Scegli circuito"}</button>
           <button type="button" className="b1" data-cc-confirm="" disabled={!sel} onClick={() => send({ type: "guess", id: sel })}>Conferma risposta</button>
-          <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap" }}>
-            {g.step < CC.STEPS && <button type="button" className="lk" data-cc-more="" onClick={() => send({ type: "reveal" })}>Rivela di più</button>}
-            <button type="button" className="lk" data-cc-giveup="" style={g.step < CC.STEPS ? { color: "var(--muted)" } : undefined} onClick={() => setOpen("giveUp")}>Rivela risposta</button>
+          <div className="pair">
+            {g.step < CC.STEPS && <button type="button" className="b2" data-cc-more="" onClick={() => send({ type: "reveal" })}>Rivela di più</button>}
+            <button type="button" className="b2" data-cc-giveup="" onClick={() => setOpen("giveUp")}>Rivela risposta</button>
           </div>
         </> : <>
           <button type="button" className="b1" data-cc-again="" onClick={() => begin(g.level)}>Gioca ancora</button>

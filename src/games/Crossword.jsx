@@ -4,18 +4,21 @@ import { fx } from "../services/fx";
 import { Icon, nowMs, useBack } from "../App";
 import X from "./crossword";
 import { Confirm, SaveState, Top, whereSaved } from "./ui";
+import Zoom from "./zoom";
+import { useZoom } from "./useZoom";
 
 const WEEKS = 4;
 const KEYS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 const levelName = id => X.LEVELS.find(l => l.id === id).name;
+const rc = k => k.split(",").map(Number);   // "riga,colonna" → numeri
 
 function Board({ p, s, onCell }) {
   const w = X.wordAt(p, s.cell, s.dir);
   return (
-    <svg data-cw-grid="" viewBox={`-.05 -.05 ${p.cols + .1} ${p.rows + .1}`} role="group" aria-label={`Griglia di ${p.rows} righe e ${p.cols} colonne`} style={{ display: "block", width: "100%", height: "100%", touchAction: "manipulation" }}>
+    <svg data-cw-grid="" viewBox={`-.05 -.05 ${p.cols + .1} ${p.rows + .1}`} role="group" aria-label={`Griglia di ${p.rows} righe e ${p.cols} colonne`} style={{ display: "block", width: "100%", height: "100%" }}>
       {Object.keys(p.letters).map(k => {
-        const [r, c] = k.split(",").map(Number), on = k === s.cell, inW = w.cells.includes(k), lock = X.locked(p, s, k), bad = X.wrong(p, s, k);
+        const [r, c] = rc(k), on = k === s.cell, inW = w.cells.includes(k), lock = X.locked(p, s, k), bad = X.wrong(p, s, k);
         const fill = on ? "#E5B82A" : lock ? "#1F6B3E" : bad ? "#8E1F18" : inW ? "#F4F4F5" : "#30313A", ink = on || (inW && !lock && !bad) ? "#17130A" : "#fff";
         return (
           <g key={k} data-cw-cell={k} data-cw-on={on ? "" : undefined} data-cw-word={inW ? "" : undefined} data-cw-lock={lock ? "" : undefined} data-cw-bad={bad ? "" : undefined} role="button" aria-label={`Riga ${r + 1}, colonna ${c + 1}: ${s.fill[k] || "vuota"}${bad ? ", sbagliata" : ""}`} onClick={() => onCell(k)} style={{ cursor: "pointer" }}>
@@ -34,9 +37,20 @@ function Play({ p, saved, store, onSave, onBack }) {
   const [s, setS] = useState(() => (X.valid(p, saved) ? saved : X.start(p)));
   const [ask, setAsk] = useState(false);
   const ref = useRef(s); ref.current = s;
+  // Zoom della griglia: toccando una casella o cambiando parola si ingrandisce quella parola; scrivendo si segue la casella
+  // scelta; con due dita si decide da sé. Alla fine si torna a vedere tutto.
+  const [aim, setAim] = useState(null), zm = useZoom(size => Zoom.grid(size, p.cols, p.rows), () => { if (big.current) setAim({ word: true }); }), big = useRef(false);   // un indizio più lungo stringe la griglia: la parola si rimette nel riquadro
+  big.current = zm.moved;
+  useEffect(() => {
+    if (!aim) return; const a = ref.current, on = rc(a.cell);
+    zm.glide((z, size, min) => (aim.word ? Zoom.toWord(size, p.cols, p.rows, X.wordAt(p, a.cell, a.dir).cells.map(rc), on, min) : Zoom.toCell(z, size, p.cols, p.rows, on)));
+  }, [aim]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (s.phase === "done") zm.reset(); }, [s.phase]);   // eslint-disable-line react-hooks/exhaustive-deps
   const done = s.phase === "done", w = X.wordAt(p, s.cell, s.dir), i = p.words.indexOf(w), { week } = X.weekLabel(p.week);
   const send = e => {
-    const a = ref.current, n = X.reduce(p, a, e); if (n === a) return;
+    const a = ref.current, n = X.reduce(p, a, e), word = e.type === "select" || e.type === "word";
+    if (word || (n !== a && (e.type === "letter" || e.type === "back"))) setAim({ word });
+    if (n === a) return;
     ref.current = n; setS(n);
     if (n.phase === "done") { fx.play("done"); fx.buzz("success"); } else if (n.errors > a.errors) fx.buzz("error"); else if (n.ok.length > a.ok.length) { fx.play("tick"); fx.buzz("light"); }
   };
@@ -56,18 +70,20 @@ function Play({ p, saved, store, onSave, onBack }) {
   const again = () => { const n = X.start(p); ref.current = n; setS(n); setAsk(false); };
   const go = d => send({ type: "word", i: (i + d + p.words.length) % p.words.length });
   return <>
-    <Top title="Cruciverba" onBack={onBack} right={!done && <button type="button" className="lk" data-cw-hint="" disabled={s.hints >= X.HINTS} onClick={() => send({ type: "hint" })}>Suggerimento</button>} />
-    <div data-cw-play={s.phase} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8, padding: "0 16px 8px", overflowY: "auto" }}>
-      <div><h2>{p.title}</h2><p style={{ fontSize: 14 }}>Settimana {week} - {levelName(p.level)}</p></div>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14, color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
-        <span data-cw-time="">Tempo {X.clock(s.ms)}</span><span data-cw-errors={s.errors}>{many(s.errors, "errore", "errori")}</span><span data-cw-hints={s.hints}>Suggerimenti {s.hints}/{X.HINTS}</span>
+    <Top title={p.title} onBack={onBack} right={!done && <button type="button" className="lk" data-cw-hint="" disabled={s.hints >= X.HINTS || X.helped(s, i) || s.ok.includes(i)} onClick={() => send({ type: "hint" })}>Suggerimento</button>} />
+    <div data-cw-play={s.phase} className="cw" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8, padding: "0 16px 8px", overflowY: "auto" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 14, color: "var(--muted)" }}>Settimana {week} - {levelName(p.level)}
+          <div style={{ display: "flex", gap: 12, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}><span data-cw-time="" style={{ color: "var(--text)" }}>{X.clock(s.ms)}</span><span data-cw-errors={s.errors}>{many(s.errors, "errore", "errori")}</span><span data-cw-hints={s.hints}>{s.hints}/{X.HINTS} aiuti</span></div>
+        </div>
+        <button type="button" className="pill" data-cw-zoom={zm.moved ? "in" : "out"} onClick={() => (zm.moved ? zm.reset() : setAim({ word: true }))}>{zm.moved ? "Vedi tutto" : "Ingrandisci"}</button>
       </div>
       {!done && <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <button type="button" className="ib" aria-label="Parola precedente" onClick={() => go(-1)}><Icon name="back" size={18} /></button>
-        <div data-cw-clue="" data-cw-dir={s.dir} role="status" style={{ flex: 1, minHeight: 58, display: "flex", flexDirection: "column", justifyContent: "center", padding: "8px 12px", borderRadius: 12, background: "var(--card2)", fontSize: 15, lineHeight: 1.35 }}><small style={{ fontSize: 13, color: "var(--a)" }}>{w.n} {w.dir === "h" ? "orizzontale" : "verticale"}, {w.answer.length} lettere</small>{w.clue}</div>
+        <div data-cw-clue="" data-cw-dir={s.dir} role="status" style={{ flex: 1, minHeight: 58, display: "flex", flexDirection: "column", justifyContent: "center", padding: "8px 12px", borderRadius: 12, background: "var(--card2)", fontSize: 15, lineHeight: 1.35 }}><small style={{ fontSize: 13, color: "var(--a)" }}>{w.n} {w.dir === "h" ? "orizzontale" : "verticale"}, {w.answer.length} lettere</small>{w.clue}{X.helped(s, i) && <span data-cw-help="" style={{ display: "block", marginTop: 4, paddingTop: 4, borderTop: "1px solid var(--line)", fontSize: 14, lineHeight: 1.3, color: "var(--a)" }}>{w.hint}</span>}</div>
         <button type="button" className="ib" aria-label="Parola successiva" onClick={() => go(1)}><Icon name="chevron" size={18} /></button>
       </div>}
-      <div style={{ flex: "1 0 200px", minHeight: 200, maxHeight: 460 }}><Board p={p} s={s} onCell={c => send({ type: "select", cell: c })} /></div>
+      <div {...zm.bind} data-cw-k={zm.z.k.toFixed(2)} style={{ flex: done ? "1 0 240px" : "1 1 200px", minHeight: 84, maxHeight: 460, overflow: "hidden", borderRadius: 10, touchAction: "none" }}><div className="zm" style={zm.style}><Board p={p} s={s} onCell={c => send({ type: "select", cell: c })} /></div></div>
       {done && <div className="card stack" data-cw-done=""><h2>Cruciverba finito</h2><p>In {X.clock(s.ms)}, con {many(s.errors, "errore", "errori")} e {many(s.hints, "suggerimento", "suggerimenti")}.</p><button type="button" className="b1" onClick={onBack}>Altri cruciverba</button><button type="button" className="b2" data-cw-again="" onClick={() => setAsk(true)}>Rigioca questo</button></div>}
       <SaveState store={store} />
     </div>
@@ -93,7 +109,7 @@ export default function Crossword({ store, who, onBack }) {
   return <>
     <Top title="Cruciverba" onBack={onBack} />
     <div className="body scrollcol" data-cw-hub="">
-      <p>Ogni lunedì un cruciverba nuovo. Restano aperti gli ultimi quattro. {whereSaved(who)}</p>
+      <p>Ogni lunedì un cruciverba nuovo. Restano aperti gli ultimi quattro. Il suggerimento dà un secondo indizio, mai le lettere: ne hai {X.HINTS} a partita. {whereSaved(who)}</p>
       {weeks.map(n => { const l = X.weekLabel(n); return (
         <div key={n} className="card" data-cw-week={l.week} style={{ paddingBottom: 4 }}>
           <div style={{ fontSize: 13, color: "var(--muted)" }}>{l.year}, settimana {l.week}</div>

@@ -189,6 +189,10 @@ const loadPole = () => import(/* webpackChunkName: "pole" */ "./pole/Pole");
 const PoleScreen = lazy(loadPole);
 const PoleSection = lazy(() => loadPole().then(m => ({ default: m.PoleSection })));
 const GarageScreen = lazy(loadGarage);
+// 2/1/2027: i minigiochi, dal Garage e dalla pagina senza rete. Si scarica da solo dopo l'avvio, così si aprono anche senza rete.
+const loadGames = () => import(/* webpackChunkName: "games" */ "./games/Games");
+const GamesScreen = lazy(loadGames);
+const MINI_GAMES = ["circuit", "cross", "lights"];
 // 5/12: la diretta su PC (design "Sector 4: Diretta su PC") e la mappa Mapbox: solo quando servono (PC collegato, tasto Mappa).
 const DirettaPc = lazy(() => import(/* webpackChunkName: "diretta-pc" */ "./pc/DirettaPc"));
 const MappaSheet = lazy(() => import(/* webpackChunkName: "mappa" */ "./mappe/MappaSheet"));
@@ -198,7 +202,7 @@ let lazyPrefetched = false;
 function prefetchLazy() {
   if (lazyPrefetched) return;
   lazyPrefetched = true;
-  const go = () => [loadFanta, loadGarage, loadProfilo, loadArchivio, loadSecond].forEach(f => f().catch(() => {}));
+  const go = () => [loadFanta, loadGarage, loadProfilo, loadArchivio, loadSecond, loadGames].forEach(f => f().catch(() => {}));
   if (typeof window !== "undefined" && window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 4000 });
   else setTimeout(go, 1500);
 }
@@ -3285,6 +3289,7 @@ function TyreFilter({ value, onChange }) {
   );
 }
 
+const NEWS_HOLD = 48;   // pixel di scorrimento prima di lasciare la notizia appena salvata
 const NEWS_PAGE = 10;   // 29/11: notizie per volta nella Home ("Carica altre 10")
 function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenArchive = null, holidayTop = null, pitSwipe = null, social = [], onOpenSocial = null, ig, onOpenIg, highlights = [], ytHighlights = [], articles, tagFilter, onTag, onClearTag, onOpenArticle, isPremium, onPremium, onToast, onLiveTrack, onGoFanta, saved = [], onToggleSave, savedOnly = false, setSavedOnly, onOpenCircuit, homePoll = null, homeVote = null, onVote, hidden = [], onHide, onUnhideAll, onSwipeSave, onRefresh }) {
   const [q, setQ] = useState("");
@@ -3301,6 +3306,11 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
   // lo fa il browser da solo (CSS scroll-driven, App.css .news-focus); lo scatto è "proximity": aiuta a fermarsi sulla
   // notizia, non frena chi scorre veloce.
   const newsKey = articles.map(a => a.id).join(",");
+  // 2/1/2027 (Edoardo: "se si mette tra i preferiti una notizia che non è quella illuminata, passa ad esserlo quella
+  // toccata"): col segnalibro o scorrendo a destra. Si accende solo se è stata salvata davvero (non all'ospite).
+  const focusNews = useRef(null), justSaved = useRef(null);
+  const withFocus = f => id => { justSaved.current = saved.includes(id) ? null : id; if (f) f(id); };
+  useEffect(() => { const id = justSaved.current; justSaved.current = null; if (id != null && saved.includes(id) && focusNews.current) focusNews.current(id); }, [saved]);
   const [moreTick, setMoreTick] = useState(0);   // 29/11: cresce a ogni "Carica altre notizie"
   useEffect(() => {
     const root = homeRef.current;
@@ -3310,8 +3320,10 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
     // 8/11: la notizia che passa per il centro prende la classe news-center (a fuoco), le altre restano più piccole e spente;
     // solo quando una notizia attraversa il centro, niente calcoli a ogni movimento. Sul telefono lo scroll-driven del
     // browser lasciava tutte le notizie spente.
-    let lit = null;
+    let lit = null, pin = null;
     const focus = el => {
+      // 2/1/2027: la notizia appena salvata resta quella illuminata finché non si scorre davvero (HOLD pixel).
+      if (pin != null) { if (Math.abs(root.scrollTop - pin) < NEWS_HOLD) return; pin = null; }
       const box = el.closest("[data-news-row]") || el.parentElement;
       if (!box || box === lit) return;
       if (lit) lit.classList.remove("news-center");
@@ -3319,6 +3331,8 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       root.classList.add("focus-on");
       setAmbColor(colorOf(el));
     };
+    const middle = () => { const q = root.getBoundingClientRect(), y = q.top + q.height / 2, far = el => { const r = el.getBoundingClientRect(); return Math.max(r.top - y, y - r.bottom, 0); }; return [...root.querySelectorAll("[data-featured], [data-news-item]")].reduce((a, el) => (a && far(a) <= far(el) ? a : el), null); };   // la più vicina al centro
+    focusNews.current = id => { const el = [...root.querySelectorAll("[data-featured], [data-news-item]")].find(x => (x.getAttribute("data-featured") || x.getAttribute("data-news-item")) === String(id)); if (!el) return; pin = null; focus(el); pin = root.scrollTop; };
     if (first && root.scrollTop <= 24) focus(first);   // 29/11: con "Carica altre" il fuoco resta dov'è
     const io = new IntersectionObserver(es => { const hit = es.filter(e => e.isIntersecting).pop(); if (hit) focus(hit.target); }, { root, rootMargin: "-48% 0px -48% 0px", threshold: 0 });
     root.querySelectorAll("[data-news-item], [data-featured]").forEach(el => io.observe(el));
@@ -3327,10 +3341,11 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
     let raf = 0;
     const ends = () => {
       raf = 0;
-      const items = root.querySelectorAll("[data-featured], [data-news-item]");
+      const items = root.querySelectorAll("[data-featured], [data-news-item]"), held = pin != null && Math.abs(root.scrollTop - pin) >= NEWS_HOLD;
       if (!items.length) return;
       if (root.scrollTop <= 24) focus(items[0]);
       else if (root.scrollTop + root.clientHeight >= root.scrollHeight - 24) focus(items[items.length - 1]);
+      else if (held) focus(middle());   // lasciata la notizia salvata: tocca a quella al centro
     };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(ends); };
     root.addEventListener("scroll", onScroll, { passive: true });
@@ -3463,7 +3478,7 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       </div>
       {featured && (
         <div className="news-focus" style={{ position: "relative", scrollSnapAlign: "center" }}>
-        <SaveBtn a={featured} saved={saved.includes(featured.id)} onToggle={onToggleSave} style={{ top: 12, right: 28 }} />
+        <SaveBtn a={featured} saved={saved.includes(featured.id)} onToggle={withFocus(onToggleSave)} style={{ top: 12, right: 28 }} />
         <button className="press" data-featured={featured.id} onClick={() => onOpenArticle(featured.id)} style={{ display: "block", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 14px", borderRadius: 18, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
           {/* La foto si vede intera, con le sue proporzioni: niente ritagli. */}
           <div style={{ minHeight: featuredImg ? 0 : 170, position: "relative", background: featuredImg ? "#111" : `linear-gradient(155deg,${shade(C.accent, .25)} 0%,#0f0f12 65%)` }}>
@@ -3490,7 +3505,7 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       {savedOnly && !nq && savedView === "griglia" && rest.length > 0 ? <SavedTiles items={rest} onOpen={onOpenArticle} /> : (
       <div ref={newsListRef} data-news-list="list" data-news-shown={restShown.length}>
       {restShown.map((a, i) => (
-        <SwipeRow key={a.id} id={a.id} title={a.title} saved={saved.includes(a.id)} onToggle={onToggleSave} onSave={onSwipeSave} onHide={onHide}>
+        <SwipeRow key={a.id} id={a.id} title={a.title} saved={saved.includes(a.id)} onToggle={withFocus(onToggleSave)} onSave={withFocus(onSwipeSave)} onHide={onHide}>
         <button className={pg.from >= 0 && i >= pg.from ? "press news-in" : "press"} data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ ...(pg.from >= 0 && i >= pg.from ? { animationDelay: (i - pg.from) * 90 + "ms" } : null), scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
           <div style={{ width: 92, minHeight: 92, flexShrink: 0, position: "relative", background: a.image ? "#111" : "linear-gradient(155deg,#1a1a2e 0%,#0f0f12 70%)" }}>
             {a.image && <StoredImg data-news-img="" src={a.image} w={92} loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />}
@@ -7523,6 +7538,9 @@ const raceStartMs = r => { const w = ((CIRCUIT_INFO[r.circuitId] || {}).weekend 
 const GARAGE_INK = accent => ({ w: "#F4F2EF", a: accent, g: "#E7B34C", m: "#3A3A42", k: "#0C0C0F", soft: "#FF1801", med: "#F2C230", hard: "#F4F2EF", pu: "#B35CFF", gr: "#3ED66B", ye: "#F2C230" });
 const GARAGE_INK_SOON = { w: "#8E8D94", a: "#BDBCC2", g: "#8E8D94", m: "#2A2A30", k: "#0C0C0F", soft: "#BDBCC2", med: "#8E8D94", hard: "#6E6D74", pu: "#6E6D74", gr: "#8E8D94", ye: "#BDBCC2" };
 const GARAGE_GLYPHS = {
+  circuit: c => (<><path d="M10 28.5V15q0-6 6-6h10q5 0 5 5t-5 5h-3.5q-3.3 0-3.3 3.3t3.3 3.3H30" fill="none" stroke={c.w} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" /><circle cx="10" cy="30" r="3.2" fill={c.a} /></>),
+  cross: c => (<><path d="M7.5 16h25v8h-25zM16 7.5h8v25h-8z" fill="none" stroke={c.w} strokeWidth="2.5" strokeLinejoin="round" /><rect x="17.2" y="17.2" width="5.6" height="5.6" fill={c.g} /></>),
+  lights: c => (<><rect x="4" y="12.5" width="32" height="15" rx="7.5" fill="none" stroke={c.w} strokeWidth="2.5" />{[11.5, 20, 28.5].map(x => <circle key={x} cx={x} cy="20" r="3.3" fill={c.a} />)}</>),
   // 21/11: Trackside (I Built Things): una tribuna a gradini col tuo posto.
   trackside: c => (<>
     <path d="M5 31 H35" stroke={c.m} strokeWidth="2.5" strokeLinecap="round" />
@@ -7744,18 +7762,21 @@ function SavedTiles({ items, onOpen }) {
 // 14/11 (Edoardo: "se non c'è connessione la funzione offline dove mostra tutto quello che può fare offline l'app e
 // basta ma se l'utente vuole può sempre riprovare a riconnettersi"). Senza rete al posto delle schede: le notizie già
 // scaricate, i salvati, la classifica dell'ultima copia e gli strumenti del Garage che non scaricano niente.
-const OFFLINE_GAMES = [["pitstop", "Pit Stop Challenge", "Cambia le 4 gomme a tempo di record."], ["aero", "Drag vs Downforce", "Ala e altezza da terra per la prossima pista."], ["guide", "Guida 2D dei tracciati", "Curve, marce e punti di staccata."], ["clash", "Circuit Spec Clash", "Due piste a confronto."]];
-function OfflineScreen({ news = [], saved = [], standings = null, races = [], pitBest = null, onPitResult, onOpenArticle, onRetry, tryState = "idle", onClose = null }) {
-  const [game, setGame] = useState(null);
+// 2/1/2027 (Edoardo): via le ultime notizie, restano quelle salvate; in cima ai giochi i tre minigiochi. Il gioco aperto
+// (game) lo tiene l'App: se la rete torna a metà partita non si chiude da solo.
+const OFFLINE_GAMES = [["circuit", "Circuit Challenge", "Riconosci la pista da un pezzo di tracciato."], ["cross", "Cruciverba", "Uno nuovo ogni lunedì, tre livelli."], ["lights", "Lights Out", "Tempi di reazione, da solo o in due."], ["pitstop", "Pit Stop Challenge", "Cambia le 4 gomme a tempo di record."], ["aero", "Drag vs Downforce", "Ala e altezza da terra per la prossima pista."], ["guide", "Guida 2D dei tracciati", "Curve, marce e punti di staccata."], ["clash", "Circuit Spec Clash", "Due piste a confronto."]];
+function OfflineScreen({ game = null, setGame, mini = {}, news = [], saved = [], standings = null, races = [], pitBest = null, onPitResult, onOpenArticle, onRetry, tryState = "idle", onClose = null }) {
+  const [miss, setMiss] = useState(false);   // minigioco non ancora scaricato su questo telefono (solo sul sito)
+  const openGame = id => { fx.play("tick"); if (MINI_GAMES.includes(id)) loadGames().then(() => { setMiss(false); setGame(id); }, () => setMiss(true)); else setGame(id); };
   const back = () => setGame(null);
   useBack(!!game, back);
   useBack(!game && !!onClose, () => { if (onClose) onClose(); });
+  if (MINI_GAMES.includes(game)) return <Suspense fallback={<LazyWait />}><GamesScreen game={game} {...mini} onBack={back} /></Suspense>;
   if (game === "pitstop") return <PitStopGame best={pitBest} onResult={onPitResult} onBack={back} />;
   if (game === "aero") return <AeroCalc races={races} onBack={back} />;
   if (game === "guide") return <GuideTool races={races} onBack={back} />;
   if (game === "clash") return <ClashTool races={races} onBack={back} />;
-  const shown = news.filter(a => a && a.published !== false && a.title);
-  const list = shown.slice(0, 10), mine = shown.filter(a => saved.includes(a.id));
+  const mine = news.filter(a => a && a.published !== false && a.title && saved.includes(a.id));
   const top = standings && Array.isArray(standings.drivers) ? standings.drivers.slice().sort((x, y) => x.position - y.position).slice(0, 10) : [];
   const head = t => <div style={{ margin: "18px 18px 8px", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, letterSpacing: 1.2, color: C.gold }}>{t}</div>;
   const card = { margin: "0 16px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" };
@@ -7773,20 +7794,20 @@ function OfflineScreen({ news = [], saved = [], standings = null, races = [], pi
         {tryState === "failed" && <p role="status" data-offline-still="" style={{ margin: "8px 2px 0", fontFamily: F_BODY, fontSize: 12, color: C.gold }}>Ancora niente rete. Riprova quando vuoi.</p>}
         {onClose && <button type="button" className="press" data-offline-close="" onClick={onClose} style={{ marginTop: 8, width: "100%", minHeight: 44, borderRadius: 14, background: "transparent", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: C.text }}>Torna all'app</button>}
       </div>
-      {list.length > 0 && <>
-        {head("NOTIZIE SCARICATE · " + shown.length)}
-        <div style={card}>
-          {list.map((a, i) => (
-            <button key={a.id} type="button" className="press" data-offline-news={a.id} onClick={() => onOpenArticle(a.id)} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 52, padding: "10px 14px", background: "transparent", border: "none", borderTop: i ? `1px solid ${C.divider}` : "none", textAlign: "left" }}>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 700, fontSize: 13.5, color: C.text, lineHeight: 1.3 }}>{a.title}</span>
-                {a.time && <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{a.time}</span>}
-              </span>
-              <Icon name="chevron" size={14} color={C.dim} />
-            </button>
-          ))}
-        </div>
-      </>}
+      {head("GIOCHI SENZA RETE")}
+      <div style={card}>
+        {OFFLINE_GAMES.map(([id, title, sub], i) => (
+          <button key={id} type="button" className="press" data-offline-game={id} onClick={() => openGame(id)} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 60, padding: "10px 14px", background: "transparent", border: "none", borderTop: i ? `1px solid ${C.divider}` : "none", textAlign: "left" }}>
+            <GarageIcon id={id} size={40} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: C.text }}>{title}</span>
+              <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 11.5, color: C.muted }}>{sub}</span>
+            </span>
+            <Icon name="chevron" size={14} color={C.dim} />
+          </button>
+        ))}
+      </div>
+      {miss && <p role="status" data-offline-miss="" style={{ margin: "8px 18px 0", fontFamily: F_BODY, fontSize: 12, color: C.gold }}>Questo gioco non è ancora su questo telefono: aprilo una volta con la rete, poi va anche senza.</p>}
       {mine.length > 0 && <>
         {head("I TUOI SALVATI · " + mine.length)}
         <SavedTiles items={mine} onOpen={onOpenArticle} />
@@ -7803,19 +7824,6 @@ function OfflineScreen({ news = [], saved = [], standings = null, races = [], pi
           ); })}
         </div>
       </>}
-      {head("GIOCHI SENZA RETE")}
-      <div style={card}>
-        {OFFLINE_GAMES.map(([id, title, sub], i) => (
-          <button key={id} type="button" className="press" data-offline-game={id} onClick={() => { setGame(id); fx.play("tick"); }} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 60, padding: "10px 14px", background: "transparent", border: "none", borderTop: i ? `1px solid ${C.divider}` : "none", textAlign: "left" }}>
-            <GarageIcon id={id} size={40} />
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: "block", fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: C.text }}>{title}</span>
-              <span style={{ display: "block", marginTop: 2, fontFamily: F_BODY, fontSize: 11.5, color: C.muted }}>{sub}</span>
-            </span>
-            <Icon name="chevron" size={14} color={C.dim} />
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
@@ -10322,6 +10330,10 @@ const APP_TOUR = [
 const BT_LOGO_W = "data:image/png;base64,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";
 
 const CHANGELOG = [
+  { date: "2/1", title: "Cruciverba: tocca una parola e si ingrandisce, o allarga con due dita", tag: "Nuovo", go: { tab: "garage", sel: "[data-game=cross]" } },
+  { date: "2/1", title: "Cruciverba: il suggerimento ora è un secondo indizio, non una lettera" },
+  { date: "2/1", title: "Senza rete ora giochi anche a Circuit Challenge, Cruciverba e Lights Out", tag: "Nuovo" },
+  { date: "2/1", title: "Lights Out: il tuo tempo resta a schermo finché non vai avanti tu" },
   { date: "2/1", title: "Un avviso quando esce una notizia, parte uno sconto o comincia una festa", tag: "Nuovo" },
   { date: "2/1", title: "Silly Season: il mercato 2027 com'è finito davvero e solo i tuoi punti", tag: "Nuovo", go: { tab: "garage", sel: "[data-game=silly]" } },
   { date: "2/1", title: "Garage: tre giochi nuovi, Circuit Challenge, Cruciverba e Lights Out", tag: "Nuovo", go: { tab: "garage", sel: "[data-game=circuit]" } },
@@ -10371,7 +10383,7 @@ const NOVITA_DUO = [
   { who: "enzo", tab: "race", sel: "[data-race-archive]", text: "Come la TV, ma senza pubblicità. E senza di me che commento. Peccato per te." },
   { who: "dot", tab: "home", sel: "[data-saved-chip]", r: 999, text: "Le notizie che salvi col segnalibro le ritrovi qui, a piastrelle come il Garage. E le foto arrivano più veloci." },
   { who: "enzo", tab: "home", sel: "[data-saved-chip]", r: 999, text: "Io salvo solo le energie. Comunque è comodo, lo ammetto. Non dirlo in giro." },
-  { who: "dot", tab: "home", text: "Se resti senza rete l'app non si blocca: restano le notizie salvate, la classifica e un gioco per aspettare." },
+  { who: "dot", tab: "home", text: "Se resti senza rete l'app non si blocca: restano le notizie salvate, la classifica e i giochi per aspettare." },
   { who: "enzo", tab: "home", text: "Finalmente una scusa buona per non rispondere a nessuno." },
   { who: "dot", tab: "fanta", sel: "[data-fanta-elo]", text: "Nel Fanta c'è l'ELO B&T: la tua forza sale se batti chi è più forte di te. E nella lega B&T ci sei già." },
   { who: "enzo", tab: "fanta", sel: "[data-fanta-elo]", text: "Come negli scacchi. Solo che qui ci si lamenta di più." },
@@ -13452,7 +13464,9 @@ function App() {
   const netOn = useNetOnline();
   const [offPick, setOffPick] = useState(false);
   const [offTry, setOffTry] = useState("idle");   // idle | trying | failed
+  const [offGame, setOffGame] = useState(null);   // gioco aperto dalla pagina senza rete
   useEffect(() => { if (netOn && !offPick) setOffTry("idle"); }, [netOn]);
+  useEffect(() => { setOffGame(null); }, [view]);
   const [pitBest, setPitBest] = useState(USER_INIT.pitBest);   // Garage: miglior tempo del Pit Stop Challenge
   const [fantaTips, setFantaTips] = useState(shared0.fantatips);   // 19/12: consigli Fanta dell'admin per gara
   const [highlights, setHighlights] = useState(shared0.highlights);   // archivio "Video HIGHLIGHTS esclusivi" (Premium)
@@ -16615,6 +16629,8 @@ function App() {
     chequered: "repeating-conic-gradient(rgba(255,255,255,.2) 0% 25%, rgba(255,255,255,0) 0% 50%) 0 0 / 44px 44px, #000000",
   };
 
+  // Minigiochi: gli stessi dati per il Garage e per la pagina senza rete.
+  const miniGames = { who: account ? account.aid : null, cloud: games, ready: fantaUserReady, onCloud: d => { if (userEmailRef.current === userEmail && userReady.current) setGames(g => { const n = GameSync.merge(d, g); return GameSync.same(n, g) ? g : n; }); } };
   let body;
   if (view === "article" && activeArticle) body = <ArticleScreen article={activeArticle} onBack={viewBack.article} isPremium={isPaid || adNews.includes(activeArticle.id)} onAdUnlock={Ads.canReward() ? () => watchAdNews(activeArticle.id) : null} adBusy={adBusy} onPremium={() => setPremiumOpen(true)} onTag={filterByTag} saved={saved.includes(activeArticle.id)} onToggleSave={() => toggleSave(activeArticle.id)} onShare={() => setShareId(activeArticle.id)} vote={votes["art-" + activeArticle.id] || null} onVote={castVote} />;
   else if (view === "circuit" && circuitId) body = <CircuitScreen circuitId={circuitId} races={races} articles={newsAll} onBack={viewBack.circuit} onTag={filterByTag} onOpenArticle={openArticle} onMap={(id, title) => setMapSheet({ mode: "circuito", circuitId: id, title })} />;
@@ -16646,9 +16662,9 @@ function App() {
     fanLevel={guest ? null : { level: psLevel, xp: BtSwipe.xpOf(swipe.tot || {}, psTrophies), missions: psMissions }}
     trophiesOn={!trophiesOff} onTrophiesOn={v => { setTrophiesOn(v); fx.play("tick"); }}
     /></Suspense>;
-  else if (view === "notifiche") body = !netOn
+  else if (view === "notifiche") body = !netOn || offGame
     // 22/11 (Edoardo): senza rete nella pagina Notifiche solo la schermata SENZA RETE
-    ? <OfflineScreen news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={() => retryNet()} tryState={offTry} onClose={viewBack.notifiche} />
+    ? <OfflineScreen game={offGame} setGame={setOffGame} mini={miniGames} news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={() => retryNet()} tryState={offTry} onClose={viewBack.notifiche} />
     : <NotificheScreen onDelete={guest ? null : hideArticle} guest={guest} reminders={notifPrefs.reminders !== false} onReminders={guest ? null : v => { if (userDataWait()) return; if (v) remAskRef.current = true; setNotifPrefs(x => ({ ...x, reminders: v })); fx.play("tick"); }}
     news={newsOn} onNews={guest ? null : v => {
       if (userDataWait()) return;
@@ -16679,14 +16695,14 @@ function App() {
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
-    else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen who={account ? account.aid : null} games={games} gamesReady={fantaUserReady} onGames={d => { if (userEmailRef.current === userEmail && userReady.current) setGames(g => { const n = GameSync.merge(d, g); return GameSync.same(n, g) ? g : n; }); }} level={myLv} onTrain={r => lvNote(r)} onLevel={() => setLevelOpen(true)} openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
+    else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen miniGames={miniGames} level={myLv} onTrain={r => lvNote(r)} onLevel={() => setLevelOpen(true)} openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
       if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} league={(leagues || [])[0] || null} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
     else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen tips={fantaTipsShown} focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={v => { remFantaTouch.current = true; setSquad(v); }} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} seasonSlot={seasonSlot} /></Suspense>;
     return body;
   }
 
-  const offMode = view === "tab" && (!netOn || offPick);
+  const offMode = view === "tab" && (!netOn || offPick || !!offGame);
   const retryNet = () => {
     if (offTry === "trying") return;
     setOffTry("trying");
@@ -16786,7 +16802,7 @@ function App() {
           onPointerMove={showBottomNav ? e => { if (e.pointerType === "mouse" && (e.buttons & 1)) swipeMove(e.clientX, e.clientY); } : undefined}
           onPointerUp={showBottomNav ? e => { if (e.pointerType === "mouse") swipeEnd(e.clientX, e.clientY, e.timeStamp, e.currentTarget.clientWidth, true); } : undefined}
           onClickCapture={e => { if (performance.now() - swipeClick.current < 400) { e.stopPropagation(); e.preventDefault(); } }}>
-          <Gloss.Provider value={gloss}><ChatShare.Provider value={chatShareCtx}>{offMode ? <OfflineScreen news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={retryNet} tryState={offTry} onClose={netOn && offPick ? () => { setOffPick(false); setOffTry("idle"); } : null} /> : showBottomNav ? tabPages() : <div key="view" style={{ height: "100%" }}>{body}</div>}</ChatShare.Provider></Gloss.Provider>
+          <Gloss.Provider value={gloss}><ChatShare.Provider value={chatShareCtx}>{offMode ? <OfflineScreen game={offGame} setGame={setOffGame} mini={miniGames} news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={retryNet} tryState={offTry} onClose={netOn && offPick ? () => { setOffPick(false); setOffTry("idle"); } : null} /> : showBottomNav ? tabPages() : <div key="view" style={{ height: "100%" }}>{body}</div>}</ChatShare.Provider></Gloss.Provider>
         </div>
         {miniPitShow && !offMode && <MiniPitBoard st={liveSt} driverId={favDriver} onOpen={() => { setView("tab"); if (tab !== "race") switchTab("race"); }} onClose={() => { setMiniPitHidden(miniPitKey); fx.play("tick"); }} onEgg={psEgg} />}
         {/* 13/12: il pallino di Enzo in Home, sopra la barra a destra (non con fogli, giro guidato, Novità o Mini Pit Board) */}
@@ -16876,4 +16892,4 @@ export { weekendWeather, RACES_INIT, premiumOffer, of1NeedsReload };
 export { FantaL, RadioBus, of1RadiosAt };
 export { ObDataCard, WatchPanel, ssObCar };
 export { Gloss, GlossarySheet, Glossed };
-export { ABOUT_INIT, AeroCalc, BIRTH_YEARS, BtWeekend, C, CHANGELOG, CIRCUIT_IDS, CarSilhouette, ClashTool, DRIVERS, DnfRow, DnfTile, DotdVote, DriverFace, EntityPicker, F1_DISCLAIMER, FLAG_UI, FOLLOW_STEPS, F_BODY, F_HEAD, FanTypePicker, GARAGE_COLS, GARAGE_GAP, GameHeader, GarageIcon, GhostLap, GuideTool, Headshot, HelmetArt, Icon, InsightBanner, InsightPopup, LED_RED, LiveMap, LiveNotice, MEDAL, MEDAL_INFO, Medal, NumPad, OF1_SRC, OdometerYears, PRIVACY_URL, PW_SHOWN, PitDialView, PitStopGame, Podium, PremiumLockCard, PwEye, RADIO_EMPTY, RaceControlList, RadioList, RollNumber, SESSION_DEL, SILLY_SEATS, SOCIAL_NAME, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, SubHeader, TEAMS, TIMING, TREND_DOWN, TREND_UP, TYRES_EMPTY, TeamBadge, Toggle, TracksideScreen, WX_EMPTY, Watermark, alpha, camAvail, copyText, dialPlace, driverById, driverCode, fanLabel, fmtBirth, fmtDMY, fmtGap, fmtK, fmtLapMs, fmtRome, fmtSec, followOf, ghostForNow, ghostInfo, ghostSessions, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, madeTag, memoFmt, nativeShareKind, nfcPlug, nowMs, openUrl, predLabel, prefersReduced, raceStartMs, radioFeed, sessionLabelIt, sessionName, sessionWeather, shareNative, shortCircuit, sillyName, ssChosen, teamById, trackOf, trendStyle, trialDaysLeft, tyreUi, useBack, useCommonsPhoto, useKeepAwake, withBtData, yearsLabel };
+export { ABOUT_INIT, AeroCalc, BIRTH_YEARS, BtWeekend, C, CHANGELOG, CIRCUIT_IDS, CarSilhouette, ClashTool, DRIVERS, DnfRow, DnfTile, DotdVote, DriverFace, EntityPicker, F1_DISCLAIMER, FLAG_UI, FOLLOW_STEPS, F_BODY, F_HEAD, FanTypePicker, GARAGE_COLS, GARAGE_GAP, GameHeader, GamesScreen, GarageIcon, GhostLap, GuideTool, Headshot, HelmetArt, Icon, InsightBanner, InsightPopup, LED_RED, LiveMap, LiveNotice, MEDAL, MEDAL_INFO, MINI_GAMES, Medal, NumPad, OF1_SRC, OdometerYears, PRIVACY_URL, PW_SHOWN, PitDialView, PitStopGame, Podium, PremiumLockCard, PwEye, RADIO_EMPTY, RaceControlList, RadioList, RollNumber, SESSION_DEL, SILLY_SEATS, SOCIAL_NAME, SS_DRIVERS, SS_WIDGETS, SectorCells, SkyIcon, SsLapCharts, SsWidget, SubHeader, TEAMS, TIMING, TREND_DOWN, TREND_UP, TYRES_EMPTY, TeamBadge, Toggle, TracksideScreen, WX_EMPTY, Watermark, alpha, camAvail, copyText, dialPlace, driverById, driverCode, fanLabel, fmtBirth, fmtDMY, fmtGap, fmtK, fmtLapMs, fmtRome, fmtSec, followOf, ghostForNow, ghostInfo, ghostSessions, insightTypesOf, isBlockedMsg, isDemoLive, isOf1Live, isRaceType, liveCounter, madeTag, memoFmt, nativeShareKind, nfcPlug, nowMs, openUrl, predLabel, prefersReduced, raceStartMs, radioFeed, sessionLabelIt, sessionName, sessionWeather, shareNative, shortCircuit, sillyName, ssChosen, teamById, trackOf, trendStyle, trialDaysLeft, tyreUi, useBack, useCommonsPhoto, useKeepAwake, withBtData, yearsLabel };

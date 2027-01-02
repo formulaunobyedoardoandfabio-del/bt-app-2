@@ -63,8 +63,30 @@ t('zoom: limiti, spostamento solo se ingrandito, Reimposta', () => {
   assert.ok(!Z.moved(Z.BASE));
 });
 
+t('zoom del cruciverba: la parola toccata sta nel riquadro con caselle comode, in ogni schema e direzione', () => {
+  const rc = k => k.split(',').map(Number);
+  [[358, 300], [288, 90], [328, 180], [358, 460], [700, 460]].forEach(size => { for (let w = 2975; w < 2995; w++) X.LEVELS.forEach(l => {
+    const p = X.puzzle(w, l.id), u = Z.side(size, p.cols, p.rows), inner = Z.grid(size, p.cols, p.rows);
+    p.words.forEach(a => {
+      const cells = a.cells.map(rc), on = cells[cells.length - 1], z = Z.toWord(size, p.cols, p.rows, cells, on), s = u * z.k, where = p.id + ' ' + a.answer + ' ' + size;
+      assert.ok(s >= Math.min(Z.CELL_MIN, u * Z.MAX) - .01, where + ': casella di ' + s);
+      const inside = ([r, c]) => { const x = (c + .5 - p.cols / 2) * s + z.x, y = (r + .5 - p.rows / 2) * s + z.y; return Math.abs(x) + s / 2 <= size[0] / 2 + .5 && Math.abs(y) + s / 2 <= size[1] / 2 + .5; };
+      assert.ok(inside(on), where + ': casella scelta fuori');
+      const whole = Math.min((size[0] - 8) / (a.dir === 'h' ? a.answer.length : 1), (size[1] - 8) / (a.dir === 'h' ? 1 : a.answer.length));
+      if (whole >= Z.CELL_MIN && s <= whole) assert.ok(cells.every(inside), where + ': parola tagliata');
+      cells.forEach(c => { const q = Z.toCell(z, size, p.cols, p.rows, c), x = (c[1] + .5 - p.cols / 2) * s + q.x, y = (c[0] + .5 - p.rows / 2) * s + q.y; assert.ok(q.k === z.k && Math.abs(x) + s / 2 <= size[0] / 2 + .5 && Math.abs(y) + s / 2 <= size[1] / 2 + .5, where + ': scrivendo esce'); });
+      assert.deepStrictEqual(Z.fit(z, size, inner), z);
+    });
+  }); });
+  const p = X.puzzle(2975, 'facile'), c = p.words[0].cells.map(rc), sz = [358, 300];
+  assert.ok(Z.toWord(sz, p.cols, p.rows, c, c[0], 3).k === 3, 'lo zoom scelto con le dita, se è di più, resta');
+  assert.strictEqual(Z.toCell(Z.BASE, sz, p.cols, p.rows, c[0]), Z.BASE);   // schema intero: scrivendo non si muove
+});
+
 t('Cruciverba: parole del banco pulite e senza doppioni', () => X.BANK.forEach(b => {
   const w = b.words.map(x => x[0]); assert.strictEqual(new Set(w).size, w.length);
+  const up = t => t.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  b.words.forEach(([a, , c, h]) => { assert.ok(typeof h === 'string' && h.length >= 12 && h.length <= 72 && !/[—]/.test(h) && !/\.$/.test(h), 'aiuto di ' + a + ': ' + h); assert.ok(h !== c && !up(h).includes(a), 'aiuto con la risposta: ' + a); w.forEach(x => assert.ok(!new RegExp('\\b' + x + '\\b').test(up(h)), 'aiuto di ' + a + ' che svela ' + x)); });
   b.words.forEach(([a, lv, c]) => { assert.ok(/^[A-Z]{3,10}$/.test(a), a); assert.ok([0, 1, 2].includes(lv) && c.length > 8 && c.length < 70 && !/[—]/.test(c), a); assert.ok(!c.toUpperCase().includes(a), 'indizio con la risposta: ' + a); });
 }));
 t('Cruciverba: per 2 anni di settimane ogni schema è completo, incrociato e sempre uguale', () => {
@@ -127,7 +149,13 @@ t('Cruciverba: fino in fondo senza errori; tre suggerimenti al massimo; finito n
   assert.ok(s.phase === 'done' && s.errors === 0 && n < 120);
   assert.strictEqual(go(s, { type: 'tick', ms: 500 }), s);
   let h = X.start(P); for (let i = 0; i < 6; i++) h = go(h, { type: 'hint' });
-  assert.strictEqual(h.hints, 3); assert.strictEqual(h.errors, 0);
+  assert.ok(h.hints === 1 && h.helped.join() === '0', 'una volta sola per parola');
+  for (let i = 1; i < 6; i++) h = go(h, { type: 'word', i }, { type: 'hint' });
+  assert.ok(h.hints === 3 && h.errors === 0 && h.helped.join() === '0,1,2' && !Object.keys(h.fill).length, 'tre parole al massimo, mai una lettera scritta');
+  const w0 = P.words[0], won = w0.cells.reduce((a, c, i) => go({ ...a, cell: c, dir: w0.dir }, { type: 'letter', l: w0.answer[i] }), X.start(P)), on0 = { ...won, cell: w0.cells[0], dir: w0.dir };
+  assert.strictEqual(go(on0, { type: 'hint' }), on0, 'parola già trovata: niente da suggerire');
+  const old = { ...X.start(P), fill: { [w0.cells[0]]: w0.answer[0] }, given: [w0.cells[0]], hints: 1 }; delete old.helped;   // partita di prima
+  assert.ok(X.valid(P, old) && X.locked(P, old, w0.cells[0]) && go(old, { type: 'hint' }).hints === 2);
   assert.strictEqual(X.clock(61500), '1:01');
   assert.ok(X.valid(P, X.start(P)) && !X.valid(P, { ...X.start(P), id: 'x' }) && !X.valid(P, null));
 });

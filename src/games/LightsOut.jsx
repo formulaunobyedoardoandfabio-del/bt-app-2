@@ -11,6 +11,14 @@ const falls = n => (n === 1 ? "1 falsa partenza" : n + " false partenze");
 const early = l => l.filter(v => v == null).length;
 const HEAD = { ready: ["Pronto?", "Tocca per far partire le luci."], lights: ["Aspetta lo spegnimento", "Le luci si stanno accendendo. Non toccare ancora."], hold: ["Aspetta lo spegnimento", "Tutte e cinque le luci sono accese."], go: ["Via!", "Tocca adesso."], result: ["Tempo", "Il tuo tempo di reazione."], early: ["Partenza anticipata", "Hai toccato troppo presto: il tentativo è consumato, senza tempo."], done: ["Sessione completata", "Ecco il tuo risultato."] };
 
+// Il tasto per andare avanti compare proprio sotto il dito che ha appena fermato il tempo: quel dito, alzandosi, lo
+// premerebbe e il risultato sparirebbe subito. Conta solo una pressione nuova, iniziata dopo READ_MS dalla comparsa.
+const READ_MS = 600;
+function Next({ onGo, children }) {
+  const born = useRef(performance.now()), press = useRef(null);
+  return <button type="button" className="b1" data-lo-next="" onPointerDown={() => { press.current = performance.now(); }} onClick={e => { if (!e.detail || (press.current == null ? performance.now() : press.current) - born.current > READ_MS) onGo(); }}>{children}</button>;
+}
+
 // Una sessione di tentativi: fa andare le luci e misura il tocco. `send` manda gli eventi alla macchina a stati.
 function Track({ s, send, record, name }) {
   const sref = useRef(s); sref.current = s;
@@ -37,12 +45,12 @@ function Track({ s, send, record, name }) {
       {s.phase === "done" && <div data-lo-best={best == null ? "" : best} style={{ marginTop: 8, fontSize: best == null ? 24 : 42, fontWeight: 900 }}>{best == null ? "Nessun tempo valido" : best + " ms"}</div>}
     </div>
     {(s.phase === "ready" || running) && <button type="button" data-lo-pad="" className={"pad " + (s.phase === "ready" ? "" : s.phase === "go" ? "go" : "wait")} onPointerDown={tap} onKeyDown={key} onClick={() => { if (s.phase === "ready") send({ type: "start" }); }}>{s.phase === "ready" ? "TOCCA PER INIZIARE" : s.phase === "go" ? "TOCCA!" : "ATTENDI"}</button>}
-    {(s.phase === "result" || s.phase === "early") && <button type="button" className="b1" data-lo-next="" onClick={() => send({ type: "next" })}>{s.list.length < s.tries ? "Prossimo tentativo" : "Vedi il risultato"}</button>}
+    {(s.phase === "result" || s.phase === "early") && <Next key={s.list.length} onGo={() => send({ type: "next" })}>{s.list.length < s.tries ? "Prossimo tentativo" : "Vedi il risultato"}</Next>}
     <div className="card grid2">
       <div className="kpi" style={{ padding: 0 }}><span>Tentativo</span><b>{n}/{s.tries}</b></div>
       <div className="kpi" style={{ padding: 0 }}><span>Migliore sessione</span><b data-lo-session="">{ms(best)}</b></div>
       {record !== undefined && <div className="kpi" style={{ padding: 0 }}><span>Record personale</span><b>{ms(record)}</b></div>}
-      {s.phase === "done" && <div className="kpi" style={{ padding: 0 }}><span>Media</span><b>{ms(L.mean(s.list))}</b></div>}
+      <div className="kpi" style={{ padding: 0 }}>{s.phase === "done" ? <><span>Media</span><b>{ms(L.mean(s.list))}</b></> : <><span>Ultimo tempo</span><b data-lo-last="">{last === null ? "Falsa partenza" : ms(last)}</b></>}</div>
     </div>
   </div>;
 }

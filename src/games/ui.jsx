@@ -1,5 +1,5 @@
 // Pezzi comuni dei minigiochi del Garage: stile (nero con accento ambra), intestazione, finestre, stato del salvataggio.
-import React, { useEffect, useRef, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon, useBack } from "../App";
 
 export const GAMES_CSS = `
@@ -35,6 +35,10 @@ export const GAMES_CSS = `
 .gm .scr.mid{align-items:center;padding:20px}
 .gm .sh{width:100%;max-height:88%;display:flex;flex-direction:column;gap:12px;padding:18px 16px 20px;overflow-y:auto;border-radius:22px 22px 0 0;background:#16171D;border:1px solid var(--line)}
 .gm .mid .sh{border-radius:20px}
+.gm .scr.tall .sh{height:100%;max-height:none;padding-top:10px;overflow:hidden;border:0;border-radius:0}
+.gm .pair{display:flex;gap:10px}.gm .pair .b2{flex:1 1 0;min-width:0;padding:10px 8px}
+.gm .pill{flex:none;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #45464F;background:transparent;font-weight:700;font-size:14px;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.gm .zm{transition:none!important}}
 .gm .in{width:100%;height:50px;padding:0 14px;border-radius:12px;border:1px solid #45464F;background:#08080B;color:var(--text);font:600 16px var(--f)}
 .gm .bar{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin-top:10px}.gm .bar i{height:5px;border-radius:3px;background:#33343D}.gm .bar i.on{background:var(--a)}
 .gm .lv{color:var(--a);font-weight:700;font-size:14px}
@@ -46,20 +50,36 @@ export const GAMES_CSS = `
 .gm .keys div{display:flex;justify-content:center;gap:5px;margin-bottom:6px}
 .gm .keys button{flex:1 1 0;max-width:42px;height:46px;padding:0;border:0;border-radius:8px;background:#2A2B33;font-weight:700;font-size:18px}
 .gm .keys button.w{max-width:64px;flex-grow:1.6}
+/* telefoni bassi: tasti un po' più corti e niente riga "Salvato" (resta se qualcosa non va), così la griglia ha più spazio */
+@media (max-height:700px){.gm .keys{padding:6px 6px 4px}.gm .keys div{margin-bottom:4px}.gm .keys button{height:40px}.gm .cw .save:not([data-gm-save=error]){display:none}}
+@media (max-height:600px){.gm .keys div{margin-bottom:3px}.gm .keys button{height:36px}}
 `;
 
 export function Top({ title, onBack, right }) {
   return <div className="top"><button type="button" className="ib" aria-label="Indietro" onClick={onBack}><Icon name="back" size={20} /></button><h1>{title}</h1>{right}</div>;
 }
 
-export function Sheet({ title, onClose, children, mid = false, attr = {} }) {
-  const box = useRef(null);
+// Quanti pixel del riquadro copre la tastiera del telefono (0 se è chiusa o se la pagina si è già ristretta da sola).
+function useKeyboard(ref) {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const v = window.visualViewport; if (!v) return undefined;
+    const f = () => { if (!ref.current) return; const c = Math.round(ref.current.getBoundingClientRect().bottom - v.offsetTop - v.height); setH(c < 80 || v.scale > 1.01 ? 0 : c); };
+    f(); v.addEventListener("resize", f); v.addEventListener("scroll", f);
+    return () => { v.removeEventListener("resize", f); v.removeEventListener("scroll", f); };
+  }, [ref]);
+  return h;
+}
+
+// mid: al centro; tall: a tutta altezza, col tasto per chiudere (per le finestre dove si scrive).
+export function Sheet({ title, onClose, children, mid = false, tall = false, attr = {} }) {
+  const box = useRef(null), scr = useRef(null), kb = useKeyboard(scr);
   useBack(true, onClose);
   useEffect(() => { const was = document.activeElement; if (box.current) box.current.focus({ preventScroll: true }); return () => { if (was && was.isConnected && was.focus) was.focus({ preventScroll: true }); }; }, []);
   return (
-    <div className={"scr" + (mid ? " mid" : "")} onClick={e => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <div ref={scr} data-gm-kb={kb || undefined} className={"scr" + (mid ? " mid" : tall ? " tall" : "")} style={kb ? { paddingBottom: kb } : undefined} onClick={e => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <div ref={box} tabIndex={-1} className="sh" role="dialog" aria-modal="true" aria-label={title} {...attr} style={{ outline: "none" }}>
-        <h2>{title}</h2>
+        {tall ? <div style={{ display: "flex", alignItems: "center", gap: 10 }}><h2 style={{ flex: 1 }}>{title}</h2><button type="button" className="ib" aria-label="Chiudi" onClick={onClose}><Icon name="close" size={16} /></button></div> : <h2>{title}</h2>}
         {children}
       </div>
     </div>
