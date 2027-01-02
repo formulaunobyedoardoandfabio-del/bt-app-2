@@ -1,5 +1,13 @@
 # Handoff del ramo sector4-agent-lab
 
+## 2/1/2027: aggiornamento laboratorio e protezione ramo
+- Allineato il laboratorio alle ultime modifiche di `tappa-3` con merge commit `4e7bc3d`. Il commit ha due genitori: il vecchio ramo laboratorio e l'attuale `tappa-3`; l'aggiornamento è rimasto solo su `sector4-agent-lab`.
+- Aggiunto `tools/sector4-agent-personas.js`: 100 profili, 25 per gruppo, con 25 combinazioni di profilo distinte per gruppo, scenario, obiettivo e priorità di valutazione.
+- I punteggi ora sono individuali e deterministici: medie pesate di segnali statici, non giudizi umani né 100 test autonomi. Il rapporto mostra focus e osservazione per ciascun profilo.
+- Aggiunto `test/unit/sector4-agent-personas.test.js`: verificati localmente sintassi, 100 profili, 25 per gruppo, unicità dei profili, variazione dei punteggi, determinismo e riepilogo. Esito locale: PASS.
+- Integrato il motore nel rapporto e aggiornato il README. Rimossi i vecchi calcoli di punteggio duplicati.
+- Non eseguiti i test completi del repository, il browser, la build Android o workflow GitHub: non disponibili in questo ambiente. Stato generale dell'app: non verificato in questa sessione.
+
 Aggiorna questo file (non l'HANDOFF.md principale) dopo ogni passo: fatto, non fatto, prossimo passo, comando verificato.
 
 ## 2/1/2027: ramo rimesso in ordine
@@ -31,4 +39,5 @@ Aggiorna questo file (non l'HANDOFF.md principale) dopo ogni passo: fatto, non f
 - Il workflow Android di prova con l'emulatore era stato aggiunto e poi tolto: non c'è più.
 
 ## Prossimo passo
-- Chi lavora qui: `git fetch origin && git merge origin/tappa-3` prima di iniziare, poi `node tools/lab-guardia.js`.
+- Eseguire sul PC `node tools/lab-guardia.js`, poi `node test/unit/sector4-agent-personas.test.js` e `node tools/sector4-agent-lab.js --unit --browser`. Controllare eventuali FAIL prima di considerare il laboratorio verificato.
+- Prima del prossimo intervento: `git fetch origin && git merge origin/tappa-3` solo dentro `sector4-agent-lab`, poi `node tools/lab-guardia.js`.
