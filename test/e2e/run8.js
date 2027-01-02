@@ -75,7 +75,8 @@ const tests = {
     const { ctx, p } = await open(b);
     await enter(p); await openChat(p);
     await tapSel(p, '[aria-label="Opzioni messaggio di Davide S."]'); await w(p);
-    await tapText(p, 'Segnala messaggio'); await w(p, 400);
+    await tapText(p, 'Segnala messaggio'); await w(p, 300);
+    await tapSel(p, '[data-report-why="spam"]'); await tapSel(p, '[data-report-send]'); await w(p, 400);
     const t = await text(p);
     assert(/Segnalazione inviata/.test(t), 'manca la conferma della segnalazione');
     await tapSel(p, '[aria-label="Indietro"]').catch(() => {}); await w(p);
@@ -105,6 +106,7 @@ const tests = {
     await enter(p); await openChat(p);
     await tapSel(p, '[aria-label="Opzioni messaggio di Davide S."]'); await w(p);
     await tapText(p, 'Segnala messaggio'); await w(p, 300);
+    await tapSel(p, '[data-report-why="spam"]'); await tapSel(p, '[data-report-send]'); await w(p, 300);
     await tapSel(p, '[aria-label="Indietro"]'); await w(p);
     await openAdminChat(p);
     await tapText(p, 'SOSPENDI Davide S.'); await w(p);
@@ -126,7 +128,7 @@ const tests = {
     await tapText(p, 'Elimina account'); await w(p);
     const t1 = await text(p);
     assert(/Eliminare l'account\?/.test(t1), 'nessuna richiesta di conferma');
-    await p.fill('#delPw', 'x'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 600);   // Task 7: la password conferma l'eliminazione
+    await p.fill('#delPw', 'x'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 600);   // Task 7: la password conferma l'eliminazione
     const t2 = await text(p);
     assert(/ENTRA COME OSPITE/.test(t2), 'dopo l\'eliminazione non torna alla schermata di accesso');
     await tapText(p, 'ENTRA COME OSPITE'); await w(p, 700);   // i Termini restano accettati su questo telefono, come oggi

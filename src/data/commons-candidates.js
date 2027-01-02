@@ -57,4 +57,5 @@ const COMMONS_CANDIDATES = {
   },
 };
 
-module.exports = { COMMONS_CANDIDATES, SHOW_TEAM_LOGOS: true };
+// 30/12: loghi spenti ovunque, anche sul sito e negli APK di prova (marchi di terzi).
+module.exports = { COMMONS_CANDIDATES, SHOW_TEAM_LOGOS: false };

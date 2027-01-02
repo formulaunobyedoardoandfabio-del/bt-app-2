@@ -1,7 +1,7 @@
 // Task 7: account con Firebase Authentication (accesso, registrazione con "Su di te", password dimenticata,
 // eliminazione, sessione che resta, admin solo per l'account admin).
 // Uso: node test/build-test.js && node test/e2e/run31-account.js [filtro]
-const { open, w, text, inner, tapText, tapSel, goTab, login, assert, run } = require('./helpers');
+const { open, w, text, inner, tapText, tapSel, goTab, login, assert, run, MY_PROFILE } = require('./helpers');
 
 const doc = (p, path) => p.evaluate(x => window.firebase.__fake.doc(x), path);
 const authState = p => p.evaluate(() => window.firebase.__fake.authState());
@@ -36,7 +36,7 @@ run({
     const { ctx, p, errs } = await open(b);
     await register(p, { birth: 2001, steps: 4, fan: 'vroom' });   // 5 anni da tifoso
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
-    await tapText(p, 'Profilo pubblico').catch(() => {}); await w(p, 400);   // 8/11: Su di te sta in Profilo pubblico
+    await tapSel(p, MY_PROFILE).catch(() => {}); await w(p, 400);   // 8/11: Su di te sta in Profilo pubblico
     const rows = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-about-row]')].map(e => [e.getAttribute('data-about-row'), e.innerText.replace(/\s+/g, ' ').trim()])));
     const user = await doc(p, 'users/fabio@b.it'), auth = await authState(p); await ctx.close();
     assert(/2001/.test(rows.birth || '') && /5 anni/.test(rows.follow || '') && /Se fa Vroom è bello/.test(rows.fan || ''), 'Su di te nel profilo: ' + JSON.stringify(rows));
@@ -107,7 +107,7 @@ run({
     await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 400);
     const ask = await text(p);
     await p.fill('#delPw', 'abcdef12');
-    await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 1200);
+    await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 1200);
     const after = await text(p), user = await doc(p, 'users/fabio@b.it'), auth = await authState(p);
     await login(p, { email: 'fabio@b.it', pw: 'abcdef12' });
     const again = await text(p); await ctx.close();

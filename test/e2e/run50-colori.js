@@ -3,7 +3,7 @@
 // calcolano dai colori veri della pagina (getComputedStyle), con i conti di src/logic/colors.js.
 // Uso: node test/build-test.js && node test/e2e/run50-colori.js [filtro]
 const path = require('path');
-const { open, w, norm, inner, tapText, tapSel, login, skipTour, assert, run } = require('./helpers');
+const { open, w, norm, inner, tapText, tapSel, login, skipTour, assert, run, MY_PROFILE } = require('./helpers');
 const K = require(path.join(__dirname, '..', '..', 'src', 'logic', 'colors.js'));
 const F1 = require(path.join(__dirname, '..', '..', 'src', 'data', 'f1-2026.js'));
 
@@ -76,7 +76,7 @@ run({
     const teamOn1 = await p.evaluate(() => { const e = document.querySelector('[data-theme-team]'); return e && e.getAttribute('aria-pressed'); });
     await tapSel(p, '[data-theme-sheet] [aria-label="Chiudi"]'); await w(p);
     // 14/11: dall'8/11 i preferiti stanno nella pagina "Profilo pubblico"; poi si torna al Profilo.
-    await tapText(p, 'Profilo pubblico'); await w(p, 400);
+    await tapSel(p, MY_PROFILE); await w(p, 400);
     await tapText(p, 'Scuderia del cuore'); await w(p);
     await tapText(p, 'Ferrari'); await w(p, 500);
     await tapSel(p, '[data-profile-public] [aria-label="Indietro"]'); await w(p, 400);

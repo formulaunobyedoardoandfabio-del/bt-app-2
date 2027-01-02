@@ -301,6 +301,34 @@ t('segnalare un messaggio vecchio più lungo di 500 caratteri: la segnalazione p
   assert.strictEqual(r.msgId, 'old1');
 });
 
+// 28/12 (Digital Services Act, art. 16 e 17): motivo e spiegazione nella segnalazione; avvisi a chi è coinvolto.
+t('segnalazione con motivo e spiegazione: why (max 20) e note (max 300) arrivano al moderatore', async () => {
+  const c = ctx();
+  const m = await c.chat.send('generale', 'messaggio brutto', OTHER);
+  await c.chat.report('generale', m, ME, { why: 'illegale', note: '  ' + 'x'.repeat(400) });
+  const r = c.fs('shared/bt-chat-reports').__arr[0];
+  assert.strictEqual(r.why, 'illegale');
+  assert.strictEqual(r.note.length, 300);
+  const [l] = await c.chat.loadReports();
+  assert.strictEqual(l.why, 'illegale');
+  assert.strictEqual(l.note, 'x'.repeat(300));
+  await c.chat.report('generale', m, OTHER);   // senza motivo: come prima, niente campi in più
+  const r2 = c.fs('shared/bt-chat-reports').__arr[1];
+  assert.ok(!('why' in r2) && !('note' in r2));
+});
+t('avvisi della moderazione: a chi ha l\'aid, vecchi di 180 giorni tolti, senza aid saltati', async () => {
+  const c = ctx({ 'shared/bt-chat-notices': { __arr: [{ id: 'vecchio', aid: ME.aid, kind: 'removed', t: NOW - 181 * 86400000 }] } });
+  await c.chat.notify([{ aid: ME.aid, kind: 'removed', why: 'offesa-lunghissima-oltre-venti', txt: 'y'.repeat(200) }, { aid: '', kind: 'report-kept' }, { aid: OTHER.aid, kind: 'report-removed', txt: 'z' }]);
+  const arr = c.fs('shared/bt-chat-notices').__arr;
+  assert.deepStrictEqual(arr.map(n => n.kind), ['removed', 'report-removed']);
+  assert.strictEqual(arr[0].why.length, 20);
+  assert.strictEqual(arr[0].txt.length, 120);
+  assert.strictEqual(arr[0].t, NOW);
+  const mine = await c.chat.myNotices(ME.aid);
+  assert.deepStrictEqual(mine.map(n => n.kind), ['removed']);
+  assert.deepStrictEqual(await c.chat.myNotices(''), []);
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {

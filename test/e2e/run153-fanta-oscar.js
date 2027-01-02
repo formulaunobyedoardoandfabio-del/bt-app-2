@@ -54,7 +54,11 @@ run({
     const { ctx, p, errs } = await open(b, { now: END, routes: jolpica, seed: { pro: true, addDocs: LEAGUE } }); await login(p);
     if (await waitSel(p, '[data-fine-stagione="campione"]', 12000)) { await tapSel(p, '[data-fs-close]'); await w(p, 600); }
     await goTab(p, 'FANTA');
-    const fin = await waitSel(p, '[data-final-league] [data-oscar-entry]', 20000);
+    await waitSel(p, '[data-fanta-panel="squadra"]', 20000);
+    const notTop = await p.evaluate(() => !document.querySelector('[data-fanta-root] > .scrollcol > [data-final-league]'));
+    assert(notTop, 'la classifica finale non sta più in cima alla pagina FANTA');
+    await tapSel(p, '[data-fanta-tab="leghe"]'); await w(p, 400);   // 30/12: la classifica finale sta nella scheda Leghe
+    const fin = await waitSel(p, '[data-fanta-panel="leghe"] [data-final-league] [data-oscar-entry]', 20000);
     const finText = await txt(p, '[data-final-league]');
     const firstRow = await txt(p, '[data-final-league] [data-league-table] .lr');
     const parc = await txt(p, '[data-parc-ferme="season"]');

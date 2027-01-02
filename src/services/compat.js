@@ -41,8 +41,10 @@ function romeLocal(ms) {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00`;
 }
 const MESI = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // "26 set 2026" (anche con l'ora; mai NaN). Senza fuso conta la data scritta, col fuso la data in Italia.
-function fmtDate(iso) {
+// 20/12: lang "en" → "26 Sep 2026" (le Notizie in inglese).
+function fmtDate(iso, lang = "it") {
   const s = typeof iso === "string" ? iso.trim() : "";
   let y, mo, d;
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -54,13 +56,22 @@ function fmtDate(iso) {
     y = +p.year; mo = +p.month; d = +p.day;
   }
   if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return "–";
-  return `${d} ${MESI[mo - 1]} ${y}`;
+  return `${d} ${(lang === "en" ? MONTHS_EN : MESI)[mo - 1]} ${y}`;
 }
 // "Adesso", "N min fa", "N h fa", "Ieri", "N giorni fa" (meno di 7), poi la data.
-function relTime(iso, now = Date.now()) {
+// 20/12: lang "en" → "Now", "N min ago", "N h ago", "Yesterday", "N days ago", poi la data in inglese.
+function relTime(iso, now = Date.now(), lang = "it") {
   const t = parseDate(iso);
   if (isNaN(t)) return "";
   const s = Math.max(0, (now - t) / 1000);
+  if (lang === "en") {
+    if (s < 60) return "Now";
+    if (s < 3600) return Math.floor(s / 60) + " min ago";
+    if (s < 86400) return Math.floor(s / 3600) + " h ago";
+    if (s < 2 * 86400) return "Yesterday";
+    if (s < 7 * 86400) return Math.floor(s / 86400) + " days ago";
+    return fmtDate(iso, "en");
+  }
   if (s < 60) return "Adesso";
   if (s < 3600) return Math.floor(s / 60) + " min fa";
   if (s < 86400) return Math.floor(s / 3600) + " h fa";
@@ -463,12 +474,14 @@ function chatMsgToStore(text, me, now = Date.now(), link = null) {
 }
 // 13/12 (QA): il testo segnalato al massimo di 500 caratteri, come vogliono le regole di Firestore: un messaggio vecchio
 // più lungo (di prima del limite) si segnala lo stesso, col suo inizio.
-function reportToStore(roomId, msg, me, now = Date.now()) {
-  return { id: uid(), room: ROOM_OLD_KEY[roomId] || roomId, msgId: msg.id, txt: String(msg.text || "").slice(0, 500), author: msg.from, aid: msg.aid || "", by: me.name, byAid: me.aid || "", t: now };
+// 28/12 (Digital Services Act, art. 16): il motivo (why) e, se c'è, la spiegazione di chi segnala (note, max 300).
+function reportToStore(roomId, msg, me, now = Date.now(), { why = "", note = "" } = {}) {
+  const w = String(why || "").slice(0, 20), n = String(note || "").trim().slice(0, 300);
+  return { id: uid(), room: ROOM_OLD_KEY[roomId] || roomId, msgId: msg.id, txt: String(msg.text || "").slice(0, 500), author: msg.from, aid: msg.aid || "", by: me.name, byAid: me.aid || "", t: now, ...(w ? { why: w } : {}), ...(n ? { note: n } : {}) };
 }
 function reportFromStore(r) {
   const chatId = Object.keys(ROOM_OLD_KEY).find(k => ROOM_OLD_KEY[k] === r.room) || r.room;
-  return { id: r.id, chatId, msgId: r.msgId, text: r.txt || "", author: r.author || "", aid: r.aid || "", by: r.by || "", byAid: r.byAid || "", t: r.t || 0 };
+  return { id: r.id, chatId, msgId: r.msgId, text: r.txt || "", author: r.author || "", aid: r.aid || "", by: r.by || "", byAid: r.byAid || "", t: r.t || 0, why: r.why || "", note: r.note || "" };
 }
 
 // ── Account (users/<email>) ────────────────────────────────────────────

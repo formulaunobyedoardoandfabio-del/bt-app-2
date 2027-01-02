@@ -2,13 +2,15 @@
 // Si carica con React.lazy (pezzo "profilo"), e App.jsx la scarica da sola poco dopo l'avvio, così il tab si apre subito.
 // Quello che usa da App.jsx arriva dagli export in fondo ad App.jsx.
 import { SECRET_HOW, SECRET_NAME, TROPHIES, medalOf } from "../logic/trophies";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MESSAGES as ACCOUNT_MSG, MIN_AGE, messageOf } from "../services/account";
 import { cleanHelmet } from "../logic/helmet";
 import TrofeiPage from "./TrofeiPage";
 import Colors from "../logic/colors";
+import Lang from "../logic/lang";
 import { fx } from "../services/fx";
 import { ChangelogCard } from "../ui/effetti";
+import { PaperBall, PaperCrumple, BinGlyph, UndoGlyph, reducedMotion } from "../ui/cestino";
 import { ABOUT_INIT, BIRTH_YEARS, C, CHANGELOG, F1_DISCLAIMER, FOLLOW_STEPS, F_BODY, F_HEAD, FanTypePicker, Headshot, HelmetArt, Icon, MEDAL_INFO, Medal, OdometerYears, PRIVACY_URL, PW_SHOWN, PwEye, SOCIAL_NAME, TeamBadge, Toggle, alpha, driverById, fanLabel, fmtBirth, fmtK, fmtSec, followOf, madeTag, memoFmt, nowMs, openUrl, teamById, trialDaysLeft, useBack, yearsLabel } from "../App";
 
 const fmtDay = ms => memoFmt("it-IT", { day: "numeric", month: "long", year: "numeric" }).format(new Date(ms));
@@ -253,9 +255,66 @@ function PfRow({ r, first }) {
 // che diventava grigio sembrava bloccato. Stessa sequenza della Lottie, fatta qui (niente libreria da 168 KB): rosso,
 // poi grigio col cestino che si apre e il foglio che ci cade dentro e una luce che scorre (sta lavorando), poi verde con
 // la spunta. Solo transform e opacità; con "Rimuovi animazioni" icone ferme e testo che dice cosa succede.
+// 27/12 (design "Pagina che finisce nel cestino"): la finestra di eliminazione, il cestino e Annulla. Tempi e curve
+// del design (accartoccia 0,7 s, pallina 0,6 s, caduta 0,55 s col coperchio che si apre, Annulla; indietro: risale
+// 0,5 s e si riapre 0,6 s). Con "Rimuovi animazioni" niente movimento: si passa subito ad Annulla e al conto.
+const CREASES = "linear-gradient(115deg, transparent 20%, rgba(255,255,255,.14) 22%, transparent 26%), linear-gradient(62deg, transparent 38%, rgba(0,0,0,.45) 41%, transparent 45%), linear-gradient(160deg, transparent 52%, rgba(255,255,255,.12) 55%, transparent 58%), linear-gradient(20deg, transparent 64%, rgba(0,0,0,.4) 67%, transparent 70%), linear-gradient(95deg, transparent 30%, rgba(0,0,0,.3) 32%, transparent 34%)";
+const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" };
+function DelTrashStage({ trash, left, onUndo, undoRef, children }) {
+  const box = useRef(null);
+  const [dy, setDy] = useState(300);
+  useEffect(() => { const el = box.current; if (el && trash === "crumple") setDy(Math.round(el.clientHeight / 2 - 66)); }, [trash]);
+  const t = trash, RM = reducedMotion();
+  const fw = (name, d, ease) => (t === "crumple" ? `${name} ${d}s ${ease} forwards` : t === "open" ? `${name} .6s ${ease} reverse both` : "none");
+  const EASE = "cubic-bezier(.55,0,.45,1)";
+  const page = t === "idle" || t === "crumple" || t === "open";
+  const ball = t === "ball" || t === "drop" || t === "rise";
+  const gone = t === "gone" || t === "deleting";
+  const bin = !gone && t !== "idle";
+  const ballAnim = t === "ball" ? "dt-wobble .6s cubic-bezier(.34,1.56,.64,1) forwards" : t === "drop" ? "dt-drop .55s cubic-bezier(.5,0,.75,0) forwards" : "dt-rise .5s cubic-bezier(.22,1,.36,1) forwards";
+  const circle = { width: 60, height: 60, borderRadius: "50%", border: `1px solid ${C.border}`, background: C.card, color: C.text, display: "grid", placeItems: "center", boxShadow: "0 10px 30px rgba(0,0,0,.5)" };
+  return (
+    <div ref={box} data-del-stage={t} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.85)", zIndex: 650, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, overflow: "hidden" }}>
+      {page && (
+        <div className="cst-anim" data-del-page="" style={{ position: "relative", width: "100%", maxWidth: 330, transformOrigin: "50% 45%", animation: fw("dt-crumple", .7, EASE), pointerEvents: t === "idle" ? undefined : "none" }}>
+          <div className="cst-anim" style={{ position: "relative", animation: fw("dt-sheet", .7, "linear") }}>
+            {children}
+            <div aria-hidden="true" className="cst-anim" style={{ position: "absolute", inset: 0, borderRadius: 20, pointerEvents: "none", opacity: 0, background: CREASES, animation: fw("dt-creases", .7, "linear") }} />
+            <div aria-hidden="true" className="cst-anim" style={{ position: "absolute", inset: 0, borderRadius: 20, pointerEvents: "none", opacity: 0, background: "#000", animation: fw("dt-dim", .7, "linear") }} />
+          </div>
+          <PaperCrumple fill={C.card} className="cst-anim" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, pointerEvents: "none", animation: fw("dt-paper", .7, "linear") }} />
+        </div>
+      )}
+      {ball && !RM && <PaperBall size={120} className="cst-anim" style={{ position: "absolute", left: "50%", top: "50%", margin: "-60px 0 0 -60px", "--dy": dy + "px", animation: ballAnim }} />}
+      {gone && (
+        <div data-del-countdown={t === "gone" ? left : "deleting"} className="cst-soft" style={{ position: "absolute", left: 24, right: 24, top: "38%", textAlign: "center", animation: "cst-fade .4s .1s both" }}>
+          <div aria-hidden="true" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 22, color: C.text, lineHeight: 1.2 }}>{t === "gone" ? `L'account verrà eliminato tra ${left} s` : "Sto eliminando l'account"}</div>
+          <div aria-hidden="true" style={{ marginTop: 8, fontFamily: F_BODY, fontSize: 13.5, color: C.muted, lineHeight: 1.5 }}>{t === "gone" ? "Tocca Annulla per tenerlo." : "Ci vuole qualche secondo. Non chiudere l'app."}</div>
+          <span aria-live="polite" style={SR_ONLY}>{t === "gone" ? `L'account verrà eliminato tra ${DEL_SECS} secondi. Tocca Annulla per tenerlo.` : "Sto eliminando l'account, ci vuole qualche secondo. Non chiudere l'app."}</span>
+        </div>
+      )}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 36, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+        {(bin || t === "deleting") && (
+          <div data-del-bin="" aria-hidden="true" className="cst-anim" style={{ ...circle, animation: t === "drop" ? "cst-thud .35s .45s both" : t === "crumple" ? "cst-binin .35s cubic-bezier(.23,1,.32,1) both" : "none" }}>
+            <BinGlyph lid={t === "drop" && !RM ? "cst-lid .8s both" : "none"} />
+          </div>
+        )}
+        {t === "gone" && (
+          <button ref={undoRef} className="press cst-soft" data-del-undo="" onClick={onUndo} aria-label="Annulla, tieni l'account" style={{ pointerEvents: "auto", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, background: "none", border: 0, padding: 0, animation: "cst-fade .3s both" }}>
+            <span style={circle}><UndoGlyph /></span>
+            <span style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text }}>Annulla</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// 27/12: busy ora è il controllo della conferma (password o Google/GitHub), prima del cestino.
+const DEL_SECS = 5, DEL_WINDOW = DEL_SECS * 1000;
 function DeleteButton({ busy, done, onClick, red }) {
   const bg = done ? "#1E9E57" : busy ? "#4A4A52" : red;
-  const label = done ? "ACCOUNT ELIMINATO" : busy ? "ELIMINAZIONE IN CORSO" : "ELIMINA DEFINITIVAMENTE";
+  const label = done ? "ACCOUNT ELIMINATO" : busy ? "CONTROLLO LA CONFERMA" : "ELIMINA DEFINITIVAMENTE";
   return (
     <button className="press" data-delete-btn={done ? "done" : busy ? "busy" : "idle"} onClick={onClick} disabled={busy || done} aria-busy={busy && !done}
       style={{ position: "relative", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", gap: 9, width: "100%", minHeight: 48, padding: "12px 14px", borderRadius: 14, background: bg, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13.5, color: "#fff", marginBottom: 6, cursor: busy || done ? "default" : "pointer" }}>
@@ -270,12 +329,12 @@ function DeleteButton({ busy, done, onClick, red }) {
         </svg>
       )}
       <span style={{ position: "relative" }}>{label}</span>
-      <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{done ? "Account eliminato." : busy ? "Sto eliminando l'account, ci vuole qualche secondo. Non chiudere l'app." : ""}</span>
+      <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{done ? "Account eliminato." : busy ? "Controllo la conferma, un attimo." : ""}</span>
     </button>
   );
 }
 
-function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
+function ProfiloScreen({ onExport = null, delVia = "password", pubHide = {}, onPubHide = null, onGoNotifiche = null, onPcLink = null, pcLinked = false,onPromo = null, promoUntil = 0,tv = false, onTv = null, onChangelog = null, onHack = null, onCoffee = null, coffeePrice = null, onWrapped = null, wrappedLabel = null, fanLevel = null, reminders = true, onReminders = null, halfway = true, onHalfway = null, news = true, onNews = null, trophiesOn = true, onTrophiesOn = null, holidays = true, onHolidays = null, miniPit = true, onMiniPit = null, ig, onOpenIg, trial = null, trialUsed = false, onBack, onNotifiche, onPremium, onAdmin, onLogout, isPremium, onAbout, onHelp, onFeedback, aboutMe, onSaveAboutMe, favTeam, favDriver, onPickTeam, onPickDriver, guest, onLogin, onTerms, blocked = [], onUnblock, onDeleteAccount, onConfirmDelete = null, savedCount = 0, onOpenSaved, account = null, onSaveName, isAdmin = false, onTheme, sounds = true, haptics = true, onSounds, onHaptics, helmet = null, onHelmet, trophies = {}, trophyProg = {}, trophyList = TROPHIES, onAdPrivacy = null }) {
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
   const favRows = [
@@ -286,7 +345,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   const [editing, setEditing] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   useBack(editing, () => setEditing(false));
-  useBack(confirmDel, () => { if (!delBusy) { setConfirmDel(false); setDelPw(""); setDelErr(""); } });
+  useBack(confirmDel, () => { if (pendingDel) { pwRef.current = ""; resetDel(); } else if (!delBusy && trash === "idle") { setConfirmDel(false); setDelPw(""); setDelErr(""); } });   // 27/12: Indietro durante il conto annulla
   // Nome ed email dell'account (Firebase): il nome si modifica, l'email no.
   const email = account ? account.email : "";
   const [name, setName] = useState(account ? account.name : "");
@@ -304,11 +363,57 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   const [delDone, setDelDone] = useState(false);   // 19/12: spunta verde per un attimo, poi si chiude
   // 30/11: chi entra con Google o GitHub non ha una password: conferma con lo stesso servizio (delVia).
   const delSocial = delVia === "google.com" || delVia === "github.com";
+  // 27/12 (design "Pagina che finisce nel cestino", Edoardo: "la schermata di eliminazione dell'account"): toccato
+  // ELIMINA DEFINITIVAMENTE si controlla subito la conferma (onConfirmDelete: password o Google/GitHub, non cancella
+  // niente); poi la finestra si accartoccia, diventa una pallina che rimbalza e cade nel cestino, e il cestino diventa
+  // Annulla con il conto alla rovescia. L'eliminazione vera (onDeleteAccount) parte solo finiti i DEL_WINDOW ms da
+  // quando c'è Annulla. Annulla, Indietro, l'app in secondo piano o chiusa, o uscire dalla pagina: non si cancella niente.
+  // trash: idle | crumple | ball | drop | gone (Annulla e conto alla rovescia) | deleting | rise | open
+  const [trash, setTrash] = useState("idle");
+  const [left, setLeft] = useState(DEL_SECS);
+  const tt = useRef([]), pwRef = useRef(""), alive = useRef(true);
+  const clearT = () => { tt.current.forEach(clearTimeout); tt.current = []; };
+  const at = (ms, fn) => { tt.current.push(setTimeout(fn, ms)); };
+  useEffect(() => () => { alive.current = false; clearT(); }, []);   // uscendo dalla pagina il conto si ferma
+  const pendingDel = trash === "crumple" || trash === "ball" || trash === "drop" || trash === "gone";
+  const resetDel = () => { clearT(); setTrash("idle"); setConfirmDel(false); setDelPw(""); setDelErr(""); setDelBusy(false); };
+  const runDelete = () => {
+    clearT(); setTrash("deleting");
+    Promise.resolve(onDeleteAccount && onDeleteAccount(pwRef.current)).then(() => { pwRef.current = ""; if (alive.current) resetDel(); }, e => {
+      pwRef.current = "";
+      if (!alive.current) return;
+      setDelErr(messageOf(e)); setDelPw("");
+      if (reducedMotion()) { setTrash("idle"); return; }
+      setTrash("rise"); at(480, () => setTrash("open")); at(1100, () => setTrash("idle"));
+    });
+  };
+  const toTrash = () => {
+    clearT();
+    const gone = () => { setTrash("gone"); setLeft(DEL_SECS); for (let s = 1; s < DEL_SECS; s++) at(s * 1000, () => setLeft(DEL_SECS - s)); at(DEL_WINDOW, runDelete); };
+    if (reducedMotion()) { gone(); return; }
+    setTrash("crumple"); at(680, () => setTrash("ball")); at(1280, () => setTrash("drop")); at(1900, gone);
+  };
+  const undoDel = () => {
+    if (trash !== "gone") return;
+    clearT(); pwRef.current = ""; setDelPw(""); fx.buzz("light");
+    if (reducedMotion()) { setTrash("idle"); return; }
+    setTrash("rise"); at(480, () => setTrash("open")); at(1100, () => setTrash("idle"));
+  };
+  // App in secondo piano (o chiusa) durante il conto: annullato, e la prossima volta si riparte da capo.
+  useEffect(() => {
+    if (!pendingDel) return undefined;
+    const hide = () => { if (document.visibilityState === "hidden") { pwRef.current = ""; resetDel(); } };
+    const gone = () => { pwRef.current = ""; resetDel(); };
+    document.addEventListener("visibilitychange", hide); window.addEventListener("pagehide", gone);
+    return () => { document.removeEventListener("visibilitychange", hide); window.removeEventListener("pagehide", gone); };
+  }, [pendingDel]);
+  const undoRef = useRef(null);
+  useEffect(() => { if (trash === "gone" && undoRef.current) undoRef.current.focus(); }, [trash]);
   const doDelete = () => {
-    if (delBusy) return;
+    if (delBusy || trash !== "idle") return;
     if (!delSocial && !delPw) { setDelErr(ACCOUNT_MSG["need-password"]); return; }
     setDelErr(""); setDelBusy(true);
-    Promise.resolve(onDeleteAccount && onDeleteAccount(delPw)).then(() => { setDelDone(true); setTimeout(() => { setDelDone(false); setDelBusy(false); setConfirmDel(false); }, 900); }, e => { setDelBusy(false); setDelErr(messageOf(e)); });
+    Promise.resolve(onConfirmDelete ? onConfirmDelete(delPw) : null).then(() => { if (!alive.current) return; pwRef.current = delPw; setDelBusy(false); toTrash(); }, e => { if (!alive.current) return; setDelBusy(false); setDelErr(messageOf(e)); });
   };
   // Profilo non ancora letto da Firebase (avvio senza rete): niente nome né "Su di te" da mostrare o modificare.
   const waiting = !!account && account.loaded === false;
@@ -325,13 +430,14 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   // 8/11 (Edoardo): nel tuo profilo niente "Su di te" e "I miei preferiti" (li vedono gli altri quando aprono il tuo
   // profilo); si cambiano dalla pagina "Profilo pubblico".
   const [pubPage, setPubPage] = useState(false);
+  const lang = useSyncExternalStore(Lang.subscribe, Lang.get, Lang.get);   // 27/12: lingua dell'app, si cambia da qui
   const [pubEdit, setPubEdit] = useState(false);
   const [pubDraft, setPubDraft] = useState(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   useBack(pubPage && !pubEdit, () => setPubPage(false));
   useBack(pubEdit && !aboutOpen, () => setPubEdit(false));
   const rows = [
-    { icon: "person", label: "Profilo pubblico", value: guest ? "Preferiti" : "Su di te e preferiti", onClick: () => setPubPage(true), chevron: true },
+    { icon: "person", label: "Profilo", value: guest ? "Preferiti e lingua" : "Su di te, preferiti e lingua", onClick: () => setPubPage(true), chevron: true },
     { icon: "bell", label: "Notifiche", onClick: onNotifiche, chevron: true },
     // 22/11 (Edoardo): NFC, un tocco tra due telefoni per entrare nella lega dell'amico (e il QR per chi non l'ha).
     // 8/11 (Edoardo): colori, suoni, vibrazioni, temi delle feste, Pit Board e promemoria in una sola voce che si apre.
@@ -370,7 +476,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
   const pick = (...ls) => ls.map(l => rows.find(r => r.label === l)).filter(Boolean);
   const igRow = ig && onOpenIg ? [{ icon: "instagram", label: "Seguici su Instagram", value: `@${ig.handle}${ig.followers != null && ig.followers !== "" ? ` · ${fmtK(ig.followers)} follower` : ""}`, onClick: onOpenIg, ig: true, chevron: true }] : [];
   const pfGroups = [
-    { title: "Il tuo account", rows: [...pick("Profilo pubblico"), ...rows.filter(r => r.wrapped), ...pick("Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },   // 6/12: il Wrapped subito sotto il Profilo pubblico
+    { title: "Il tuo account", rows: [...pick("Profilo"), ...rows.filter(r => r.wrapped), ...pick("Notifiche", "Personalizza l'app"), ...rows.filter(r => r.sub)] },   // 6/12: il Wrapped subito sotto Profilo (27/12: prima "Profilo pubblico")
     { title: "Collega e sblocca", rows: pick("Collega PC", "Codice promo") },
     { title: "Aiuto e community", rows: [...pick("Assistenza", "Invia feedback"), ...igRow, ...pick("Offrici un caffè")] },
     { title: "Informazioni", rows: pick("Info su B&T", "Privacy Policy", "Preferenze privacy annunci", "Termini e Condizioni") },
@@ -453,7 +559,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
       <div className="scrollcol" data-profile-public="" style={page}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 52 }}>
           {backBtn(() => setPubPage(false))}
-          <h1 style={{ flex: 1, margin: 0, fontFamily: F_HEAD, fontSize: 20, fontWeight: 800 }}>Profilo pubblico</h1>
+          <h1 style={{ flex: 1, margin: 0, fontFamily: F_HEAD, fontSize: 20, fontWeight: 800 }}>{Lang.t("prof.title", "Profilo")}</h1>
           {!guest && !waiting && <button className="press" data-pub-edit="" onClick={() => { setPubDraft({ ...(pubHide || {}) }); setPubEdit(true); }} style={{ display: "flex", alignItems: "center", gap: 6, height: 38, padding: "0 14px", borderRadius: 19, background: PX.key, fontFamily: F_BODY, fontSize: 14, fontWeight: 800, color: "#FACC15" }}><Icon name="edit" size={14} color="#FACC15" sw={2.2} />Modifica</button>}
         </div>
         {!guest && <p style={{ margin: "2px 0 0", fontFamily: F_BODY, fontSize: 13, fontWeight: 600, lineHeight: "18px", color: PX.muted }}>Così ti vedono gli altri quando aprono il tuo profilo dalla chat.</p>}
@@ -507,6 +613,17 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
               <span data-about-row="birth" style={{ display: "block", fontFamily: F_BODY, fontSize: 12, fontWeight: 600, color: PX.muted }}>{aboutMe && aboutMe.birthDate ? fmtBirth(aboutMe.birthDate) + " · " : aboutMe && aboutMe.birth ? aboutMe.birth + " · " : ""}Non lo vede nessuno</span>
             </span>
           </div>}
+        </div>
+        {/* 27/12 (Edoardo): la lingua dell'app si cambia qui (vale per l'account; nel Login c'è il tasto IT/EN) */}
+        <div data-pub-lang={lang} style={{ marginTop: 10, borderRadius: 18, background: PX.card, border: `1px solid ${PX.line}`, padding: "12px" }}>
+          <div id="profLang" style={{ fontFamily: F_BODY, fontSize: 14.5, fontWeight: 800 }}>{Lang.t("prof.lang", "Lingua dell'app")}</div>
+          <div role="radiogroup" aria-labelledby="profLang" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
+            {[["it", "Italiano"], ["en", "English"]].map(([l, name]) => (
+              <button key={l} type="button" className="press" role="radio" aria-checked={lang === l} lang={l} data-lang-pick={l} onClick={() => { Lang.set(l); fx.play("tick"); fx.buzz("select"); }}
+                style={{ minHeight: 44, borderRadius: 12, background: lang === l ? PX.text : PX.key, color: lang === l ? "#0B0B0C" : PX.text, fontFamily: F_BODY, fontSize: 14, fontWeight: 800 }}>{name}</button>
+            ))}
+          </div>
+          <p style={{ margin: "10px 0 0", fontFamily: F_BODY, fontSize: 12, fontWeight: 600, lineHeight: "17px", color: PX.muted }}>{Lang.t("prof.langNote", "In inglese per ora si vedono solo le parti già tradotte; il resto resta in italiano.")}</p>
         </div>
         {aboutSheet}
         {onGoNotifiche && <button className="press" onClick={onGoNotifiche} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 14, textAlign: "left", fontFamily: F_BODY, fontSize: 12.5, fontWeight: 600, lineHeight: "17px", color: PX.muted }}><Icon name="bell" size={14} color={PX.muted} />Gli avvisi su scuderia e pilota si gestiscono in Notifiche.</button>}
@@ -642,6 +759,13 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
           <Icon name="chevron" size={20} color={PF.muted} sw={2.2} />
         </button>
       </div>
+      {!guest && onExport && (
+        <button className="press" data-export-data="" onClick={onExport} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 18, background: PF.card, border: `1px solid ${PF.line}`, textAlign: "left" }}>
+          <Icon name="download" size={20} color={PF.text} />
+          <span style={{ flex: 1, fontFamily: F_BODY, fontWeight: 700, fontSize: 15, color: PF.text }}>Scarica i miei dati</span>
+          <Icon name="chevron" size={20} color={PF.muted} sw={2.2} />
+        </button>
+      )}
       {!guest && (
         <button className="press" data-delete-account="" onClick={() => setConfirmDel(true)} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", minHeight: 56, marginTop: 14, padding: "0 16px", borderRadius: 20, border: "1px solid rgba(255,24,1,.4)", textAlign: "left" }}>
           <Icon name="trash" size={20} color="#FF6B5C" />
@@ -652,7 +776,7 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
       </div>
     </ScrollFadeCol>
       {confirmDel && (
-        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.85)", zIndex: 650, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <DelTrashStage trash={trash} left={left} onUndo={undoDel} undoRef={undoRef}>
           <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 20, padding: "26px 22px 18px", maxWidth: 330, width: "100%", textAlign: "center" }}>
             <Icon name="trash" size={30} color={C.accentInk} />
             <h2 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 19, color: C.text, margin: "12px 0 8px" }}>Eliminare l'account?</h2>
@@ -665,9 +789,9 @@ function ProfiloScreen({ delVia = "password", pubHide = {}, onPubHide = null, on
             </>}
             {delErr && <p role="alert" style={{ margin: "0 0 10px", fontFamily: F_BODY, fontSize: 12, color: "#ff6b6b", lineHeight: 1.45 }}>{delErr}</p>}
             <DeleteButton busy={delBusy} done={delDone} onClick={doDelete} red={C.accent} />
-            <button className="press" onClick={() => { setConfirmDel(false); setDelPw(""); setDelErr(""); }} style={{ display: "block", width: "100%", padding: "12px 0", fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.muted }}>Annulla</button>
+            <button className="press" disabled={delBusy} onClick={() => { setConfirmDel(false); setDelPw(""); setDelErr(""); }} style={{ display: "block", width: "100%", minHeight: 44, padding: "12px 0", fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.muted }}>Annulla</button>
           </div>
-        </div>
+        </DelTrashStage>
       )}
     </>
   );

@@ -2,7 +2,7 @@
 // gli articoli salvati si vedono a piastrelle come il Garage (mattoncino, righe dispari spostate di mezza piastrella,
 // foto dell'articolo), con l'interruttore griglia/lista ricordato sul telefono. Tocca una piastrella: si apre l'articolo.
 // Uso: node test/build-test.js && node test/e2e/run112-salvati.js
-const { open, w, tapSel, tapText, login, assert, run } = require('./helpers');
+const { open, w, tapSel, tapText, login, assert, run, MY_PROFILE } = require('./helpers');
 
 const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const news = (n, image) => ({ id: 'n' + n, title: 'Notizia salvata numero ' + n, summary: 'Riassunto ' + n, category: 'NEWS', author: 'Team B&T', image, content: 'Testo della notizia ' + n + '.', published: true, date: `2026-11-0${n}T10:00:00Z` });
@@ -15,7 +15,7 @@ const SEED = saved => ({ addDocs: { ...NEWS, ...USER({ saved }) } });
 
 async function openSaved(p) {
   await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
-  await tapText(p, 'Profilo pubblico'); await w(p, 400);
+  await tapSel(p, MY_PROFILE); await w(p, 400);
   await tapText(p, 'Articoli salvati'); await w(p, 700);
 }
 const tiles = p => p.evaluate(() => [...document.querySelectorAll('[data-saved-grid] [data-saved-tile]')].map(t => {

@@ -5,7 +5,7 @@
 // Uso: node test/build-test.js && node test/e2e/run137-silenzio-feedback.js [filtro]
 const path = require('path');
 const fs = require('fs');
-const { open, w, tapSel, tapText, goTab, login, assert, run } = require('./helpers');
+const { open, w, tapSel, tapText, goTab, login, assert, run, MY_PROFILE } = require('./helpers');
 const { authorId } = require('../../src/services/compat');
 
 const SHOTS = path.join(__dirname, '..', 'logs', 'run137');
@@ -58,7 +58,7 @@ run({
     const USER = { 'users/a@b.it': { name: 'Tester', nick: 'Tester', email: 'a@b.it', about: { birth: 1999, follow: 2, fan: 'vivo', years: 5 }, app2: { favTeam: 'ferrari', favDriver: 'leclerc' } } };
     const { ctx, p, errs } = await open(b, { seed: { addDocs: USER } });
     await login(p); await tapSel(p, '[aria-label="Profilo"]'); await w(p, 600);
-    await tapText(p, 'Profilo pubblico'); await w(p, 500);
+    await tapSel(p, MY_PROFILE); await w(p, 500);
     const r = await p.evaluate(() => {
       const e = document.querySelector('[data-profile-public]');
       const av = k => { const x = e.querySelector(`[data-pub-avatar="${k}"]`); return x && { on: x.getAttribute('data-pub-avatar-on'), kids: x.children.length }; };

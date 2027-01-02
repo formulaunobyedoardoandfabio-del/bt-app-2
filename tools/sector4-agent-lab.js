@@ -136,7 +136,7 @@ for (const group of groups) {
     reviewers.push({
       id: group.key.toUpperCase() + "-" + String(i + 1).padStart(2, "0"),
       group: group.label, name: group.names[i], trait: group.traits[i % group.traits.length],
-      scenario: scenarios[(i + groups.length) % scenarios.length], score: group.score()
+      scenario: scenarios[(i + groups.indexOf(group)) % scenarios.length], score: group.score()
     });
   }
 }
@@ -161,16 +161,16 @@ if (runBrowser) {
   if (build.code === 0) {
     for (const f of selected) {
       if (browserFiles.includes(f)) execution.push(runNode(path.join("test","e2e",f)));
-      else execution.push({ name: f, code: 2, output: "Prova non presente: saltata.", error: "" });
+      else execution.push({ name: f, skip: true, code: 0, output: "Prova non presente: saltata.", error: "" });
     }
   } else {
-    execution.push({ name: "prove browser", code: 2, output: "Saltate perché la pagina test non è stata costruita.", error: "" });
+    execution.push({ name: "prove browser", skip: true, code: 0, output: "Saltate perché la pagina test non è stata costruita.", error: "" });
   }
 }
 
-const passed = execution.filter(x => x.code === 0).length;
-const failed = execution.filter(x => x.code === 1).length;
-const skipped = execution.filter(x => x.code > 1).length;
+const passed = execution.filter(x => !x.skip && x.code === 0).length;
+const failed = execution.filter(x => !x.skip && x.code !== 0).length;
+const skipped = execution.filter(x => x.skip).length;
 const avg = Math.round(reviewers.reduce((sum,p) => sum + p.score, 0) / reviewers.length);
 const date = new Date().toISOString();
 const tick = String.fromCharCode(96);
@@ -207,7 +207,7 @@ const lines = [
   "| ID | Nome | Gruppo | Profilo | Scenario | Voto |", "|---|---|---|---|---|---:|",
   ...reviewers.map(p => "| " + p.id + " | " + p.name + " | " + p.group + " | " + p.trait + " | " + p.scenario + " | " + p.score + "/100 |"),
   "", "## Risultati delle prove eseguite", "",
-  ...(execution.length ? execution.map(x => "### " + (x.code === 0 ? "PASS" : x.code === 1 ? "FAIL" : "SKIP") + " - " + x.name + "\n\n" +
+  ...(execution.length ? execution.map(x => "### " + (x.skip ? "SKIP" : x.code === 0 ? "PASS" : "FAIL") + " - " + x.name + "\n\n" +
     (x.error ? "Errore: " + x.error + "\n\n" : "") + tick + tick + tick + "text\n" + (x.output || "(nessun output)") + "\n" + tick + tick + tick) :
     ["Nessuna prova dinamica richiesta. Per eseguire i test unitari aggiungere " + tick + "--unit" + tick + "; per il piccolo gruppo di test browser aggiungere " + tick + "--browser" + tick + "."]),
   "", "## Limiti", "",

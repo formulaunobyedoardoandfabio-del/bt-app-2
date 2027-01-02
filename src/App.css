@@ -50,8 +50,14 @@
   .scrollcol{ overflow-y:auto; -webkit-overflow-scrolling:touch; scrollbar-width:thin; }
   .scrollcol::-webkit-scrollbar{ width:6px; }
   .scrollcol::-webkit-scrollbar-thumb{ background:rgba(255,255,255,.12); border-radius:6px; }
-  .press{ transition:opacity .12s ease, transform .12s ease; }
-  .press:active{ opacity:.7; transform:scale(.98); }
+  /* 30/12 (Edoardo): bottoni più vivi: premuti si stringono di più e lasciati tornano con un piccolo rimbalzo. */
+  .press{ transition:opacity .14s ease, transform .26s cubic-bezier(.3,1.6,.5,1); }
+  .press:active{ opacity:.75; transform:scale(.95); transition:opacity .06s ease, transform .07s ease-out; }
+  /* 20/12: Pit Stop, risultato e foglio delle regole compaiono in dissolvenza (partono trasparenti e 8 px più in basso,
+     al fotogramma dopo vanno al loro posto: PitResult e PitRules); la macchina si scurisce sotto il risultato. */
+  .pit-fade{ transition:opacity .2s ease-out, transform .2s ease-out; }
+  .pit-car{ transition:opacity .2s ease-out; }
+  @media (prefers-reduced-motion:reduce){ .pit-fade, .pit-car{ transition:none; animation:none; } }
   /* 30/11 (grafica "B&T: Varianti Login" di Edoardo): bottoni Google e GitHub di vetro con l'ombra colorata. Entrano dal
      basso uno dopo l'altro; un riflesso li attraversa (4 colori Google, bianco GitHub); al tocco si stacca un anello dal
      punto toccato, il bottone scende di 2 px e l'icona gira finché l'accesso non parte. Solo transform e opacity (la
@@ -317,7 +323,7 @@
     .nav-hop, .nav-ball-ico, .nav-label{ animation:none; }
     .nav-ripple{ display:none; }
   }
-  @media (prefers-reduced-motion:reduce){ .press, .toast, .live-notice{ transition:none; animation:none; } .track-dot{ animation:none !important; } .cta-shine::after{ animation:none; display:none; } .led-seq > span{ animation:none; } .abort-yellow{ animation:none; opacity:1; } .abort-shake{ animation:none; } }
+  @media (prefers-reduced-motion:reduce){ .press:active{ transform:none; } .press, .toast, .live-notice{ transition:none; animation:none; } .track-dot{ animation:none !important; } .cta-shine::after{ animation:none; display:none; } .led-seq > span{ animation:none; } .abort-yellow{ animation:none; opacity:1; } .abort-shake{ animation:none; } }
   /* 1/11: Pit Swipe. Easter egg: donuts (la carta gira, fumo), pioggia vera (gocce e tergicristallo). Solo transform e opacity. */
   .ps-donut{ animation:psdonut 1.4s cubic-bezier(.3,.1,.3,1) both; }
   @keyframes psdonut{ from{ transform:rotate(0); } to{ transform:rotate(720deg); } }
@@ -499,3 +505,9 @@
 .del-sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.16), transparent); animation: delsweep 1.4s ease-in-out infinite; pointer-events: none; }
 .del-pop { animation: delpop .35s cubic-bezier(.34,1.56,.64,1) both; }
 @media (prefers-reduced-motion: reduce) { .del-lid, .del-paper, .del-sweep, .del-pop { animation: none; } .del-paper, .del-sweep { display: none; } }
+/* 26/12 Ghost Lap a tutto schermo: entra con una dissolvenza (solo opacity), ferma con "Rimuovi animazioni". */
+@keyframes gfin { from { opacity: 0; } to { opacity: 1; } }
+.gf-in { animation: gfin .2s ease-out both; }
+.gf-ctl:focus-visible, .gf-lanes:focus-visible, .gf-brush:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.gf-ctl:disabled { opacity: 1; color: #8E8E96; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .gf-in { animation: none; } }

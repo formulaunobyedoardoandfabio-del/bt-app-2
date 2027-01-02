@@ -70,10 +70,10 @@ run({
   },
 
   async 'termini su uno schermo altissimo: se il testo non scorre, ACCETTO è subito acceso'(b) {
-    const { ctx, p, errs } = await open(b, { seed: FRESH, height: 4200 });
+    const { ctx, p, errs } = await open(b, { seed: FRESH, height: 9000 });   // 28/12: Termini più lunghi
     const fits = await p.evaluate(() => { const e = document.querySelector('[data-terms-body]'); return e.scrollHeight <= e.clientHeight + 20; });
     const btn = await termsBtn(p); await ctx.close();
-    assert(fits, 'il testo dei termini scorre anche su uno schermo alto 4200 px: la prova non serve');
+    assert(fits, 'il testo dei termini scorre anche su uno schermo alto 9000 px: la prova non serve');
     assert(btn && btn.text === '✓ ACCETTO I TERMINI E CONDIZIONI' && !btn.disabled, 'senza niente da scorrere il tasto resta spento: ' + JSON.stringify(btn));
     assert(!errs.length, errs.join(' | '));
   },
@@ -94,17 +94,17 @@ run({
     await login(p);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
     const prof = await text(p); await ctx.close();
-    assert(/Utilizzando l'app Sector 4/.test(t) && /Sector 4 non garantisce/.test(t) && /per usare Sector 4/.test(t), 'Termini senza il nome Sector 4');
+    assert(/Sector 4 è gestita da Edoardo Barettini/.test(t) && /Usando Sector 4/.test(t) && /perché Sector 4 funzioni/.test(t), 'Termini senza il nome Sector 4');
     assert(!/B&T App/.test(t + loginText + prof), 'c\'è ancora il nome vecchio "B&T App"');
     assert(/Bentornato su Sector 4/.test(loginText), 'accesso senza il nome Sector 4');
     assert(/Sector 4 è un'app non ufficiale/.test(prof), 'dicitura non ufficiale senza il nome Sector 4');
     assert(!errs.length, errs.join(' | '));
   },
 
-  async '§5 dei termini con la dicitura sui marchi F1'(b) {
+  async '§6 dei termini (28/12, prima §5) con la dicitura sui marchi F1'(b) {
     const { ctx, p, errs } = await open(b, { seed: FRESH });
     const t = await terms(p); await ctx.close();
-    const s5 = t.slice(t.indexOf('5. Contenuti e Proprietà Intellettuale'), t.indexOf('6. Condotta degli Utenti'));
+    const s5 = t.slice(t.indexOf('6. Contenuti e diritti'), t.indexOf('7. Regole della chat'));
     assert(/Sector 4 è un'app non ufficiale e non è associata in alcun modo alle società di Formula 1/.test(s5), '§5 senza la dicitura non ufficiale: ' + s5.slice(0, 300));
     assert(/marchi di Formula One Licensing B\.V\./.test(s5), '§5 senza i marchi di Formula One Licensing');
     assert(/Sector 4 non è associata nemmeno alla FIA, alle scuderie o ai piloti/.test(s5), '§5 senza FIA, scuderie e piloti');
@@ -112,12 +112,12 @@ run({
   },
 
   // 1/11: pagamenti accesi (Google Play nell'app, Stripe sul sito): la §4 dice prezzo, come si paga e come si disdice.
-  async '§4 dei termini: prezzo, Google Play nell\'app e Stripe sul sito, disdetta (pagamenti accesi dal 1/11)'(b) {
+  async '§5 dei termini (28/12, prima §4): prezzo, Google Play nell\'app e Stripe sul sito, disdetta e recesso (pagamenti accesi dal 1/11)'(b) {
     const { ctx, p, errs } = await open(b, { seed: FRESH });
     const t = await terms(p); await ctx.close();
-    const s4 = t.slice(t.indexOf('4. Abbonamento Premium'), t.indexOf('5. Contenuti e Proprietà Intellettuale'));
-    assert(/6 € a stagione/.test(s4) && /Nell'app si paga con Google Play, sul sito con Stripe/.test(s4), '§4: ' + s4);
-    assert(/si può disdire in qualsiasi momento/.test(s4) && /Google Play → Pagamenti e abbonamenti/.test(s4), '§4 senza la disdetta: ' + s4);
+    const s4 = t.slice(t.indexOf('5. Abbonamento Premium'), t.indexOf('6. Contenuti e diritti'));
+    assert(/Stagione 6 € la prima stagione/.test(s4) && /Mensile 0,99 € al mese/.test(s4) && /Nell'app si paga con Google Play, sul sito con Stripe/.test(s4), '§5: ' + s4);
+    assert(/finché non lo disdici/.test(s4) && /Google Play → Pagamenti e abbonamenti/.test(s4) && /Recedi dal contratto qui/.test(s4), '§5 senza disdetta e recesso: ' + s4);
     assert(!/non è ancora disponibile/.test(s4), '§4 dice ancora che il Premium non c\'è');
     assert(!/2,99/.test(s4), '§4 con i prezzi di un abbonamento che non c\'è');
     assert(!errs.length, errs.join(' | '));
@@ -204,7 +204,7 @@ run({
     const before = Object.values(await docs(p)).filter(d => d && d.user === 'fabio@b.it' && d.stars).length;
     await tapText(p, 'Elimina account'); await w(p, 300);
     const warn = await text(p);
-    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 1500);
+    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 1500);
     const after = Object.keys(await docs(p)).filter(k => /^shared\/bt-feedback-/.test(k)); await ctx.close();
     assert(/le segnalazioni e i feedback che hai inviato/.test(warn), 'la conferma non dice che si cancellano anche i feedback');
     assert(before === 1, 'feedback non salvato prima dell\'eliminazione');

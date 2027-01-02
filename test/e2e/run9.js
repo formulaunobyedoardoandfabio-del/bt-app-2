@@ -24,7 +24,7 @@ const SEED_20 = require('../fixtures/seed-2.0.json');
   for (const t of ['RACE', 'GARAGE', 'FANTA', 'HOME']) await tap(t, true);
   await tap('RACE', true); await sel('[data-race-chat]'); await tap('Chat Generale'); await sel('[aria-label="Opzioni messaggio di Davide S."]');
   await p.screenshot({ path: 'n2-chat-menu.png' });
-  await tap('Segnala messaggio'); await p.screenshot({ path: 'n3-segnalato.png' });
+  await tap('Segnala messaggio'); await sel('[data-report-why="spam"]'); await sel('[data-report-send]'); await p.screenshot({ path: 'n3-segnalato.png' });
   await sel('[aria-label="Indietro"]'); await p.screenshot({ path: 'n4-lista-chat.png' });
   await sel('[aria-label="Profilo"]');
   await p.evaluate(() => document.querySelectorAll('.scrollcol').forEach(s => s.scrollTop = s.scrollHeight)); await w();

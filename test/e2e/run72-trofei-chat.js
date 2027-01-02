@@ -136,7 +136,8 @@ run({
     await login(p); await openRoom(p);
     await tapSel(p, '[data-chat-author="mm2"]'); await w(p, 400);   // il messaggio senza profilo: vale il più recente che ce l'ha
     const s = await sheet(p);
-    await tapSel(p, '[data-chat-profile-report]'); await w(p, 700);
+    await tapSel(p, '[data-chat-profile-report]'); await w(p, 300);
+    await tapSel(p, '[data-report-why="offesa"]'); await tapSel(p, '[data-report-send]'); await w(p, 700);   // 28/12: si sceglie il motivo
     const msg = await toast(p), gone = await p.evaluate(() => !document.querySelector('[data-chat-profile]'));
     await tapSel(p, '[data-chat-author="gg1"]'); await w(p, 400);
     const g = await sheet(p);

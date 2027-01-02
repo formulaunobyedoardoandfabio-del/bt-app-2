@@ -6,6 +6,8 @@ Laboratorio di valutazione senza emulatori, servizi AI esterni, chiavi API, abbo
 
 Le 100 personas sono simulazioni deterministiche: 25 UI/UX, 25 F1, 25 funzionalità e 25 profili utente. Non sono persone reali e i loro voti sono indicatori euristici, non giudizi umani o output di un modello AI.
 
+Prima di lavorare su questo ramo leggi `REGOLE.md`; lo stato del lavoro è in `HANDOFF.md`, in questa cartella.
+
 ## Avvio
 
 Dalla cartella principale del repository:

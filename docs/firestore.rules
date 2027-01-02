@@ -87,7 +87,8 @@ service cloud.firestore {
     function chatItemOk(x) {
       return x is map
         && (!('txt' in x) || (x.txt is string && 500 >= x.txt.size()))
-        && (!('user' in x) || (x.user is string && 60 >= x.user.size()));
+        && (!('user' in x) || (x.user is string && 60 >= x.user.size()))
+        && (!('note' in x) || (x.note is string && 300 >= x.note.size()));
     }
     function chatWriteOk() {
       let d = request.resource.data;

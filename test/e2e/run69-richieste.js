@@ -106,9 +106,10 @@ run({
     const meter = async pw => { await p.fill('#authPw', pw); await w(p, 150); return p.evaluate(() => { const e = document.querySelector('[data-pw-strength]'); return e ? e.getAttribute('data-pw-strength') + ':' + e.innerText.trim() : null; }); };
     const r = [await meter('abc'), await meter('abcdef12'), await meter('Abcdef12!x')];
     await ctx.close();
-    assert(r[0] && r[0].startsWith('1:') && /debole/i.test(r[0]) && /8 caratteri/.test(r[0]), 'debole: ' + r[0]);
-    assert(r[1] && r[1].startsWith('2:') && /buona/i.test(r[1]), 'buona: ' + r[1]);
-    assert(r[2] && r[2].startsWith('3:') && /forte/i.test(r[2]), 'forte: ' + r[2]);
+    // 27/12: 4 barre e 5 parole (pwScore): Troppo corta, Debole, Discreta, Buona, Forte; a destra la regola
+    assert(r[0] && r[0].startsWith('0:') && /troppo corta/i.test(r[0]) && /8\+ caratteri, lettere e numeri/.test(r[0]), 'troppo corta: ' + r[0]);
+    assert(r[1] && r[1].startsWith('2:') && /discreta/i.test(r[1]), 'discreta: ' + r[1]);
+    assert(r[2] && r[2].startsWith('4:') && /forte/i.test(r[2]), 'forte: ' + r[2]);
     assert(!errs.length, errs.join(' | '));
   },
 });

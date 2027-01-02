@@ -5,7 +5,7 @@
 // Uso: node test/unit/gp-vote-api.test.js
 const assert = require('assert');
 const crypto = require('crypto');
-const { createGpVote, parseVote, DAILY } = require('../../api/gp-vote');
+const { createGpVote, parseVote, DAILY } = require('../../api/_lib/gp-vote');
 const { createGoogle } = require('../../api/_lib/pay');
 const Svc = require('../../src/services/gpvotes');
 let pass = 0, fail = 0;

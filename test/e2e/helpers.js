@@ -12,9 +12,10 @@ const NOW = '2026-10-07T10:00:00Z';
 // acceptTerms: Termini già accettati su questo telefono. Il Firebase finto lo fa da sé (tranne con freshInstall); senza
 // il finto (?nofake) lo fa questa opzione, così le prove non toccano i tasti sotto il foglio dei Termini.
 // reducedMotion: 'reduce' = il telefono con "Rimuovi animazioni" acceso (prefers-reduced-motion).
+// dsf: densità dello schermo (per esempio 1.25, come un computer con lo zoom).
 // welcome: il telefono non ha mai visto le schede di benvenuto (7/11); di serie sì, e chi non è entrato vede Accedi.
-async function open(b, { now = NOW, width = 390, height = 844, seed, query = '', routes = {}, capacitor, waitSplash = true, waitUntil = 'load', page, acceptTerms = /(^|[?&])nofake\b/.test(query), reducedMotion, init, welcome = false } = {}) {
-  const ctx = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, ...(reducedMotion ? { reducedMotion } : {}) });
+async function open(b, { now = NOW, width = 390, height = 844, seed, query = '', routes = {}, capacitor, waitSplash = true, waitUntil = 'load', page, acceptTerms = /(^|[?&])nofake\b/.test(query), reducedMotion, dsf, init, welcome = false } = {}) {
+  const ctx = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, ...(dsf ? { deviceScaleFactor: dsf } : {}), ...(reducedMotion ? { reducedMotion } : {}) });
   // 14/11: nel browser delle prove (pagine file://) ricaricando la pagina il localStorage a volte torna VUOTO, senza
   // che l'app cancelli niente (visto con run53: dopo il ricarico 0 chiavi, "bt-opens" di nuovo a 1). Era la causa delle
   // prove "ballerine" dopo un ricarico: sessione persa → schermata di accesso (run33, revisione-b), video rivisti (run53).
@@ -36,7 +37,7 @@ async function open(b, { now = NOW, width = 390, height = 844, seed, query = '',
     window.open = url => { window.__opened.push(String(url)); return null; };
     if (seed) window.__btSeed = seed;
   }, { now, seed });
-  if (acceptTerms) await ctx.addInitScript(() => { try { if (!localStorage.getItem('bt_bt-terms-accepted')) localStorage.setItem('bt_bt-terms-accepted', JSON.stringify({ ts: 1 })); } catch (e) {} });
+  if (acceptTerms) await ctx.addInitScript(() => { try { if (!localStorage.getItem('bt_bt-terms-accepted')) localStorage.setItem('bt_bt-terms-accepted', JSON.stringify({ ts: 1, v: 2 })); } catch (e) {} });
   // 19/12: niente più schede di benvenuto: `welcome` (telefono nuovo) non cambia più nulla, si apre sempre l'accesso.
   if (capacitor) await ctx.addInitScript(capacitor);   // funzione che crea window.Capacitor con plugin finti
   // OpenF1 di serie non risponde (come senza rete): le prove che lo usano mettono le loro risposte in routes, che
@@ -96,6 +97,14 @@ function patchLoginFill(p) {
     const nc = b.newContext, bnp = b.newPage;
     b.newContext = async function (...o) {
       const c = await nc.apply(this, o), np = c.newPage;
+      // 20/12: l'app sceglie la lingua dal telefono e il browser delle prove è "en-US": le prove sono scritte in italiano, quindi
+      // di serie il telefono ha scelto l'italiano (bt-lang-pref = "it"). Una prova in inglese lo cambia col suo `init`.
+      // Non dopo un ricarico che ha perso il localStorage (window.name = BTKEEP:...): lo rimette lo script di open(), che
+      // guarda se il localStorage è vuoto; scrivere qui prima lo farebbe credere pieno e la sessione andrebbe persa.
+      await c.addInitScript(() => { try { if (!String(window.name || '').startsWith('BTKEEP:') && !localStorage.getItem('bt-lang-pref')) localStorage.setItem('bt-lang-pref', 'it'); } catch (e) {} });
+      // 27/12: il banner dei cookie compare al primo avvio; di serie il telefono delle prove ha già scelto "Accetta"
+      // (come prima del banner). run168 lo toglie col suo `init` per provare il primo avvio.
+      await c.addInitScript(() => { try { if (!String(window.name || '').startsWith('BTKEEP:') && !localStorage.getItem('bt_bt-cookies')) localStorage.setItem('bt_bt-cookies', JSON.stringify({ v: 'all', at: 1 })); } catch (e) {} });
       c.newPage = async function (...x) { const pg = await np.apply(this, x); patchLoginFill(pg); return pg; };
       return c;
     };
@@ -111,6 +120,16 @@ const inner = (p, sel) => p.evaluate(s => { const e = document.querySelector(s);
 const inners = (p, sel) => p.evaluate(s => [...document.querySelectorAll(s)].map(e => e.innerText), sel);
 const count = (p, sel) => p.evaluate(s => document.querySelectorAll(s).length, sel);
 const has = (p, sel) => p.evaluate(s => !!document.querySelector(s), sel);
+
+// 27/12 (design "Pagina che finisce nel cestino"): dopo ELIMINA DEFINITIVAMENTE la finestra va nel cestino e
+// l'eliminazione vera parte 5 secondi dopo (c'è Annulla). Si aspetta che parta (o che la conferma dia errore), poi extra ms.
+async function waitDeleteWindow(p, extra = 1200) {
+  await p.waitForFunction(() => {
+    const s = document.querySelector('[data-del-stage]'), st = s && s.getAttribute('data-del-stage');
+    return !s || st === 'deleting' || (st === 'idle' && !!s.querySelector('[role="alert"]'));
+  }, null, { timeout: 15000 }).catch(() => {});
+  await p.waitForTimeout(extra);
+}
 
 async function tapText(p, txt, { exact = false, timeout = 4000, sel = 'button' } = {}) {
   const end = Date.now() + timeout;
@@ -136,6 +155,8 @@ async function tapSel(p, sel, timeout = 4000) {
   }
   throw new Error(`elemento non trovato: ${sel}`);
 }
+// 27/12: la pagina col tifo, Su di te e la lingua (prima la voce si chiamava "Profilo pubblico").
+const MY_PROFILE = '[data-profile-row="Profilo"] button';
 const goTab = async (p, t) => { await tapText(p, t, { exact: true }); await w(p, 400); };
 
 async function login(p, { email = 'a@b.it', pw = 'x' } = {}) {
@@ -230,4 +251,9 @@ function fakePlayVerify({ email = 'a@b.it', until = Date.parse('2027-12-31T00:00
   return { calls, routes };
 }
 
-module.exports = { EXE, PAGE, NOW, open, w, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi, fakePlayVerify };
+// 27/12: per pubblicare una notizia dal Pannello Admin servono almeno 1000 caratteri nel contenuto. longBody(testo)
+// allunga un testo di prova oltre quel minimo (il testo dato resta all'inizio); fillBody lo scrive nel modulo.
+const longBody = (start = 'Testo della notizia.') => { let s = start; while (Array.from(s).length < 1100) s += ' Altre righe di prova per arrivare ai mille caratteri della notizia.'; return s; };
+const fillBody = (p, start) => p.fill('#adText', longBody(start));
+
+module.exports = { MY_PROFILE, EXE, PAGE, NOW, open, w, waitDeleteWindow, text, norm, inner, inners, count, has, tapText, tapSel, goTab, login, openAdmin, enterAdminCode, pickDriver, skipTour, assert, run, rivedi, fakePlayVerify, longBody, fillBody };

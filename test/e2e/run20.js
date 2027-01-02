@@ -3,6 +3,7 @@
 // Uso: bash rtest/build.sh && node rtest/run20.js [filtro]      (PAGE=real.html per React vero)
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
 require('./helpers');   // 5/12 (Login nuovo): apre "Continua con email" prima di riempire i campi dell'accesso
+const { fillBody } = require('./helpers');
 // Le notizie, le previsioni, i video e il calendario d'esempio della 2.0 ora stanno su Firebase (Task 6): il Firebase
 // finto parte con quei documenti, così le prove li ritrovano.
 const SEED_20 = require('../fixtures/seed-2.0.json');
@@ -223,7 +224,7 @@ const tests = {
   async 'notizia: toccando la foto a schermo intero si apre grande e si ingrandisce'(b) {
     const { ctx, p, errs } = await open(b); await login(p);
     await openAdmin(p, 'NEWS'); await p.fill('#adTitle', 'Foto da ingrandire'); await p.setInputFiles('#adImg', __dirname + '/fixtures/panorama.png'); await w(p, 900);
-    await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
+    await fillBody(p, 'Testo della notizia.'); await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
     await tapSel(p, '[data-featured]'); await w(p, 400);
     await tapSel(p, 'img[data-article-img]'); await w(p, 300);
     const zoom = () => p.evaluate(() => { const e = document.querySelector('[data-image-viewer] [data-zoom]'); return e ? +e.getAttribute('data-zoom') : null; });

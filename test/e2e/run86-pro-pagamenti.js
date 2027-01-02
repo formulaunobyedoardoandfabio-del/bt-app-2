@@ -3,7 +3,7 @@
 // a coffee". Poi: un video sblocca tutte le funzioni Pro (non le notizie: una per video); nell'app Google Play, sul sito
 // Stripe.
 // Uso: node test/build-test.js && node test/e2e/run86-pro-pagamenti.js [filtro]
-const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, fakePlayVerify, NOW } = require('./helpers');
+const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, fakePlayVerify, NOW, fillBody } = require('./helpers');
 
 // Telefono finto (APK): AdMob con gli annunci con premio (reward: 'ok', 'skip', 'nofill') e Google Play (NativePurchases)
 // con l'abbonamento attivo o no (owned) e gli acquisti registrati in window.__buys.
@@ -123,7 +123,7 @@ run({
     await openAdmin(p, 'NEWS');
     await p.fill('#adTitle', 'Notizia per i Premium');
     await tapSel(p, '[data-news-premium] [role="switch"]'); await w(p, 200);
-    await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 900);
+    await fillBody(p, 'Testo della notizia.'); await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 900);
     const list = await doc(p, 'shared/bt-news');
     await ctx.close();
     const a = ((list && list.__arr) || []).find(x => x.title === 'Notizia per i Premium');

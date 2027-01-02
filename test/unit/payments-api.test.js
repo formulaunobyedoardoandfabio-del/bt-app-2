@@ -96,7 +96,7 @@ t('checkout: caffè anche senza email (offerta), Premium senza email no, chiavi 
   const h = createCheckout({ fetchImpl, env });
   let res = fakeRes(); await h({ method: 'POST', body: { kind: 'coffee' } }, res);
   const q = new URLSearchParams(calls[0]);
-  assert.ok(res.statusCode === 200 && q.get('mode') === 'payment' && q.get('submit_type') === 'donate' && q.get('line_items[0][price]') === 'price_caffe' && !q.get('customer_email'));
+  assert.ok(res.statusCode === 200 && q.get('mode') === 'payment' && q.get('submit_type') === 'pay' /* 28/12: pagamento volontario, non una donazione a un ente */ && q.get('line_items[0][price]') === 'price_caffe' && !q.get('customer_email'));
   res = fakeRes(); await h({ method: 'POST', body: { kind: 'premium', email: 'non-una-mail' } }, res);
   assert.strictEqual(res.statusCode, 400); assert.strictEqual(res.json().reason, 'email');
   res = fakeRes(); await h({ method: 'POST', body: { kind: 'altro' } }, res);

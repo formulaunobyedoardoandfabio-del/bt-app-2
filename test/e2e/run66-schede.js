@@ -87,15 +87,21 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
-  async 'swipe su una notizia: salva o nasconde, la scheda non cambia'(b) {
+  async 'swipe su una notizia: salva o nasconde, la scheda non cambia'(b) {   // 30/12 (Edoardo): invertito, a sinistra nasconde, a destra salva
     const { ctx, p, errs } = await open(b, { seed: { addDocs: NEWS } }); await login(p);
     const at = await centerOf(p, '[data-news-item="due"]');
     await drag(p, at, -200);
     const t = await activeTab(p);
     const fx = await p.evaluate(() => { const f = document.querySelector('[data-news-row="due"] [data-swipe-fx]'); return f ? f.getAttribute('data-swipe-fx') : null; });
+    await w(p, 1600);
+    const at2 = await centerOf(p, '[data-news-item]');
+    await drag(p, at2, 200);
+    const t2 = await activeTab(p);
+    const fx2 = await p.evaluate(() => { const f = document.querySelector('[data-news-row] [data-swipe-fx]'); return f ? f.getAttribute('data-swipe-fx') : null; });
     await ctx.close();
-    assert(t === 'home', 'swipe sulla notizia: la scheda è cambiata in ' + t);
-    assert(fx === 'smoke', 'la notizia non si nasconde: ' + fx);
+    assert(t === 'home' && t2 === 'home', 'swipe sulla notizia: la scheda è cambiata in ' + t + '/' + t2);
+    assert(fx === 'crumple', 'a sinistra la notizia non si nasconde: ' + fx);
+    assert(fx2 === 'gun', 'a destra la notizia non si salva: ' + fx2);
     assert(!errs.length, errs.join(' | '));
   },
 

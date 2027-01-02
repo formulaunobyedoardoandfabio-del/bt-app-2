@@ -17,10 +17,10 @@ import { C, DRIVERS, F_BODY, F_HEAD, Icon, PitDialView, SubHeader, alpha, dialPl
 const replayName = (code, d) => (d && d.name) || ((DRIVERS.find(x => driverCode(x) === code) || {}).full) || code;
 const replayColor = team => (teamById(team) || {}).color || "#8E8E96";
 const REPLAY_FLAG = { sc: "SAFETY CAR", vsc: "VIRTUAL SAFETY CAR", red: "BANDIERA ROSSA" };
-function RaceReplay({ race, title, onBack }) {
+function RaceReplay({ race, title, onBack, autoPlay = false }) {
   const frames = useMemo(() => BtReplay.frames(race), [race]);
   const L = frames.length;
-  const [lap, setLap] = useState(1), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1);
+  const [lap, setLap] = useState(1), [playing, setPlaying] = useState(!!autoPlay), [speed, setSpeed] = useState(1);   // 30/12: da "Rivedi" parte da solo
   useEffect(() => {
     if (!playing) return undefined;
     if (lap >= L) { setPlaying(false); return undefined; }
@@ -57,7 +57,7 @@ function RaceReplay({ race, title, onBack }) {
       <div style={{ padding: "10px 16px 14px", flexShrink: 0 }}>
         <input type="range" data-replay-slider="" aria-label="Giro" min={1} max={L} value={lap} onChange={e => { setLap(Math.max(1, Math.min(L, +e.target.value || 1))); setPlaying(false); }} style={{ width: "100%", accentColor: C.accent }} />
         <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-          <button type="button" className="press" data-replay-play="" onClick={() => { if (lap >= L) setLap(1); setPlaying(v => !v); fx.play("tick"); }} style={{ ...btn, flex: 1, background: C.accent, border: "none", color: "#fff" }}>{playing ? "Pausa" : lap >= L ? "Da capo" : "Play"}</button>
+          <button type="button" className="press" data-replay-play="" aria-pressed={playing} onClick={() => { if (lap >= L) setLap(1); setPlaying(v => !v); fx.play("tick"); }} style={{ ...btn, flex: 1, background: C.accent, border: "none", color: "#fff" }}>{playing ? "Pausa" : lap >= L ? "Da capo" : "Play"}</button>
           <button type="button" className="press" data-replay-speed="" aria-label={`Velocità ×${speed}: tocca per cambiarla`} onClick={() => setSpeed(v => (v === 1 ? 4 : v === 4 ? 10 : 1))} style={btn}>×{speed}</button>
           <button type="button" className="press" data-replay-end="" onClick={() => { setPlaying(false); setLap(L); }} style={btn}>Fine</button>
         </div>
@@ -112,10 +112,10 @@ function RaceTraceView({ tr, sel, top }) {
   );
 }
 
-function MapReplay({ file, title, onBack }) {
+function MapReplay({ file, title, onBack, autoPlay = false }) {
   const rep = useMemo(() => TrackReplay.decode(file), [file]);
   const tMin = rep ? rep.start : 0, tMax = rep ? rep.start + rep.drivers[0].prog.length - 1 : 0;
-  const [t, setT] = useState(tMin), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(10);
+  const [t, setT] = useState(tMin), [playing, setPlaying] = useState(!!autoPlay), [speed, setSpeed] = useState(10);   // 30/12: da "Rivedi" parte da solo
   const [sel, setSel] = useState(null), [mode, setMode] = useState("gap"), [view, setView] = useState("map");
   const tRef = useRef(tMin), cars = useRef({}), lastUi = useRef(0);
   // quadrante dei box: le sue auto si muovono nello stesso ciclo della mappa; vista e pilota scelto letti dai ref
@@ -212,7 +212,7 @@ function MapReplay({ file, title, onBack }) {
         </div>}
         <input type="range" data-map-slider="" aria-label="Momento della gara" min={tMin} max={tMax} step={1} value={Math.round(t)} onChange={e => { setPlaying(false); seek(+e.target.value); }} style={{ width: "100%", marginTop: 4, accentColor: C.accent }} />
         <div style={{ display: "flex", gap: 8 }}>
-          <button type="button" className="press" data-map-play="" onClick={() => { if (tRef.current >= tMax) seek(tMin); setPlaying(v => !v); fx.play("tick"); }} style={{ ...btn, flex: 1, background: C.accent, border: "none", color: "#fff" }}>{playing ? "Pausa" : t >= tMax ? "Da capo" : "Play"}</button>
+          <button type="button" className="press" data-map-play="" aria-pressed={playing} onClick={() => { if (tRef.current >= tMax) seek(tMin); setPlaying(v => !v); fx.play("tick"); }} style={{ ...btn, flex: 1, background: C.accent, border: "none", color: "#fff" }}>{playing ? "Pausa" : t >= tMax ? "Da capo" : "Play"}</button>
           <button type="button" className="press" data-map-speed="" aria-label={`Velocità ×${speed}: tocca per cambiarla`} onClick={() => setSpeed(v => MAP_SPEEDS[(MAP_SPEEDS.indexOf(v) + 1) % MAP_SPEEDS.length])} style={btn}>×{speed}</button>
           <button type="button" className="press" data-map-mode="" aria-label={mode === "gap" ? "Distacco dal primo: tocca per quello da chi sta davanti" : "Distacco da chi sta davanti: tocca per quello dal primo"} onClick={() => setMode(m => (m === "gap" ? "int" : "gap"))} style={btn}>{mode === "gap" ? "Dal 1°" : "Davanti"}</button>
         </div>
@@ -245,6 +245,9 @@ function ArchiveScreenNow({ archive, weekend, calendar = [], initRound = null, o
   // 22/11: dalla notifica della gara si apre quella gara (se i suoi dati sono già arrivati) e subito il suo replay
   const initPick = initRound ? now26.find(r => Number(r.round) === Number(initRound)) || null : null;
   const autoOpen = useRef(!!initPick);
+  // 30/12 (Edoardo): aperto da "Rivedi" della scheda pilota (o dalla notifica) il replay parte già; tornando indietro e
+  // riaprendolo a mano parte fermo come sempre.
+  const [autoPlay, setAutoPlay] = useState(!!initPick);
   const [pick, setPick] = useState(initPick), [replay, setReplay] = useState(false);   // false | "laps" | "map"
   const [rlist, setRlist] = useState(null), [mapFile, setMapFile] = useState({ status: "idle", file: null });
   useEffect(() => { let on = true; archive.index().then(list => { if (on) setYears((list || []).filter(y => y.year < 2026)); }); return () => { on = false; }; }, []);
@@ -272,9 +275,9 @@ function ArchiveScreenNow({ archive, weekend, calendar = [], initRound = null, o
     autoOpen.current = false;
     if (rinfo) openMap(); else setReplay("laps");
   }, [rlist, pick]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (pick && replay === "laps") return <RaceReplay race={pick} title={label(pick)} onBack={() => setReplay(false)} />;
+  if (pick && replay === "laps") return <RaceReplay race={pick} title={label(pick)} autoPlay={autoPlay} onBack={() => { setAutoPlay(false); setReplay(false); }} />;
   if (pick && replay === "map") {
-    if (mapFile.status === "ok") return <MapReplay file={mapFile.file} title={label(pick)} onBack={() => setReplay(false)} />;
+    if (mapFile.status === "ok") return <MapReplay file={mapFile.file} title={label(pick)} autoPlay={autoPlay} onBack={() => { setAutoPlay(false); setReplay(false); }} />;
     return (
       <div data-map-loading="" style={{ height: "100%" }}>
         <SubHeader title={label(pick)} onBack={() => setReplay(false)} />

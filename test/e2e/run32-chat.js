@@ -57,7 +57,8 @@ run({
     const { ctx, p, errs } = await open(b, { seed }); await login(p);
     await openRoom(p);
     await tapSel(p, '[aria-label="Opzioni messaggio di Marco"]'); await w(p, 300);
-    await tapText(p, 'Segnala'); await w(p, 600);
+    await tapText(p, 'Segnala'); await w(p, 300);
+    await tapSel(p, '[data-report-why="offesa"]'); await tapSel(p, '[data-report-send]'); await w(p, 600);   // 28/12: si sceglie il motivo
     const msg = await toast(p);
     await tapSel(p, '[aria-label="Indietro"]').catch(() => {}); await w(p, 300);
     await goTab(p, 'HOME').catch(() => {});
@@ -178,7 +179,7 @@ run({
     await goTab(p, 'HOME').catch(() => {});
     await tapSel(p, '[aria-label="Profilo"]'); await w(p, 400);
     await tapText(p, 'Elimina account'); await w(p, 300);
-    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await w(p, 1500);
+    await p.fill('#delPw', 'abcdef12'); await tapText(p, 'ELIMINA DEFINITIVAMENTE'); await require('./helpers').waitDeleteWindow(p, 1500);
     const room = await doc(p, 'shared/bt-chat-generale'); await ctx.close();
     assert(room && !room.__arr.some(m => m.txt === 'Messaggio di Fabio'), 'il messaggio dell\'account eliminato è ancora in chat');
     assert(!errs.length, errs.join(' | '));

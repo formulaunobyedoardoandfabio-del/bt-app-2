@@ -17,6 +17,7 @@ const T = require("../logic/trophies");
 const SC = require("../logic/secret-codes");   // 15/11: codici del terminale aggiunti dall'admin
 const PR = require("../logic/promo");   // 21/11: codici promo da 6 cifre
 const FT = require("../logic/fanta-tips");   // 19/12: consigli Fanta scritti dall'admin
+const NI = require("../logic/news-i18n");   // 20/12: notizie tradotte in inglese dal server (api/news-translate.js)
 const SL = require("../logic/sale");    // 25/11: sconto del Premium da Firebase
 
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
@@ -64,6 +65,7 @@ const SHARED_DOCS = {
   "bt-ig-config": { handle: "bt_formula1", followers: null, posts: null, videos: [] },
   "bt-highlights": [],
   "bt-fantatips": { races: {} },
+  "bt-news-en": { items: {} },            // 20/12: notizie tradotte in inglese, le scrive solo il server (api/news-translate.js)
   "bt-silly-official": {},
   "bt-predictions": predictionsToStore(F1.HISTORY_QUESTIONS),   // solo le domande di storia h1-h4
   "bt-home-poll": null,                   // riquadro del sondaggio nascosto
@@ -108,6 +110,8 @@ const KINDS = {
   ig: { docs: ["bt-ig-config"], from: d => C.igFromStore(d["bt-ig-config"]), to: v => ({ "bt-ig-config": C.igToStore(v) }) },
   highlights: { docs: ["bt-highlights"], from: d => list(d["bt-highlights"]), to: v => ({ "bt-highlights": list(v) }) },
   fantatips: { docs: ["bt-fantatips"], from: d => FT.cleanTips(d["bt-fantatips"]), to: v => ({ "bt-fantatips": FT.cleanTips(v) }) },
+  // 20/12: { <id notizia>: { h, title, excerpt, body } }; lazy: si legge solo con l'app in inglese. Nessun to: non lo scrive l'app.
+  newsEn: { docs: ["bt-news-en"], lazy: true, from: d => NI.cleanItems(d["bt-news-en"]) },
   silly: { docs: ["bt-silly-official"], from: d => obj(d["bt-silly-official"]), to: v => ({ "bt-silly-official": obj(v) }) },
   predictions: { docs: ["bt-predictions"], from: d => predictionsFromStore(d["bt-predictions"]), to: v => ({ "bt-predictions": predictionsToStore(v) }) },
   homePoll: { docs: ["bt-home-poll"], from: d => (isObj(d["bt-home-poll"]) && Array.isArray(d["bt-home-poll"].options) ? d["bt-home-poll"] : null), to: v => ({ "bt-home-poll": isObj(v) ? v : null }) },
@@ -140,7 +144,8 @@ const eagerKinds = () => Object.keys(KINDS).filter(k => !KINDS[k].lazy);
 // Tappa 3: colori dell'app (theme), suoni e vibrazioni (sounds, haptics), casco (helmet), notizie nascoste (hidden).
 // 24/10: Premium dell'anteprima (premium = { sub, trial }): prima restava solo in memoria e chiudendo l'app spariva.
 const USER_KEYS = ["saved", "favTeam", "favDriver", "notifPrefs", "votes", "squad", "squadBase", "freeTransfers", "predAnswers", "sillyPreds", "stratPreds", "pitBest", "wxGuess", "ratings", "dotd", "notifSeenAt",
-  "theme", "sounds", "haptics", "helmet", "hidden", "trophies", "premium", "squadLog", "leagues", "holidays", "swipe", "autoLeagues", "promo", "pubHide", "look"];   // 22/11: look = icona e avvio   // 1/11: Pit Swipe (gusti, mazzo, serie, missioni, easter egg)   // 31/10: temi delle feste   // 31/10: FantaF1 vero
+  "theme", "sounds", "haptics", "helmet", "hidden", "trophies", "premium", "squadLog", "leagues", "holidays", "swipe", "autoLeagues", "promo", "pubHide", "look", "lang"];   // 27/12: lang = lingua dell'app ("auto", "it", "en")
+   // 22/11: look = icona e avvio   // 1/11: Pit Swipe (gusti, mazzo, serie, missioni, easter egg)   // 31/10: temi delle feste   // 31/10: FantaF1 vero
 const USER_SAVE_MS = 800;
 const pickUser = v => { const out = {}; if (isObj(v)) USER_KEYS.forEach(k => { if (v[k] !== undefined) out[k] = v[k]; }); return out; };
 // 13/12 (QA 19): lo stesso account su due telefoni. Ogni chiave si salva intera, quindi vince l'ultimo che salva e quello

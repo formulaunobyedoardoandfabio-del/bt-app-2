@@ -128,6 +128,24 @@ t('eliminazione account: cleanupFor toglie solo i feedback con user == email', a
   assert.deepStrictEqual(left, ['shared/bt-altro', 'shared/bt-feedback-old2']);
 });
 
+// 28/12 (art. 54-bis Codice del consumo): il recesso dal Premium arriva all'admin come feedback "recesso".
+t('recesso: shared/bt-feedback-<id> con kind "recesso", ordine e scadenza dei 14 giorni', async () => {
+  const c = ctx();
+  const out = await c.fb.sendWithdraw({ email: 'a@b.it', source: 'play', plan: 'season', orderId: 'GPA.1234', price: '6 €', since: NOW - 3 * 86400000 });
+  const all = c.feedbacks();
+  assert.strictEqual(all.length, 1);
+  const d = all[0][1];
+  assert.strictEqual(d.kind, 'recesso');
+  assert.strictEqual(d.user, 'a@b.it');
+  assert.strictEqual(d.orderId, 'GPA.1234');
+  assert.strictEqual(d.t, NOW);
+  assert.ok(/RECESSO dal Premium \(Google Play, season\)/.test(d.msg) && /14 giorni/.test(d.msg), d.msg);
+  assert.strictEqual(out.id, d.id);
+  await assert.rejects(c.fb.sendWithdraw({ source: 'play' }), e => e.code === 'msg');
+  c.fake.offline = true;
+  await assert.rejects(c.fb.sendWithdraw({ email: 'a@b.it', source: 'stripe' }), e => e.code === 'offline');
+});
+
 (async () => {
   const filter = process.argv[2] ? new RegExp(process.argv[2], 'i') : null;
   for (const [name, fn] of tests) {

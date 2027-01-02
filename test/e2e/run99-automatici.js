@@ -107,10 +107,10 @@ run({
     const { ctx, p, errs } = await open(b, { now: '2026-10-06T10:00:00Z', seed: { ...SEED, pro: true }, routes: j16 }); await login(p); await w(p, 1500);
     await tapSel(p, '[aria-label="Notifiche"]'); await w(p, 700);
     await tapSel(p, '[data-notif-action="res:race:16"]'); await w(p, 1500);
-    const r = await p.evaluate(() => ({ replay: !!document.querySelector('[data-race-replay], [data-map-replay]'), archive: !!document.querySelector('[data-archive]') }));
+    const r = await p.evaluate(() => ({ replay: !!document.querySelector('[data-race-replay], [data-map-replay]'), archive: !!document.querySelector('[data-archive]'), playing: !!document.querySelector('[data-replay-play][aria-pressed="true"], [data-map-play][aria-pressed="true"]') }));
     await p.screenshot({ path: '/tmp/bt/run99-replay.png' });
     await ctx.close();
-    assert(r.replay, 'il Replay della gara è aperto: ' + JSON.stringify(r));
+    assert(r.replay && r.playing, 'il Replay della gara è aperto e già partito (30/12): ' + JSON.stringify(r));
     assert(!errs.length, errs.join(' | '));
   },
 

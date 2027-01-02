@@ -1,6 +1,7 @@
 // Sector 4 (la B&T App 2.0). Generato una volta da tools/port-2.0.js (anteprima 2.0, app-preview/index.html, versione 25);
 // da qui in avanti è il sorgente vero e si modifica a mano.
-import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, lazy, Suspense } from "react";
+import { createPortal } from "react-dom";   // 26/12: Ghost Lap a tutto schermo sopra a tutta l'app
 import "./App.css";
 import CIRCUITS from "./data/circuits.json";
 import CIRCUIT_INFO from "./data/circuit-info.json";
@@ -25,7 +26,7 @@ import BtContagiri from "./logic/contagiri";   // 21/11: contagiri circolare nel
 import PairLogic from "./logic/pair";   // 21/11: Collega PC (pair/<codice>)
 import QR from "./logic/qr";   // 21/11: QR del PC, senza librerie
 import Invite from "./logic/invite";   // 22/11: inviti in lega (QR, link, NFC)
-import { LiveOrb, TypeText, VanishCanvas, RollingText } from "./ui/effetti";
+import { LiveOrb, TypeText, VanishCanvas, RollingText, ReadAlong } from "./ui/effetti";
 import { AppGuide, EnzoChat, EnzoFace, DuoGuide, FlashSpot } from "./ui/guida";
 import { LoginTrack, LOGIN_ART } from "./ui/loginArt";
 import { createArchive } from "./services/archive";
@@ -44,7 +45,7 @@ import F1 from "./data/f1-2026";
 import AppData from "./services/appdata";
 import Compat from "./services/compat";
 import EnzoBrain from "./logic/enzo-brain";
-import { createAccount, createDeleteServer, MESSAGES as ACCOUNT_MSG, messageOf, pwStrength } from "./services/account";
+import { createAccount, createDeleteServer, MESSAGES as ACCOUNT_MSG, messageOf, pwScore } from "./services/account";
 import { createChat, CHAT_MSG, ROOM_IDS, nextPollDelay } from "./services/chat";
 import { createFeedback, FEEDBACK_CATS, FEEDBACK_WHERE, FEEDBACK_MSG, APP_VERSION } from "./services/feedback";
 import { createLettera } from "./services/lettera";
@@ -84,6 +85,11 @@ import SecretCodes from "./logic/secret-codes";
 import TerminalRun from "./logic/terminal-run";
 const { createTerminal } = TerminalRun;
 import AutoNews from "./logic/auto-news";
+import Lang from "./logic/lang";   // 20/12: lingua it/en (Login, pagina articolo, Notizie)
+import Motion from "./logic/motion";   // 27/12: molle delle animazioni (barre della password, spina della rete)
+import { PaperBall, BinGlyph, UndoGlyph } from "./ui/cestino";   // 27/12: cestino, pallina e Annulla (designs "Cestino animato")
+import NewsI18n from "./logic/news-i18n";
+import { createNewsTranslate } from "./services/news-translate";   // 20/12: notizie in inglese (api/news-translate.js)
 import FantaPrices from "./logic/fanta-prices";
 import { createHighlights } from "./services/highlights";
 import HalfW from "./logic/halfway";
@@ -92,6 +98,9 @@ import { eventsLeft as champEventsLeft } from "./logic/champ-calc";
 import { TpConfetti } from "./profilo/TrofeiPage";
 import CopertinaGP, { hasCover } from "./ui/CopertinaGP";   // 1/12: copertine dei GP nella prossima gara
 import FantaSeason from "./logic/fanta-season";
+import DeltaP from "./logic/delta-points";
+import Seasonal from "./config/seasonalModules";
+import DeltaPoints from "./fanta/DeltaPoints";
 import { createWrappedTrack } from "./services/wrapped-track";
 import { buildWrapped, editionNow } from "./logic/wrapped";
 import * as FantaTips from "./logic/fanta-tips";   // 19/12: Aiuti Fanta automatici + quelli dell'admin
@@ -238,7 +247,8 @@ const F_BODY = "'Work Sans', sans-serif";
 /* ── PLAY STORE: privacy, contatti, dicitura F1, Premium (come nell'app vera) ── */
 // Pagine pubbliche richieste da Google Play (privacy policy ed eliminazione account).
 const SITE_URL = "https://formulaunobyedoardoandfabio-del.github.io/bt-app-flutter";
-const PRIVACY_URL = SITE_URL + "/privacy.html";
+// 28/12: la privacy di Sector 4 (public/privacy.html). Prima apriva quella della vecchia B&T App (bt-app-flutter).
+const PRIVACY_URL = "https://bt-app-2.vercel.app/privacy.html";
 const CONTACT_EMAIL = "bt.formula1@gmail.com";
 const APP_NAME = "Sector 4";   // nome dell'app (dal 10/10/2026); B&T resta il nome della squadra di Edoardo e Fabio
 const F1_DISCLAIMER = APP_NAME + " è un'app non ufficiale e non è associata in alcun modo alle società di Formula 1. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX e i marchi correlati sono marchi di Formula One Licensing B.V.";
@@ -536,7 +546,21 @@ const FACE_HAIR_PATH = {
   mullet: "M32.5 44 C31 26 41 19.5 50 19.5 C59 19.5 69 26 67.5 44 C65 34 59 30.5 50 30.5 C41 30.5 35 34 32.5 44 Z",
   mossi: "M31 47 C28 24 40 17 51 17.5 C63 18 72 26 69 46 C66 33 59 29 49 30 C42 30.5 35 36 31 47 Z",
 };
-function DriverFace({ d, size = 40 }) {
+// 27/12 (Edoardo: "queste sono le nuove foto da mettere in tutte le sezioni dove c'è il pilota"): i ritratti 3D fatti da
+// lui, scontornati, in public/piloti: <id>.webp = volto quadrato (256 px), <id>-busto.webp = mezzo busto (scheda del
+// pilota). Chi non ha ancora il ritratto (Ocon) e una foto che non si carica restano col disegno di prima.
+const DRIVER_PHOTOS = new Set("russell antonelli verstappen hadjar norris piastri leclerc hamilton alonso stroll gasly colapinto albon sainz lawson lindblad bearman hulkenberg bortoleto perez bottas".split(" "));
+const photoGone = new Set();
+const BUST_FADE = "linear-gradient(90deg, transparent 0, #000 18%)";   // in molte foto il braccio è tagliato dritto dal bordo: sfuma
+const hasPhoto = id => DRIVER_PHOTOS.has(id) && !photoGone.has(id);
+function DriverFace({ d, size = 40, bust = false }) {
+  const [, redraw] = useState(0);
+  if (!hasPhoto(d.id)) return <DriverDrawing d={d} size={bust ? 168 : size} />;
+  return <img key={d.id} data-face={d.id} data-face-photo={bust ? "busto" : "volto"} src={`piloti/${d.id}${bust ? "-busto" : ""}.webp`} alt="" draggable={false} decoding="async"
+    onError={() => { photoGone.add(d.id); redraw(n => n + 1); }}
+    style={bust ? { display: "block", height: size, width: "auto", WebkitMaskImage: BUST_FADE, maskImage: BUST_FADE } : { display: "block", width: size, height: size, objectFit: "cover" }} />;
+}
+function DriverDrawing({ d, size = 40 }) {
   const [skin, hair, cut, beard] = looksOf(d), sk = FACE_SKIN[skin] || FACE_SKIN.chiara, hc = FACE_HAIR[hair] || FACE_HAIR.castano;
   const shade = "rgba(0,0,0,.14)", ink = "#1D1512";
   return (
@@ -586,6 +610,10 @@ const CIRCUIT_TAG_COLOR = "#27D8C8";
 // testati in rtest/weekend.test.js. Dati veri di prove libere, qualifiche e gare 2026: app-preview/real-weekend.js.
 // Ora di adesso (i test possono fissarla con window.__btNow per provare chiusure e conti alla rovescia).
 const nowMs = () => (typeof window !== "undefined" && window.__btNow) || Date.now();
+// 20/12 (Edoardo: "traduci inizialmente in auto per le Notizie e per la schermata Login SignUp"): tl("chiave", "testo italiano", { segnaposto })
+// dà il testo nella lingua di adesso (src/logic/lang.js; l'inglese è in src/logic/i18n-en.js); useLang() fa ridisegnare chi lo usa quando la lingua cambia.
+const tl = Lang.t;
+const useLang = () => useSyncExternalStore(Lang.subscribe, Lang.get, Lang.get);
 const trackCache = {};
 const trackOf = id => id && CIRCUITS[id] ? (trackCache[id] || (trackCache[id] = LiveSim.buildTrack(CIRCUITS[id]))) : null;
 const fmtKm = v => v.toFixed(3).replace(".", ",") + " km";
@@ -648,7 +676,7 @@ const Billing = createBilling({ plugin: () => (isNativeApp() ? capPlugin("Native
 // 14/11 (Prompt 1, minori): meno di 18 anni secondo "Su di te" → annunci non personalizzati (src/services/ads.js).
 // Con solo l'anno di nascita, chi compie 18 anni quest'anno conta ancora come minore (prudenza). Ospite: età non nota.
 let adsMinor = false;
-const Ads = createAds({ plugin: adMobPlugin, test: () => ADMOB_TEST || adsTestForAdmin, now: nowMs, onBanner: h => adBannerBus.set(h), minor: () => adsMinor });
+const Ads = createAds({ plugin: adMobPlugin, test: () => ADMOB_TEST || adsTestForAdmin, now: nowMs, onBanner: h => adBannerBus.set(h), minor: () => adsMinor, npa: () => !consentAll() });   // 27/12: senza "Accetta" ai cookie, annunci non personalizzati
 // Una finestra aperta sopra l'app (role="dialog", aria-modal o un livello a tutto schermo): il banner nativo, disegnato
 // da Android sopra la pagina, coprirebbe i suoi tasti. Solo nell'APK (on).
 const overlayOpen = () => [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], [style*="inset: 0"]')]
@@ -931,6 +959,8 @@ const TABS = [
   { id: "race", label: "Race", icon: "flag" },
 ];
 const TAB_IDS = TABS.map(t => t.id);
+const NOTIF_GONE_KEY = "bt-notif-gone";
+const installTapSlop = () => { document.addEventListener("click", onSlopClick, true); return () => document.removeEventListener("click", onSlopClick, true); };
 // G29: un gesto che parte da qui è dell'elemento, non dello swipe tra le schede: data-swipe-own (notizie, manettini,
 // grafici da scorrere…), campi di testo, cursori e righe che scorrono davvero di lato.
 function ownGesture(el, root) {
@@ -1038,6 +1068,37 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false,
   };
   const holdMove = e => { const h = hold.current; if (h.on && Math.hypot(e.clientX - h.x, e.clientY - h.y) > MENU_SLOP) holdCancel(); };   // 15/11: tre tocchi sulla scheda dove sei già → pallino rosso
   const idx = Math.max(0, TAB_IDS.indexOf(active)), cur = TABS[idx];
+  // 30/12 (Edoardo): il pallino rosso si tiene premuto e si trascina: segue il dito lungo la barra e, lasciandolo sopra
+  // un'altra scheda, si va lì (vibrazione a ogni scheda attraversata). Usa --nav-drag e .dragging come lo swipe della pagina.
+  const drag = useRef(null);
+  const ballDown = (e, id) => {
+    if (id !== active || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const nav = e.currentTarget.closest("nav"), bar = e.currentTarget.parentElement;
+    if (!nav || !bar) return;
+    drag.current = { x: e.clientX, pid: e.pointerId, el: e.currentTarget, nav, w: bar.getBoundingClientRect().width / TABS.length, on: false, at: idx };
+  };
+  const ballMove = e => {
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.x;
+    if (!d.on) {
+      if (Math.abs(dx) < 12) return;
+      d.on = true; holdCancel(); skipClick.current = true;
+      try { d.el.setPointerCapture(d.pid); } catch (err) { /* niente */ }
+      d.nav.classList.add("dragging");
+    }
+    const off = Math.max(-idx, Math.min(TABS.length - 1 - idx, dx / d.w));
+    d.nav.style.setProperty("--nav-drag", String(off));
+    const near = Math.round(idx + off);
+    if (near !== d.at) { d.at = near; fx.buzz("select"); }
+  };
+  const ballEnd = (e, go) => {
+    const d = drag.current; drag.current = null;
+    if (!d || !d.on) return;
+    d.nav.classList.remove("dragging"); d.nav.style.setProperty("--nav-drag", "0");
+    setTimeout(() => { skipClick.current = false; }, 150);
+    const to = TABS[d.at];
+    if (go && to && to.id !== active) { fx.play("tick"); onChange(to.id); }
+  };
   const move = { position: "absolute", top: 0, left: 0, width: 100 / TABS.length + "%", transform: "translateX(calc((var(--nav-i) + var(--nav-drag, 0)) * 100%))" };
   return (
     <nav ref={pillRef} aria-label="Sezioni" data-bottom-nav="" data-nav-pill="" className="nav-root" aria-hidden={hidden ? "true" : undefined} style={{ opacity: hidden ? 0 : 1, pointerEvents: hidden ? "none" : undefined, transition: "opacity 160ms ease", "--nav-i": idx, position: "relative", zIndex: 2, padding: "14px 12px 10px", background: "#000000", flexShrink: 0 }}>
@@ -1061,10 +1122,10 @@ function BottomNav({ active, onChange, pillRef, onTriple = null, hidden = false,
             const on = t.id === active;
             return (
               <button key={t.id} ref={el => { btns.current[t.id] = el; }} className="press" data-nav-tab={t.id} aria-current={on ? "page" : undefined} aria-haspopup={menuOf ? "menu" : undefined} aria-expanded={menuOf ? (menu && menu.id === t.id ? "true" : "false") : undefined}
-                onPointerDown={e => holdStart(e, t.id)} onPointerMove={holdMove} onPointerUp={holdCancel} onPointerCancel={holdCancel} onPointerLeave={holdCancel}
+                onPointerDown={e => { holdStart(e, t.id); ballDown(e, t.id); }} onPointerMove={e => { holdMove(e); ballMove(e); }} onPointerUp={e => { holdCancel(); ballEnd(e, true); }} onPointerCancel={e => { holdCancel(); ballEnd(e, false); }} onPointerLeave={holdCancel}
                 onContextMenu={e => { if (!menuOf) return; e.preventDefault(); holdCancel(); if (!menu && openMenu(t.id)) swallowRelease(); }}
                 onKeyDown={e => { if (menuOf && ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu")) { e.preventDefault(); openMenu(t.id); } }}
-                onClick={() => { if (skipClick.current) return; const r = taps.current, now = Date.now(); if (on && onTriple) { r.n = now - r.t < 700 ? r.n + 1 : 1; r.t = now; if (r.n >= 3) { r.n = 0; onTriple(t.id); return; } } else { r.n = 0; } onChange(t.id); }} style={{ position: "relative", flex: 1, height: "100%", padding: 0, border: 0, borderRadius: 18, background: menu && menu.id === t.id ? "rgba(255,255,255,.12)" : "transparent", WebkitTouchCallout: "none", userSelect: "none" }}>
+                onClick={() => { if (skipClick.current) return; const r = taps.current, now = Date.now(); if (on && onTriple) { r.n = now - r.t < 700 ? r.n + 1 : 1; r.t = now; if (r.n >= 3) { r.n = 0; onTriple(t.id); return; } } else { r.n = 0; } onChange(t.id); }} style={{ position: "relative", flex: 1, height: "100%", padding: 0, border: 0, borderRadius: 18, background: menu && menu.id === t.id ? "rgba(255,255,255,.12)" : "transparent", WebkitTouchCallout: "none", userSelect: "none", touchAction: on ? "none" : undefined }}>
                 <span className="nav-ico" style={{ position: "absolute", left: "50%", top: NAV_H / 2 - 11, marginLeft: -11, opacity: on ? 0 : 1 }}><NavGlyph name={t.icon} color={NAV_OFF} /></span>
                 {on && <span key={"r" + active} aria-hidden="true" className="nav-ripple" style={{ position: "absolute", left: "50%", top: NAV_H / 2 - 20, width: 40, height: 40, marginLeft: -20, borderRadius: "50%", boxShadow: "inset 0 0 0 2px rgba(255,255,255,.55)" }} />}
                 <span key={on ? "on" : "off"} className={on ? "nav-label" : ""} style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center", fontFamily: NAV_FONT, fontWeight: 800, fontSize: 11, lineHeight: 1.2, color: NAV_ON, opacity: on ? 1 : 0 }}>{t.label}</span>
@@ -1480,6 +1541,123 @@ function useNetOnline() {
     return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
   }, []);
   return on;
+}
+
+// Spina della rete (27/12, disegno "Plug to connect" di designbookmark.com/motion; Edoardo: "quando torna la rete").
+// Senza rete (useNetOnline) in basso una pillola con la spina staccata e "Senza rete"; quando la rete torna la spina si
+// infila da sola con le molle del disegno (tirata con la piccola rincorsa, colpo sulla presa, cavo che si assesta), il
+// led diventa verde, la scritta scorre a "Di nuovo online" e dopo 2,5 s la pillola se ne va. Non si tocca
+// (pointer-events: none): non copre mai un tasto in modo da bloccarlo. Solo transform e opacity: spina, presa, rebbi e
+// lampo si muovono con l'attributo transform; i cavi sono una curva fissa piegata con una matrix (estremi e pancia),
+// con lo spessore fisso (non-scaling-stroke). Con "Rimuovi animazioni" niente colpi né rimbalzi: arriva e basta.
+const PLUG_BG = "#26262c";
+function NetPlug({ bottom }) {
+  const online = useNetOnline();
+  const [phase, setPhase] = useState(online ? null : "off");   // null: niente pillola; "off": senza rete; "on": rete tornata
+  useEffect(() => { setPhase(p => (online ? (p ? "on" : null) : "off")); }, [online]);
+  if (!phase) return null;
+  return <PlugPill connected={phase === "on"} bottom={bottom} onGone={() => setPhase(p => (p === "on" ? null : p))} />;
+}
+function PlugPill({ connected, bottom, onGone }) {
+  const R = useRef({}), goneRef = useRef(onGone);
+  goneRef.current = onGone;
+  const [said, setSaid] = useState(false);   // il testo per il lettore dello schermo (role status)
+  const ref = k => el => { R.current[k] = el; };
+  const m = useMotion(() => {
+    const RM = Motion.reduced(), P = Motion.PRESETS, mk = (x, p) => Motion.make(x, P[p][0], P[p][1]);
+    const pull = mk(0, "settle"), force = mk(0, "pop"), slack = mk(0, "trail"), arm = mk(0, "soft"), label = mk(0, "settle"), press = mk(1, "settle"), O = mk(0, "fade");
+    const springs = [pull, force, slack, arm, label, press, O];
+    let conn = false, goal = false, wind = 0, burst = 1, leave = null, gone = false;
+    const unit = n => Motion.clamp(n, 0, 1), smooth = t => unit(t) ** 2 * (3 - 2 * unit(t)), f = n => n.toFixed(2);
+    function latch(v) {
+      if (conn === v) return;
+      conn = v; label.t = +v;
+      if (!RM) { force.v = v ? 99 : -46; slack.v = v ? -84 : 118; press.v = v ? 1.05 : .7; if (v) burst = 0; }
+      if (R.current.root) R.current.root.setAttribute("data-net-plug", v ? "on" : "off");
+      setSaid(v);
+      if (v) leave = Motion.after(2.5, () => { leave = null; O.t = 0; if (R.current.root) R.current.root.setAttribute("data-net-plug", "leaving"); });
+    }
+    // un cavo da (x0, y0) a (x1, y1) con la pancia sag: la curva fissa (da 0,0 a 1,0) passa per una matrix
+    const cable = (el, x0, y0, x1, y1, sag) => { if (el) el.setAttribute("transform", `matrix(${f(x1 - x0)} ${f(y1 - y0)} 0 ${f(Math.abs(sag) < .01 ? .01 : sag)} ${f(x0)} ${f(y0)})`); };
+    return {
+      springs,
+      set(v) {
+        goal = v; wind = !RM && v && pull.x < .26 ? .135 : 0;
+        Motion.tune(pull, P.settle[0], P.settle[1]);
+        pull.t = wind ? -.19 : +v;
+        if (!v) { latch(false); if (leave) Motion.cancel(leave); leave = null; O.t = 1; gone = false; }
+        Motion.wake();
+      },
+      stop() { if (leave) Motion.cancel(leave); },
+      frame(dt) {
+        if (wind > 0) { wind -= dt; if (wind <= 0) pull.t = 1; }
+        if (pull.x > .956 && goal) latch(true);
+        if (!goal && pull.x < .69) latch(false);
+        burst += dt;
+        arm.t = unit(pull.x);
+        springs.forEach(s => Motion.step(s, dt));
+      },
+      busy: () => wind > 0 || burst < .42 || !springs.every(Motion.settled),
+      render() {
+        const el = R.current;
+        if (!el.root) return;
+        const p = Motion.clamp(pull.x, -.23, 1.18), q = unit(p), a = arm.x;
+        const xr = 82 - 21 * q + force.x + 3 * (p - q), yr = 32 + slack.x * .18;
+        const xl = xr - 43 * (1 - Math.min(1, p)), yl = yr + 3 * (1 - q) + slack.x * .52;
+        const tilt = (q - 1) * 9 + slack.x * .65;
+        el.jack.setAttribute("transform", `translate(${f(xl)} ${f(yl)}) rotate(${f(tilt)})`);
+        el.socket.setAttribute("transform", `translate(${f(xr)} ${f(yr)}) rotate(${f((1 - a) * 6)})`);
+        const pin = unit((1 - q) * 43 / 13);
+        el.pins.setAttribute("transform", `translate(-3 0) scale(${((3 + 13 * pin) / 16).toFixed(3)} 1) translate(3 0)`);
+        el.notches.style.opacity = smooth((pin - .56) * 5).toFixed(3);
+        cable(el.cableL, -6, 32, xl - 26, yl - tilt * .44, 12 * (1 - a) + slack.x);
+        cable(el.cableR, xr + 25, yr + 2.4 * (1 - a), 115, 32, 6 * (1 - a) + slack.x);
+        const t = unit(burst / .42);
+        el.flash.style.opacity = (1 - smooth((t - .25) / .75)).toFixed(3);
+        el.flash.setAttribute("transform", `translate(${f(xr)} ${f(yr)}) scale(${(.67 + .76 * (1 - (1 - t) ** 3)).toFixed(3)})`);
+        el.led.style.opacity = unit(label.x).toFixed(3);
+        el.off.style.transform = `translateY(${f(-105 * label.x)}%)`;
+        el.on.style.transform = `translateY(${f(105 * (1 - label.x))}%)`;
+        const o = unit(O.x);
+        el.root.style.opacity = o.toFixed(3);
+        el.root.style.transform = `translate(-50%, ${f((1 - o) * 16)}px) scale(${press.x.toFixed(4)})`;
+        if (!gone && O.t === 0 && O.x < .02) { gone = true; goneRef.current(); }
+      },
+    };
+  });
+  useEffect(() => { m.set(connected); }, [connected]);
+  const wire = { fill: "none", stroke: C.dim, strokeWidth: 3.6, strokeLinecap: "round", vectorEffect: "non-scaling-stroke" };
+  return (
+    <div ref={ref("root")} data-net-plug="off" role="status" aria-live="polite"
+      style={{ position: "absolute", left: "50%", bottom, zIndex: 790, pointerEvents: "none", width: "max-content", display: "flex", alignItems: "center", gap: 6, height: 56, padding: "0 18px 0 6px", boxSizing: "border-box", borderRadius: 999, background: PLUG_BG, border: "1px solid rgba(255,255,255,.12)", boxShadow: "0 10px 24px -8px rgba(0,0,0,.6)", whiteSpace: "nowrap", opacity: 0, transform: "translate(-50%, 16px)" }}>
+      <svg viewBox="0 0 120 64" width="96" height="51" aria-hidden="true" style={{ display: "block", flexShrink: 0, overflow: "visible" }}>
+        <path ref={ref("cableL")} d="M0 0C.3 1 .7 1 1 0" {...wire} />
+        <path ref={ref("cableR")} d="M0 0Q.4 1.4 1 0" {...wire} />
+        <g ref={ref("socket")}>
+          <rect x="22" y="-5" width="8" height="10" rx="3" fill={C.muted} />
+          <path d="M1-12h12q11 0 11 11v2q0 11-11 11H1q-2 0-2-2v-20q0-2 2-2" fill={C.text} />
+          <rect x="2" y="-12" width="3" height="24" rx="1" fill="#000" opacity=".14" />
+          <circle cx="13" r="2.6" fill={C.dim} />
+          <circle ref={ref("led")} data-net-led="" cx="13" r="2.6" fill={C.green} style={{ opacity: 0 }} />
+        </g>
+        <g ref={ref("jack")}>
+          <rect ref={ref("pins")} x="-3" y="-7" width="16" height="14" rx="2.8" fill={C.muted} />
+          <path ref={ref("notches")} d="M5-3h3m-3 6h3" stroke={PLUG_BG} strokeWidth="2" strokeLinecap="round" />
+          <rect x="-30" y="-5" width="8" height="10" rx="3" fill={C.muted} />
+          <path d="M-2-12h-11q-11 0-11 11v2q0 11 11 11h11q2 0 2-2v-20q0-2-2-2" fill={C.text} />
+          <rect x="-6" y="-12" width="3" height="24" rx="1" fill="#000" opacity=".14" />
+        </g>
+        <g ref={ref("flash")} stroke={C.green} strokeWidth="2.3" strokeLinecap="round" style={{ opacity: 0 }}>
+          {[0, 32, -32, 148, 180, 212].map(r => <path key={r} d="M0 0V-6" transform={`rotate(${r}) translate(0 -17)`} />)}
+        </g>
+      </svg>
+      <span aria-hidden="true" style={{ display: "grid", overflow: "hidden", height: 24, lineHeight: "24px", fontFamily: F_HEAD, fontWeight: 800, fontSize: 15, letterSpacing: .2 }}>
+        <span ref={ref("off")} style={{ gridArea: "1 / 1", color: C.gold }}>{tl("net.offline", "Senza rete")}</span>
+        <span ref={ref("on")} style={{ gridArea: "1 / 1", color: C.green, transform: "translateY(105%)" }}>{tl("net.back_online", "Di nuovo online")}</span>
+      </span>
+      <span data-net-said="" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{said ? tl("net.back_online", "Di nuovo online") : tl("net.offline", "Senza rete")}</span>
+    </div>
+  );
 }
 
 // Il casco del profilo (G15), disegnato da noi (niente caschi veri dei piloti): profilo verso destra, il disegno nei due
@@ -2050,7 +2228,8 @@ const BIRTH_YEARS = Array.from({ length: 2016 - 1935 + 1 }, (_, i) => 2016 - i);
 const fanLabel = id => (FAN_TYPES.find(f => f[0] === id) || [null, "–"])[1];
 // Anni da tifoso (G16): il contachilometri a rulli. Le cifre girano (transform) quando il valore cambia; si cambia con −
 // e +, trascinando i rulli in su o in giù (16 px = un anno) o con le frecce della tastiera (role="spinbutton").
-function OdometerYears({ id, value, onChange }) {
+function OdometerYears({ id, value, onChange, i18n = false }) {
+  const X = i18n ? tl : Lang.ti, yl = n => `${n} ${n === 1 ? X("odo.year", "anno") : X("odo.years", "anni")}`;   // 20/12: in inglese solo nel Login (il Profilo resta in italiano)
   const v = Math.max(0, Math.min(YEARS_MAX, value == null ? 0 : value));
   const set = n => { const x = Math.max(0, Math.min(YEARS_MAX, n)); if (x !== v) { onChange(x); fx.play("tick"); fx.buzz("select"); } };
   const drag = useRef(null);
@@ -2065,12 +2244,12 @@ function OdometerYears({ id, value, onChange }) {
   return (
     <div>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 8 }}>
-        <span id={id + "Label"} style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted }}>Da quanti anni segui la F1</span>
-        <span data-follow-label="" style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text }}>{yearsLabel(v)}</span>
+        <span id={id + "Label"} style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12, color: C.muted }}>{X("odo.label", "Da quanti anni segui la F1")}</span>
+        <span data-follow-label="" style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text, whiteSpace: "nowrap", flexShrink: 0 }}>{yl(v)}</span>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <button type="button" className="press" aria-label="Un anno in meno" onClick={() => set(v - 1)} style={btn}>−</button>
-        <div id={id} data-odometer={v} data-swipe-own="" role="spinbutton" tabIndex={0} aria-labelledby={id + "Label"} aria-valuemin={0} aria-valuemax={YEARS_MAX} aria-valuenow={v} aria-valuetext={yearsLabel(v)}
+        <button type="button" className="press" aria-label={X("odo.less", "Un anno in meno")} onClick={() => set(v - 1)} style={btn}>−</button>
+        <div id={id} data-odometer={v} data-swipe-own="" role="spinbutton" tabIndex={0} aria-labelledby={id + "Label"} aria-valuemin={0} aria-valuemax={YEARS_MAX} aria-valuenow={v} aria-valuetext={yl(v)}
           onKeyDown={key} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
           style={{ display: "flex", gap: 3, padding: 5, borderRadius: 10, background: "#0B0B0E", border: `1px solid ${C.border}`, boxShadow: "inset 0 2px 6px rgba(0,0,0,.8)", touchAction: "none", cursor: "ns-resize", userSelect: "none" }}>
           {[Math.floor(v / 10), v % 10].map((dg, i) => (
@@ -2082,19 +2261,20 @@ function OdometerYears({ id, value, onChange }) {
             </span>
           ))}
         </div>
-        <button type="button" className="press" aria-label="Un anno in più" onClick={() => set(v + 1)} style={btn}>+</button>
-        <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.dim }}>ANNI</span>
+        <button type="button" className="press" aria-label={X("odo.more", "Un anno in più")} onClick={() => set(v + 1)} style={btn}>+</button>
+        <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.dim }}>{X("odo.unit", "ANNI")}</span>
       </div>
     </div>
   );
 }
 
-function FanTypePicker({ value, onChange }) {
+function FanTypePicker({ value, onChange, i18n = false }) {
+  const X = i18n ? tl : Lang.ti;
   return (
-    <div role="radiogroup" aria-label="Che tifoso sei" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+    <div role="radiogroup" aria-label={X("fan.group", "Che tifoso sei")} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
       {FAN_TYPES.map(([id, label]) => {
         const on = value === id;
-        return <button key={id} type="button" className="press" role="radio" aria-checked={on ? "true" : "false"} aria-pressed={on ? "true" : "false"} data-fan-option={id} onClick={() => onChange(id)} style={{ padding: "11px 8px", borderRadius: 12, background: on ? alpha(C.accentInk, .16) : C.card, border: `1px solid ${on ? C.accentInk : C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: on ? C.text : C.muted, textAlign: "center", lineHeight: 1.3 }}>{label}</button>;
+        return <button key={id} type="button" className="press" role="radio" aria-checked={on ? "true" : "false"} aria-pressed={on ? "true" : "false"} data-fan-option={id} onClick={() => onChange(id)} style={{ padding: "11px 8px", borderRadius: 12, background: on ? alpha(C.accentInk, .16) : C.card, border: `1px solid ${on ? C.accentInk : C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: on ? C.text : C.muted, textAlign: "center", lineHeight: 1.3 }}>{X("fan." + id, label)}</button>;
       })}
     </div>
   );
@@ -2123,7 +2303,9 @@ function BirthDateField({ id, value, onChange, minYear, maxYear }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => value ? { y: +value.slice(0, 4), m: +value.slice(5, 7) - 1 } : { y: Math.min(maxYear, 2000), m: 0 });
   const wheel = useRef(null), fromWheel = useRef(false);
+  const MN = Lang.months(MONTHS_IT);   // 20/12: in inglese i mesi inglesi
   const { err } = parseBirth(txt, minYear, maxYear);
+  const errText = !err ? null : err === "Data non valida" ? tl("birth.invalid", err) : tl("birth.range", err, { a: minYear, b: maxYear });
   const type = raw => {
     const t = maskBirth(raw), r = parseBirth(t, minYear, maxYear);
     setTxt(t); onChange(r.iso);
@@ -2150,24 +2332,24 @@ function BirthDateField({ id, value, onChange, minYear, maxYear }) {
   return (
     <div data-birth-field="">
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 6px 6px 14px", borderRadius: 14, background: C.card, border: `1px solid ${err ? "#FF5A5F" : open ? C.accent : C.border}` }}>
-        <input id={id} value={txt} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="bday" placeholder="GG/MM/AAAA" maxLength={10}
-          aria-label="Data di nascita, giorno mese anno" aria-invalid={err ? "true" : undefined}
+        <input id={id} value={txt} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="bday" placeholder={tl("birth.ph", "GG/MM/AAAA")} maxLength={10}
+          aria-label={tl("birth.aria", "Data di nascita, giorno mese anno")} aria-invalid={err ? "true" : undefined}
           style={{ flex: 1, minWidth: 0, border: "none", background: "none", outline: "none", fontFamily: F_BODY, fontSize: 14, color: C.text, letterSpacing: .5, fontVariantNumeric: "tabular-nums" }} />
-        <button type="button" className="press" data-birth-cal="" aria-expanded={open} aria-label={open ? "Chiudi il calendario" : "Apri il calendario"} onClick={() => setOpen(o => !o)}
+        <button type="button" className="press" data-birth-cal="" aria-expanded={open} aria-label={open ? tl("birth.closeCal", "Chiudi il calendario") : tl("birth.openCal", "Apri il calendario")} onClick={() => setOpen(o => !o)}
           style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 10, background: open ? alpha(C.accent, .18) : "rgba(255,255,255,.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={open ? C.accent : C.text} strokeWidth="2" strokeLinecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>
         </button>
       </div>
-      {err && <div role="alert" data-birth-err="" style={{ marginTop: 6, fontFamily: F_BODY, fontSize: 11.5, color: "#FF5A5F" }}>{err}</div>}
+      {err && <div role="alert" data-birth-err="" style={{ marginTop: 6, fontFamily: F_BODY, fontSize: 11.5, color: "#FF5A5F" }}>{errText}</div>}
       {open && (
         <div data-birth-panel="" className="cal-drop" style={{ marginTop: 8, padding: 12, borderRadius: 14, background: "#151519", border: `1px solid ${C.border}`, boxShadow: "0 14px 30px -12px rgba(0,0,0,.8)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
-            <button type="button" className="press" aria-label="Mese prima" onClick={() => moveMonth(-1)} style={nav}>‹</button>
-            <div data-birth-month={view.m} style={{ flex: 1, textAlign: "center", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{MONTHS_IT[view.m]}</div>
-            <button type="button" className="press" aria-label="Mese dopo" onClick={() => moveMonth(1)} style={nav}>›</button>
+            <button type="button" className="press" aria-label={tl("birth.prev", "Mese prima")} onClick={() => moveMonth(-1)} style={nav}>‹</button>
+            <div data-birth-month={view.m} style={{ flex: 1, textAlign: "center", fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{MN[view.m]}</div>
+            <button type="button" className="press" aria-label={tl("birth.next", "Mese dopo")} onClick={() => moveMonth(1)} style={nav}>›</button>
             <div style={{ position: "relative", width: 78, height: YEAR_ROW * 3, flexShrink: 0, marginLeft: 4 }}>
               <span aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, top: YEAR_ROW, height: YEAR_ROW, borderRadius: 8, background: alpha(C.accent, .16), border: `1px solid ${alpha(C.accent, .5)}`, boxSizing: "border-box", pointerEvents: "none" }} />
-              <div ref={wheel} data-year-wheel={view.y} className="year-wheel" role="spinbutton" tabIndex={0} aria-label="Anno (scorri in su o in giù)" aria-valuemin={minYear} aria-valuemax={maxYear} aria-valuenow={view.y}
+              <div ref={wheel} data-year-wheel={view.y} className="year-wheel" role="spinbutton" tabIndex={0} aria-label={tl("birth.wheel", "Anno (scorri in su o in giù)")} aria-valuemin={minYear} aria-valuemax={maxYear} aria-valuenow={view.y}
                 onScroll={onWheelScroll}
                 onKeyDown={e => { if (e.key === "ArrowUp") { e.preventDefault(); setYear(view.y - 1); } else if (e.key === "ArrowDown") { e.preventDefault(); setYear(view.y + 1); } }}
                 style={{ position: "absolute", inset: 0, overflowY: "auto", overscrollBehavior: "contain", scrollSnapType: "y mandatory", padding: YEAR_ROW + "px 0", boxSizing: "border-box", WebkitMaskImage: "linear-gradient(transparent, #000 32%, #000 68%, transparent)", maskImage: "linear-gradient(transparent, #000 32%, #000 68%, transparent)" }}>
@@ -2176,10 +2358,10 @@ function BirthDateField({ id, value, onChange, minYear, maxYear }) {
             </div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
-            {["L", "M", "M", "G", "V", "S", "D"].map((w, i) => <span key={"w" + i} aria-hidden="true" style={{ textAlign: "center", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: C.muted, padding: "2px 0 4px" }}>{w}</span>)}
+            {Lang.week(["L", "M", "M", "G", "V", "S", "D"]).map((w, i) => <span key={"w" + i} aria-hidden="true" style={{ textAlign: "center", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, color: C.muted, padding: "2px 0 4px" }}>{w}</span>)}
             {Array.from({ length: first }, (_, i) => <span key={"e" + i} />)}
             {Array.from({ length: days }, (_, i) => i + 1).map(d => (
-              <button key={d} type="button" className="press" data-birth-day={d} aria-label={d + " " + MONTHS_IT[view.m] + " " + view.y} aria-pressed={sel === d} onClick={() => pick(d)}
+              <button key={d} type="button" className="press" data-birth-day={d} aria-label={d + " " + MN[view.m] + " " + view.y} aria-pressed={sel === d} onClick={() => pick(d)}
                 style={{ height: 36, borderRadius: 9, background: sel === d ? C.accent : "rgba(255,255,255,.04)", fontFamily: F_BODY, fontWeight: sel === d ? 800 : 600, fontSize: 13, color: sel === d ? "#fff" : C.text }}>{d}</button>
             ))}
           </div>
@@ -2217,37 +2399,96 @@ function AbortLights() {
           </span>
         ))}
       </div>
-      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, letterSpacing: 1.5, color: "#FFD21F" }}>PARTENZA ABORTITA</span>
+      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, letterSpacing: 1.5, color: "#FFD21F" }}>{tl("login.abort", "PARTENZA ABORTITA")}</span>
     </div>
   );
 }
 
-// Robustezza della password in registrazione (18/10): 3 tacche; serve almeno "buona" (8 caratteri, lettere e numeri).
-const PW_LEVELS = [null, ["Debole: almeno 8 caratteri, con lettere e numeri", "#FF5A5F"], ["Buona", "#E7B34C"], ["Forte", "#3DDC84"]];
-function PwMeter({ level }) {
-  const [label, color] = PW_LEVELS[level] || PW_LEVELS[1];
+// Molle (27/12, src/logic/motion.js): il componente ({ springs, frame?, render, busy?, stop? }) si registra al montaggio
+// e si toglie allo smontaggio, coi suoi timer. render scrive direttamente nel DOM (refs): niente stato React a ogni frame.
+function useMotion(make) {
+  const ref = useRef(null);
+  if (!ref.current) ref.current = make();
+  useEffect(() => { const c = ref.current, off = Motion.register(c); return () => { off(); if (c.stop) c.stop(); }; }, []);
+  return ref.current;
+}
+
+// Robustezza della password in registrazione (27/12, disegno "Password strength" di designbookmark.com/motion): 4 barre
+// che si riempiono una dopo l'altra (ognuna con la sua molla 260 24, 60 ms dopo quella prima) e hanno tutte lo stesso
+// colore, dal rosso al verde dell'app; sotto la parola che sale (molla 300 24) e a destra la regola. Il punteggio viene
+// dalla regola vera (pwScore in src/services/account.js: almeno 8 caratteri, con lettere e numeri; da "Discreta" in su
+// la password va bene). Solo transform e opacity: la barra piena è larga quanto la tacca e cresce con scaleX da sinistra.
+const PW_COLORS = ["#FF5A5F", "#FF8A1F", "#FFD21F", C.green];
+function PwMeter({ pw, id }) {
+  const lvl = pw ? pwScore(pw) : -1;   // -1: campo vuoto (barre vuote, nessuna parola)
+  const words = [tl("pw.too_short", "Troppo corta"), tl("pw.weak", "Debole"), tl("pw.fair", "Discreta"), tl("pw.good", "Buona"), tl("pw.strong", "Forte")];
+  const barRefs = useRef([]), wordRef = useRef(null), seen = useRef(null);
+  const m = useMotion(() => {
+    const bars = [0, 1, 2, 3].map(() => Motion.make(0, 260, 24)), word = Motion.make(1, 300, 24);
+    let lv = -1, timers = [];
+    const later = (sec, f) => { const t = Motion.after(sec, () => { timers = timers.filter(x => x !== t); f(); }); timers.push(t); };
+    const render = () => {
+      const col = PW_COLORS[Motion.clamp(lv - 1, 0, 3)], k = Motion.clamp(word.x, 0, 1);
+      bars.forEach((s, i) => { const el = barRefs.current[i]; if (el) { el.style.transform = `scaleX(${Motion.clamp(s.x, 0, 1.05).toFixed(4)})`; el.style.background = col; } });
+      const w = wordRef.current;
+      if (w) { w.style.opacity = k.toFixed(3); w.style.transform = `translateY(${((1 - k) * 6).toFixed(2)}px)`; w.style.color = lv > 0 ? col : C.muted; }
+    };
+    return {
+      springs: [...bars, word], render, stop: () => timers.forEach(Motion.cancel),
+      set(n, first) {
+        lv = n;
+        const full = Math.max(0, n);
+        bars.forEach((s, i) => later(i * .06, () => { s.t = i < full ? 1 : 0; }));
+        if (!first) { word.x = 0; word.v = 0; word.t = 1; }
+        render();
+      },
+    };
+  });
+  // prima del disegno: la parola nuova parte già trasparente, senza un frame a piena opacità
+  useLayoutEffect(() => { if (seen.current !== lvl) { m.set(lvl, seen.current == null); seen.current = lvl; } }, [lvl]);
   return (
-    <div data-pw-strength={level} style={{ marginTop: 7 }}>
-      <div style={{ display: "flex", gap: 4 }}>{[1, 2, 3].map(i => <span key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= level ? color : "rgba(255,255,255,.1)" }} />)}</div>
-      <span style={{ display: "block", marginTop: 5, fontFamily: F_BODY, fontSize: 11.5, color: level >= 2 ? C.muted : color }}>Password: {label}</span>
+    <div className="pwm" data-pw-strength={Math.max(0, lvl)}>
+      <div className="pwm-bars" aria-hidden="true">{[0, 1, 2, 3].map(i => <i key={i}><b ref={el => { barRefs.current[i] = el; }} data-pw-bar={i} /></i>)}</div>
+      <div className="pwm-foot">
+        <span id={id} ref={wordRef} className="pwm-word" data-pw-word="" aria-live="polite">{lvl >= 0 ? words[lvl] : ""}</span>
+        <span className="pwm-rule">{tl("pw.rule_hint", "8+ caratteri, lettere e numeri")}</span>
+      </div>
     </div>
   );
 }
 
 // Mostra/nascondi la password (31/10 sera): etichetta MOSTRA / NASCONDI con l'occhio; la password si legge con le cifre del tabellone.
+// 27/12 (disegno "Password strength"): la barra dell'occhio si disegna (password nascosta) o si ritira (password in
+// chiaro) con una molla 300 24, e la pupilla si rimpicciolisce da nascosta. Il tasto è alto 44 px (margini negativi:
+// l'aspetto e lo spazio occupato restano quelli della pillola di 28 px).
 const PW_SHOWN = { fontFamily: F_HEAD, fontWeight: 800, letterSpacing: 2, color: C.gold, fontVariantNumeric: "tabular-nums" };
 function PwEye({ on, onToggle }) {
   const ink = on ? C.gold : C.muted;
+  const slashRef = useRef(null), pupilRef = useRef(null);
+  const m = useMotion(() => {
+    const e = Motion.make(on ? 1 : 0, 300, 24);
+    return {
+      springs: [e], e,
+      render() {
+        const k = Motion.clamp(e.x, 0, 1);
+        if (slashRef.current) { slashRef.current.setAttribute("transform", `scale(${(1 - k).toFixed(4)} 1)`); slashRef.current.style.opacity = Motion.clamp((1 - k) * 8, 0, 1).toFixed(3); }
+        if (pupilRef.current) pupilRef.current.setAttribute("transform", `translate(8 8) scale(${(.5 + .5 * k).toFixed(4)}) translate(-8 -8)`);
+      },
+    };
+  });
+  useEffect(() => { m.e.t = on ? 1 : 0; Motion.wake(); }, [on]);
   return (
-    <button type="button" className="press" data-pw-eye={on ? "open" : "closed"} aria-pressed={on ? "true" : "false"} aria-label={on ? "Nascondi la password" : "Mostra la password"}
+    <button type="button" className="press" data-pw-eye={on ? "open" : "closed"} aria-pressed={on ? "true" : "false"} aria-label={on ? tl("pw.hideAria", "Nascondi la password") : tl("pw.showAria", "Mostra la password")}
       onClick={() => { fx.play("tick"); fx.buzz("select"); onToggle(!on); }}
-      style={{ display: "flex", alignItems: "center", gap: 5, height: 28, minWidth: 44, padding: "0 8px", flexShrink: 0, borderRadius: 8, background: on ? alpha(C.gold, .12) : "rgba(255,255,255,.04)", border: `1px solid ${on ? alpha(C.gold, .55) : C.border}`, transition: "background-color .18s, border-color .18s" }}>
-      <svg viewBox="0 0 16 16" width={15} height={15} aria-hidden="true" style={{ display: "block" }}>
-        <path d="M1.2 8 C3.6 3.8 12.4 3.8 14.8 8 C12.4 12.2 3.6 12.2 1.2 8 Z" fill="none" stroke={ink} strokeWidth="1.5" strokeLinejoin="round" />
-        <circle cx="8" cy="8" r="2.2" fill={ink} />
-        {!on && <path d="M2.5 13.5 L13.5 2.5" stroke={ink} strokeWidth="1.5" strokeLinecap="round" />}
-      </svg>
-      <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 10, letterSpacing: .6, color: ink }}>{on ? "NASCONDI" : "MOSTRA"}</span>
+      style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 44, minWidth: 44, margin: "-8px 0", padding: 0, flexShrink: 0, background: "none", border: "none" }}>
+      <span style={{ display: "flex", alignItems: "center", gap: 5, height: 28, minWidth: 44, padding: "0 8px", boxSizing: "border-box", borderRadius: 8, background: on ? alpha(C.gold, .12) : "rgba(255,255,255,.04)", border: `1px solid ${on ? alpha(C.gold, .55) : C.border}`, transition: "background-color .18s, border-color .18s" }}>
+        <svg viewBox="0 0 16 16" width={15} height={15} aria-hidden="true" style={{ display: "block", overflow: "visible" }}>
+          <path d="M1.2 8 C3.6 3.8 12.4 3.8 14.8 8 C12.4 12.2 3.6 12.2 1.2 8 Z" fill="none" stroke={ink} strokeWidth="1.5" strokeLinejoin="round" />
+          <circle ref={pupilRef} data-pw-pupil="" cx="8" cy="8" r="2.2" fill={ink} />
+          <g transform="translate(2.5 13.5) rotate(-45)"><path ref={slashRef} data-pw-slash="" d="M0 0H15.556" stroke={ink} strokeWidth="1.5" strokeLinecap="round" /></g>
+        </svg>
+        <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 10, letterSpacing: .6, color: ink }}>{on ? tl("pw.hide", "NASCONDI") : tl("pw.show", "MOSTRA")}</span>
+      </span>
     </button>
   );
 }
@@ -2287,6 +2528,10 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
   const [fan, setFan] = useState(null);
   const [aborts, setAborts] = useState(0);      // password sbagliata (G07): ogni volta ripartono semafori e tremolio
   const [kerbTried, setKerbTried] = useState(false);   // CREA ACCOUNT toccato con le password diverse
+  const lang = useLang();   // 20/12: it/en (tasto IT/EN in alto a destra); tl() usa la lingua di adesso
+  // I messaggi degli account (src/services/account.js) nella lingua di adesso; "Errore di connessione" col codice vero, come messageOf.
+  const accMsg = code => tl("acc." + code, ACCOUNT_MSG[code]);
+  const errText = e => { const code = (e && e.code) || "", known = !!ACCOUNT_MSG[code], m = accMsg(known ? code : "offline"); return (!known || code === "offline") && e && e.raw ? `${m} (${String(e.raw).slice(0, 90)})` : m; };
   // 25/11 (Edoardo): "Mantieni il mio F1 Pass": resti dentro anche se disinstalli e reinstalli l'app (solo nell'APK).
   const passOn = !!(auth && auth.passAvailable && auth.passAvailable());
   const [keepF1, setKeepF1] = useState(true);
@@ -2312,7 +2557,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
   const submit = async () => {
     if (busy || sending.current) return;
     if (!isLogin && pw && pw2 && pw !== pw2) { setKerbTried(true); setErr(""); fx.buzz("error"); return; }
-    if (!isLogin && name.trim() && email.trim() && pw && pw2 && pw === pw2 && pw.length >= 6 && !fan) { setErr("Scegli che tifoso sei."); return; }
+    if (!isLogin && name.trim() && email.trim() && pw && pw2 && pw === pw2 && pw.length >= 6 && !fan) { setErr(tl("login.pickFan", "Scegli che tifoso sei.")); return; }
     sending.current = true;
     if (pw) { setVanish(v => v + 1); setVanishing(true); }
     setErr(""); setInfo(""); setBusy(true); setAborts(0);
@@ -2339,7 +2584,7 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
     } catch (e) {
       sending.current = false;
       if (onHold) onHold(false);
-      setBusy(false); setErr(messageOf(e));
+      setBusy(false); setErr(errText(e));
       if (isLogin && e && e.code === "wrong-password") { setAborts(n => n + 1); fx.buzz("error"); fx.play("abort"); }
     }
   };
@@ -2369,14 +2614,14 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
     } catch (e) {
       sending.current = false; setSocialBusy(null); setBusy(false);
       if (onHold) onHold(false);
-      if (!(e && e.code === "cancelled")) setErr(messageOf(e));
+      if (!(e && e.code === "cancelled")) setErr(errText(e));
     }
   };
   const finishSocial = async () => {
     if (busy || sending.current) return;
-    if (!name.trim()) { setErr(ACCOUNT_MSG.empty); return; }
-    if (!birth) { setErr(ACCOUNT_MSG["need-birth"]); return; }
-    if (!fan) { setErr("Scegli che tifoso sei."); return; }
+    if (!name.trim()) { setErr(accMsg("empty")); return; }
+    if (!birth) { setErr(accMsg("need-birth")); return; }
+    if (!fan) { setErr(tl("login.pickFan", "Scegli che tifoso sei.")); return; }
     sending.current = true;
     setErr(""); setBusy(true); if (onHold) onHold(true);
     try {
@@ -2385,17 +2630,17 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
     } catch (e) {
       sending.current = false; setBusy(false);
       if (onHold) onHold(false);
-      setErr(messageOf(e));
+      setErr(errText(e));
     }
   };
   const cancelSocial = () => { auth.cancelSocial().catch(() => {}); setSocial(null); setErr(""); };
   const forgot = async () => {
     if (busy) return;
     setErr(""); setInfo("");
-    if (!email.trim()) { setErr(ACCOUNT_MSG["empty-email"]); return; }
+    if (!email.trim()) { setErr(accMsg("empty-email")); return; }
     setBusy(true);
-    try { await auth.resetPassword(email); setInfo(ACCOUNT_MSG["reset-sent"]); }
-    catch (e) { setErr(messageOf(e)); }
+    try { await auth.resetPassword(email); setInfo(accMsg("reset-sent")); }
+    catch (e) { setErr(errText(e)); }
     setBusy(false);
   };
 
@@ -2429,34 +2674,40 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
   const ringAt = (e, p) => { const r = e.currentTarget.getBoundingClientRect(); setSocRing({ p, x: e.clientX - r.left, y: e.clientY - r.top, k: Date.now() }); };
   const socBtn = (p, i, mini) => (
     <button key={p + (mini ? "-mini" : "")} type="button" className={"soc-btn " + (p === "google.com" ? "soc-g" : "soc-h") + (socialBusy === p ? " soc-load" : "")} {...(mini ? { "data-social-mini": p } : { "data-social": p })}
-      onPointerDown={e => ringAt(e, p + (mini ? "-mini" : ""))} onClick={() => goSocial(p)} disabled={busy || !!socialBusy} aria-busy={socialBusy === p ? "true" : undefined} aria-label={mini ? `Continua con ${SOCIAL_NAME[p]}` : undefined}
+      onPointerDown={e => ringAt(e, p + (mini ? "-mini" : ""))} onClick={() => goSocial(p)} disabled={busy || !!socialBusy} aria-busy={socialBusy === p ? "true" : undefined} aria-label={mini ? tl("login.continueWith", "Continua con {p}", { p: SOCIAL_NAME[p] }) : undefined}
       style={{ "--soc-i": `${(i + 2) * 70 + (phase === "run" ? 1000 : 0)}ms`, height: mini ? 44 : 52, borderRadius: 16, fontSize: mini ? 13 : 15, fontWeight: 700, opacity: socialBusy && socialBusy !== p ? .5 : 1, ...(mini ? { flex: 1 } : null) }}>
       {socRing && socRing.p === p + (mini ? "-mini" : "") && <i key={socRing.k} className="soc-ring" aria-hidden="true" style={{ left: socRing.x, top: socRing.y }} />}
       <SocialMark provider={p} size={mini ? 18 : 20} />
-      <span style={{ whiteSpace: "nowrap" }}>{mini ? SOCIAL_NAME[p] : `Continua con ${SOCIAL_NAME[p]}`}</span>
+      <span style={{ whiteSpace: "nowrap" }}>{mini ? SOCIAL_NAME[p] : tl("login.continueWith", "Continua con {p}", { p: SOCIAL_NAME[p] })}</span>
     </button>
   );
   const f1Toggle = small => passOn && (
     <label data-f1pass={keepF1 ? "on" : "off"} className={"f1p" + (small ? " small" : "")}>
       <input type="checkbox" checked={keepF1} onChange={e => setKeepF1(e.target.checked)} style={{ accentColor: C.accent }} />
-      <span><b>Mantieni il mio F1 Pass</b>{!small && <span>Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con "Esci" lo togli.</span>}</span>
+      <span><b>{tl("login.f1pass", "Mantieni il mio F1 Pass")}</b>{!small && <span>{tl("login.f1passInfo", "Resti dentro anche se disinstalli e reinstalli l'app su questo telefono. Con \"Esci\" lo togli.")}</span>}</span>
     </label>
   );
   const errBox = role => err ? <p role={role} className="err">{err}</p> : null;
   const aboutBox = id => (
     <div className="about">
-      <div className="ah">Su di te</div>
-      <div className="lbl">Data di nascita <span>· serve per controllare che tu abbia almeno 14 anni</span></div>
+      <div className="ah">{tl("about.title", "Su di te")}</div>
+      <div className="lbl">{tl("about.birth", "Data di nascita")} <span>{tl("about.birthNote", "· serve per controllare che tu abbia almeno 14 anni")}</span></div>
       <div style={{ marginBottom: 16 }}><BirthDateField id={id + "Birth"} value={birth} minYear={BIRTH_YEARS[BIRTH_YEARS.length - 1]} maxYear={BIRTH_YEARS[0]} onChange={setBirth} /></div>
-      <OdometerYears id={id + "Follow"} value={years} onChange={setYears} />
-      <div className="lbl" style={{ marginTop: 16 }}>Che tifoso sei?</div>
-      <FanTypePicker value={fan} onChange={setFan} />
+      <OdometerYears id={id + "Follow"} value={years} onChange={setYears} i18n />
+      <div className="lbl" style={{ marginTop: 16 }}>{tl("about.fan", "Che tifoso sei?")}</div>
+      <FanTypePicker value={fan} onChange={setFan} i18n />
     </div>
   );
-  const busyLabel = shiftDone ? "Accesso riuscito" : socialBusy || isLogin ? "Accesso in corso" : "Creazione dell'account in corso";
+  // 20/12: lingua dell'app (IT / EN): la scelta resta sul telefono; di serie vale la lingua del telefono
+  const langSw = cls => (
+    <div className={"langsw" + (cls ? " " + cls : "")} role="group" aria-label={tl("login.langAria", "Lingua")}>
+      {["it", "en"].map(l => <button key={l} type="button" lang={l} data-lang-set={l} aria-pressed={lang === l} onClick={() => { Lang.set(l, { pick: true }); fx.play("tick"); }}>{l.toUpperCase()}</button>)}
+    </div>
+  );
+  const busyLabel = shiftDone ? tl("login.busyOk", "Accesso riuscito") : socialBusy || isLogin ? tl("login.busyIn", "Accesso in corso") : tl("login.busyCreate", "Creazione dell'account in corso");
 
   return (
-    <div ref={rootRef} className={"btl " + phase + (exitAt ? " exit" : "") + (onBack ? " has-top" : "")} data-login={isLogin ? "login" : "register"} data-login-view={social ? "social" : view} style={{ "--btl-accent": C.accent, "--btl-on-accent": C.onAccent }}>
+    <div ref={rootRef} className={"btl " + phase + (exitAt ? " exit" : "") + (onBack ? " has-top" : "")} data-lang={lang} data-login={isLogin ? "login" : "register"} data-login-view={social ? "social" : view} style={{ "--btl-accent": C.accent, "--btl-on-accent": C.onAccent }}>
       <style>{LOGIN_CSS}</style>
       <LoginTrack rootRef={rootRef} heroRef={heroRef} ledsRef={ledsRef} startAt={startAt} reduced={RM} exitAt={exitAt} />
       <div ref={heroRef} className="hero" aria-hidden="true"><div className="hero-in">
@@ -2466,95 +2717,98 @@ function LoginScreen({ auth, onDone, onGuest, onBack, reason, onHold, initialMod
       </div></div>
       {/* 13/12: lasciando "Completa l'iscrizione" o "Ultimo passo" da qui si esce da Authentication, come con Annulla */}
       {onBack && (
-        <button className="press topbtn" aria-label="Torna all'app" onClick={() => { if (social) cancelSocial(); onBack(); }} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
-          <Icon name="back" size={15} color="#A1A1AA" /> Torna all'app
+        <button className="press topbtn" aria-label={tl("login.back", "Torna all'app")} onClick={() => { if (social) cancelSocial(); onBack(); }} style={{ padding: "0 14px 0 10px", borderRadius: 999 }}>
+          <Icon name="back" size={15} color="#A1A1AA" /> {tl("login.back", "Torna all'app")}
         </button>
       )}
 
-      <section ref={panelRef} className="panel" aria-label="Accesso">
+      {/* 20/12: IT / EN fisso in alto solo nella vista di partenza; nei moduli che scorrono sta nella prima riga e scorre via con loro */}
+      {!social && view === "start" && langSw("top")}
+      <section ref={panelRef} className="panel" aria-label={tl("login.panel", "Accesso")}>
         {social ? (
           <div data-social-finish={social.provider}>
+            <div className="toprow end">{langSw("")}</div>
             {social.provider === "password" ? <>
-              <h1>Completa l'iscrizione</h1>
-              <p className="lead">Manca qualche dato per finire l'iscrizione.</p>
+              <h1>{tl("login.finishTitle", "Completa l'iscrizione")}</h1>
+              <p className="lead">{tl("login.finishLead", "Manca qualche dato per finire l'iscrizione.")}</p>
             </> : <>
-              <h1>Ultimo passo</h1>
-              <p className="lead">Entri con {SOCIAL_NAME[social.provider]} come <span style={{ overflowWrap: "anywhere" }}>{social.email}</span>. Scegli il nome che vedranno gli altri e scrivi la data di nascita.</p>
+              <h1>{tl("login.lastTitle", "Ultimo passo")}</h1>
+              <p className="lead">{tl("login.lastA", "Entri con {p} come ", { p: SOCIAL_NAME[social.provider] })}<span style={{ overflowWrap: "anywhere" }}>{social.email}</span>{tl("login.lastB", ". Scegli il nome che vedranno gli altri e scrivi la data di nascita.")}</p>
             </>}
-            <div className="f"><label htmlFor="socName">Nome</label><input id="socName" placeholder="Come ti chiamano al box" value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
+            <div className="f"><label htmlFor="socName">{tl("login.name", "Nome")}</label><input id="socName" placeholder={tl("login.namePh", "Come ti chiamano al box")} value={name} maxLength={40} onChange={e => setName(e.target.value)} /></div>
             {aboutBox("soc")}
             {f1Toggle(false)}
             {errBox("alert")}
             <button type="button" className="b pri" data-social-done="" onClick={finishSocial} disabled={busy}>
-              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? "Accesso riuscito" : "Creazione dell'account in corso"} /> : "Entra in Sector 4"}
+              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={shiftDone ? tl("login.busyOk", "Accesso riuscito") : tl("login.busyCreate", "Creazione dell'account in corso")} /> : tl("login.enter", "Entra in Sector 4")}
             </button>
-            {!busy && <button type="button" className="guest" data-social-cancel="" onClick={cancelSocial}>Annulla e torna indietro</button>}
+            {!busy && <button type="button" className="guest" data-social-cancel="" onClick={cancelSocial}>{tl("login.cancel", "Annulla e torna indietro")}</button>}
           </div>
         ) : <>
           {/* vista 1: scelte rapide */}
           <div className="view" data-login-pane="start" hidden={view !== "start"}>
             <div className="asm">
-              <h1 style={{ "--i": 0 }}>Sei a un tocco dalla pista</h1>
+              <h1 style={{ "--i": 0 }}>{tl("login.title", "Sei a un tocco dalla pista")}</h1>
               {/* 21/11 (Edoardo): "Sector 4" sempre insieme, mai il "4" da solo sulla riga sotto */}
-              <p className="lead" style={{ "--i": 1 }}>Bentornato su <span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span>. Accedi per salvare notizie, Fanta e pronostici.</p>
-              {reason && <div className="reason" role="status" style={{ "--i": 1 }}>{reason}</div>}
+              <p className="lead" style={{ "--i": 1 }}>{tl("login.welcomeA", "Bentornato su ")}<span style={{ whiteSpace: "nowrap" }}>{APP_NAME}</span>{tl("login.welcomeB", ". Accedi per salvare notizie, Fanta e pronostici.")}</p>
+              {reason && <div className="reason" role="status" style={{ "--i": 1 }}>{Lang.tx(reason)}</div>}
               {busy && view === "start" && <div className="status" role="status"><ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /></div>}
               <div className="stack">
                 {socialOn && <div data-social-buttons="" className="stack">{["google.com", "github.com"].map((p, i) => socBtn(p, i, false))}</div>}
-                {socialOn && <div className="or" style={{ "--i": 4 }}>oppure</div>}
+                {socialOn && <div className="or" style={{ "--i": 4 }}>{tl("login.or", "oppure")}</div>}
                 <button type="button" className="b mail" data-login-mail-open="" style={{ "--i": 5 }} onClick={() => { setView("mail"); setErr(""); setInfo(""); fx.play("tick"); }}>
                   <svg className="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M4 7l8 6 8-6" /></svg>
-                  <span>Continua con email</span>
+                  <span>{tl("login.continueEmail", "Continua con email")}</span>
                 </button>
               </div>
               {f1Toggle(true)}
               {view === "start" && errBox("alert")}
-              {onGuest && <button type="button" className="guest" data-login-guest="" style={{ "--i": 6 }} onClick={onGuest}>Prima voglio guardare: <b>ENTRA COME OSPITE</b></button>}
-              <p className="legal" style={{ "--i": 7 }}>Continuando accetti i Termini e la <button type="button" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy">Privacy Policy</button>.</p>
+              {onGuest && <button type="button" className="guest" data-login-guest="" style={{ "--i": 6 }} onClick={onGuest}>{tl("login.guestA", "Prima voglio guardare: ")}<b>{tl("login.guestB", "ENTRA COME OSPITE")}</b></button>}
+              <p className="legal" style={{ "--i": 7 }}>{tl("login.legalA", "Continuando accetti i Termini e la ")}<button type="button" onClick={() => openUrl(PRIVACY_URL)} aria-label={tl("login.privacyAria", "Apri la Privacy Policy")}>{tl("login.privacy", "Privacy Policy")}</button>{tl("login.legalB", ".")}</p>
             </div>
           </div>
           {/* vista 2: email */}
           <div className={"view" + (view === "mail" && phase !== "pre" ? " enter" : "")} data-login-pane="mail" hidden={view !== "mail"}>
-            <button type="button" className="back" data-login-mail-back="" onClick={() => { setView("start"); setMode("login"); setErr(""); setInfo(""); }}>
-              <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6.5 1.5L2 6l4.5 4.5" /></svg>Altri modi per entrare
-            </button>
-            <div className={"seg" + (isLogin ? "" : " up")} role="tablist" aria-label="Accedi o registrati">
+            <div className="toprow"><button type="button" className="back" data-login-mail-back="" onClick={() => { setView("start"); setMode("login"); setErr(""); setInfo(""); }}>
+              <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6.5 1.5L2 6l4.5 4.5" /></svg>{tl("login.otherWays", "Altri modi per entrare")}
+            </button>{langSw("")}</div>
+            <div className={"seg" + (isLogin ? "" : " up")} role="tablist" aria-label={tl("login.seg", "Accedi o registrati")}>
               <i aria-hidden="true" />
-              <button type="button" role="tab" aria-selected={isLogin} onClick={() => pickMode("login")}>ACCEDI</button>
-              <button type="button" role="tab" aria-selected={!isLogin} onClick={() => pickMode("register")}>REGISTRATI</button>
+              <button type="button" role="tab" aria-selected={isLogin} onClick={() => pickMode("login")}>{tl("login.tabLogin", "ACCEDI")}</button>
+              <button type="button" role="tab" aria-selected={!isLogin} onClick={() => pickMode("register")}>{tl("login.tabReg", "REGISTRATI")}</button>
             </div>
-            {!isLogin && <p className="mh">Crea il tuo account: salvi squadra, chat e casco, e ritrovi tutto su ogni telefono.</p>}
-            {reason && view === "mail" && <div className="reason" role="status">{reason}</div>}
-            {!isLogin && <div className="f"><label htmlFor="regName">Nome</label><input id="regName" autoComplete="given-name" placeholder="Come ti chiamano al box" value={name} onChange={e => setName(e.target.value)} /></div>}
-            <div className="f"><label htmlFor="authEmail">Email</label><input id="authEmail" type="email" inputMode="email" autoComplete="email" placeholder="nome@esempio.it" value={email} onChange={e => setEmail(e.target.value)} /></div>
+            {!isLogin && <p className="mh">{tl("login.regLead", "Crea il tuo account: salvi squadra, chat e casco, e ritrovi tutto su ogni telefono.")}</p>}
+            {reason && view === "mail" && <div className="reason" role="status">{Lang.tx(reason)}</div>}
+            {!isLogin && <div className="f"><label htmlFor="regName">{tl("login.name", "Nome")}</label><input id="regName" autoComplete="given-name" placeholder={tl("login.namePh", "Come ti chiamano al box")} value={name} onChange={e => setName(e.target.value)} /></div>}
+            <div className="f"><label htmlFor="authEmail">{tl("login.email", "Email")}</label><input id="authEmail" type="email" inputMode="email" autoComplete="email" placeholder={tl("login.emailPh", "nome@esempio.it")} value={email} onChange={e => setEmail(e.target.value)} /></div>
             <div className="f">
-              <label htmlFor="authPw">Password</label>
+              <label htmlFor="authPw">{tl("login.pw", "Password")}</label>
               <div className="box" data-vanish-count={vanish}>
-                <input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} autoComplete={isLogin ? "current-password" : "new-password"} placeholder={isLogin ? "La tua password" : "Almeno 6 caratteri"} value={pw} onChange={e => typePw(e.target.value)}
+                <input ref={pwRef} id="authPw" type={showPw ? "text" : "password"} autoComplete={isLogin ? "current-password" : "new-password"} placeholder={isLogin ? tl("login.pwPhLogin", "La tua password") : tl("login.pwPhReg", "Almeno 8 caratteri, lettere e numeri")} value={pw} onChange={e => typePw(e.target.value)} aria-describedby={isLogin ? undefined : "authPwStrength"}
                   style={{ ...(showPw ? PW_SHOWN : null), ...(vanishing ? { WebkitTextFillColor: "transparent" } : null), paddingRight: 52 }} />
                 <span className="eye"><PwEye on={showPw} onToggle={setShowPw} /></span>
                 {vanishing && <VanishCanvas key={vanish} input={pwRef} text={showPw ? pw : "•".repeat(pw.length)} onDone={() => setVanishing(false)} />}
               </div>
-              {!isLogin && pw && <PwMeter level={pwStrength(pw)} />}
+              {!isLogin && <PwMeter pw={pw} id="authPwStrength" />}
             </div>
             {!isLogin && (
               <div className="f">
-                <label htmlFor="regPw2">Conferma password</label>
+                <label htmlFor="regPw2">{tl("login.pw2", "Conferma password")}</label>
                 {/* Fuori pista: il bordo diventa un cordolo bianco e rosso (stesso campo, così chi scrive non perde il punto). */}
                 <div className="box" data-kerb={offTrack ? "" : undefined} style={offTrack ? { borderRadius: 12, padding: 2, background: `repeating-linear-gradient(135deg, #FFFFFF 0 9px, ${C.red} 9px 18px)` } : undefined}>
-                  <input id="regPw2" type={showPw ? "text" : "password"} autoComplete="new-password" placeholder="Di nuovo la password" value={pw2} onChange={e => setPw2(e.target.value)} aria-invalid={offTrack ? "true" : undefined} aria-describedby={offTrack ? "regPw2Err" : undefined} style={{ ...(showPw ? PW_SHOWN : null), ...(offTrack ? { border: "none" } : null) }} />
+                  <input id="regPw2" type={showPw ? "text" : "password"} autoComplete="new-password" placeholder={tl("login.pw2Ph", "Di nuovo la password")} value={pw2} onChange={e => setPw2(e.target.value)} aria-invalid={offTrack ? "true" : undefined} aria-describedby={offTrack ? "regPw2Err" : undefined} style={{ ...(showPw ? PW_SHOWN : null), ...(offTrack ? { border: "none" } : null) }} />
                 </div>
-                {offTrack && <p id="regPw2Err" role="alert" className="kerb-err"><b>Track Limits Exceeded:</b> le password non coincidono</p>}
+                {offTrack && <p id="regPw2Err" role="alert" className="kerb-err"><b>Track Limits Exceeded:</b> {tl("login.kerb", "le password non coincidono")}</p>}
               </div>
             )}
             {!isLogin && aboutBox("reg")}
-            {isLogin && <div className="row2"><span /><button type="button" className="lnk" onClick={forgot}>Password dimenticata?</button></div>}
+            {isLogin && <div className="row2"><span /><button type="button" className="lnk" onClick={forgot}>{tl("login.forgot", "Password dimenticata?")}</button></div>}
             {f1Toggle(false)}
             {info && <p className="info">{info}</p>}
             {isLogin && aborts > 0 && <AbortLights key={aborts} />}
             {view === "mail" && errBox(undefined)}
             <button key={"go-" + aborts} type="button" className={"b pri" + (aborts && isLogin ? " abort-shake" : "")} data-login-submit="" data-login-badge="" data-shake={aborts && isLogin ? "1" : undefined} onClick={submit} disabled={busy}>
-              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /> : isLogin ? "ACCEDI" : "CREA ACCOUNT"}
+              {busy ? <ShiftLight state={shiftDone ? "done" : "run"} label={busyLabel} /> : isLogin ? tl("login.submitLogin", "ACCEDI") : tl("login.submitReg", "CREA ACCOUNT")}
             </button>
             {socialOn && <div className="mini">{["google.com", "github.com"].map((p, i) => socBtn(p, i, true))}</div>}
           </div>
@@ -2612,6 +2866,13 @@ const LOGIN_CSS = `
 .btl .f input:focus{border-color:#6B6B75}
 .btl .f input[aria-invalid=true]{border-color:#FF1801}
 .btl .f .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex}
+.btl .pwm{margin-top:5px}
+.btl .pwm-bars{display:flex;gap:6px}
+.btl .pwm-bars i{position:relative;flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.btl .pwm-bars b{position:absolute;inset:0;border-radius:3px;transform-origin:0 50%;transform:scaleX(0);will-change:transform}
+.btl .pwm-foot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:8px;min-height:16px;font-size:12px;line-height:16px}
+.btl .pwm-word{font-weight:700;will-change:transform,opacity}
+.btl .pwm-rule{margin-left:auto;font-weight:600;color:#9C9CA1;text-align:right}
 .btl .kerb-err{margin:6px 2px 0;font-size:13px;font-weight:600;color:#ff6b6b}.btl .kerb-err b{font-weight:800}
 .btl .about{margin:2px 0 16px;padding:16px;border-radius:18px;background:#111113;border:1px solid #232329}
 .btl .about .ah{font-weight:800;font-size:15px;color:#fff;margin-bottom:14px}
@@ -2630,6 +2891,13 @@ const LOGIN_CSS = `
 .btl [data-login-pane="mail"] .err{margin:0 0 14px}
 .btl [data-social-finish] .err{margin:0 0 14px}
 .btl .mini{display:flex;gap:8px;margin-top:12px}
+/* 20/12: IT / EN: in alto a destra nella vista di partenza, nella prima riga dei moduli */
+.btl .langsw{display:flex;gap:2px;padding:2px;border-radius:999px;background:rgba(15,15,18,.8);border:1px solid #232329;flex:none}
+.btl .langsw.top{position:absolute;top:10px;right:14px;z-index:4}
+.btl .toprow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.btl .toprow.end{justify-content:flex-end;margin:-6px 0 6px}
+.btl .langsw button{height:40px;min-width:44px;padding:0 10px;border:0;border-radius:999px;background:transparent;font-weight:800;font-size:12px;letter-spacing:.6px;color:#A1A1AA}
+.btl .langsw button[aria-pressed=true]{background:#1C1D24;color:#fff}
 .btl .view.enter{animation:btl-view .35s cubic-bezier(.2,.8,.2,1)}
 @keyframes btl-view{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
 .btl.pre .hero .car,.btl.pre .hero .logo,.btl.pre .panel,.btl.pre .asm>*{opacity:0}
@@ -2800,8 +3068,9 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   useEffect(() => () => { alive.current = false; timers.current.forEach(clearTimeout); }, []);
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
   const eff = d => { const v = Math.max(0, d); return v <= PIT_MAX ? v : PIT_MAX + (v - PIT_MAX) * .25; };
-  const shown = dx > 0 ? eff(dx) : dx;
-  const ready = shown >= PIT_TH;
+  const sv = dx > 0 ? eff(dx) : 0;                // 30/12 (Edoardo): a destra si salva (quanto della corsia d'oro)
+  const shown = dx > 0 ? sv : dx;
+  const ready = sv >= PIT_TH;
   const readyWas = useRef(false);
   useEffect(() => { if (ready && !readyWas.current) fx.buzz("select"); readyWas.current = ready; }, [ready]);
   const saveBtn = () => ref.current && ref.current.querySelector("[data-save-btn]");
@@ -2843,7 +3112,8 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   };
   const springBack = from => {
     const c = cardRef.current; if (!c || !c.animate || prefersReduced()) return;
-    c.animate([{ transform: `translateX(${from}px)` }, { transform: "translateX(-8px)", offset: .6 }, { transform: "translateX(2px)", offset: .82 }, { transform: "translateX(0)" }], { duration: 420, easing: "cubic-bezier(.3,.7,.3,1)" });
+    const o = from > 0 ? 1 : -1;
+    c.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${-8 * o}px)`, offset: .6 }, { transform: `translateX(${2 * o}px)`, offset: .82 }, { transform: "translateX(0)" }], { duration: 420, easing: "cubic-bezier(.3,.7,.3,1)" });
   };
   const wiggle = () => { const bm = saveBtn(); if (bm && bm.animate && !prefersReduced()) bm.animate([{ transform: "rotate(0)" }, { transform: "rotate(-14deg)" }, { transform: "rotate(10deg)" }, { transform: "rotate(0)" }], { duration: 380 }); };
   const down = e => { if (effect || (e.button != null && e.button > 0) || (e.target.closest && e.target.closest("[data-save-btn]"))) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, h: null }; dragged.current = false; };
@@ -2859,18 +3129,24 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
   };
   const up = e => {
     const s = st.current; st.current = null;
-    const last = dx > 0 ? eff(dx) : dx; setDx(0);
+    const last = shown; setDx(0);
     if (!s || !s.h) return;
     const width = (ref.current && ref.current.offsetWidth) || 360;
-    const ddx = e.clientX - s.x, dir = eff(ddx) >= PIT_TH ? "right" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
+    // 30/12 (Edoardo, invertito): a destra si salva (pistola dei box), a sinistra si nasconde (oltre 110 px o di slancio)
+    const ddx = e.clientX - s.x, dir = eff(ddx) >= PIT_TH ? "right" : -ddx > 110 ? "left" : classifySwipe({ dx: ddx, dy: e.clientY - s.y, dt: e.timeStamp - s.t, width });
     if (dir === "right") {
       springBack(last);
       if (saved) { wiggle(); if (onSave) onSave(id); return; }   // "Già tra i preferiti"
       fx.play("clack"); fx.buzz("medium");
       if (onSave) onSave(id);
       pitStop((e.timeStamp - s.t) / 1000);
-    } else if (dir === "left") { setEffect("smoke"); fx.buzz("light"); later(() => { if (onHide) onHide(id); }, 700); }
-    else if (last > 0) springBack(last);
+    } else if (dir === "left") {
+      // la notizia si accartoccia (0,5 s); l'App la toglie a 520 ms e fa cadere la pallina nel cestino (NewsBinFx)
+      const box = ref.current ? ref.current.getBoundingClientRect() : null;
+      if (!onHide || onHide(id, box) === false) { springBack(last); return; }
+      fx.buzz("light");
+      if (!prefersReduced()) { setEffect("crumple"); later(() => setEffect(null), 1500); }
+    } else if (last !== 0) springBack(last);
   };
   const cancel = () => { st.current = null; setDx(0); };
   const tapSave = () => {
@@ -2880,42 +3156,65 @@ function SwipeRow({ id, title = "", saved = false, onToggle, onSave, onHide, chi
     pitStop(.4);
   };
   const key = e => { if (e.key && e.key.toLowerCase() === "s" && !saved && !e.target.closest("input,textarea")) tapSave(); };
-  const lane = shown > 0;
+  const lane = sv > 0;
   return (
     <div ref={ref} data-news-row={id} data-swipe-own="" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={key}
       onClickCapture={e => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false; } }}
       style={{ position: "relative", touchAction: "pan-y" }}>
       {lane && (
-        <div aria-hidden="true" className={"pit-lane" + (saved ? " done" : "") + (ready ? " ready" : "")}>
+        <div aria-hidden="true" className={"pit-lane left" + (saved ? " done" : "") + (ready ? " ready" : "")}>
           <div className="pit-ring">
             <svg viewBox="0 0 46 46" width="46" height="46">
               <circle cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
-              <circle ref={ringRef} cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset={132 * (1 - Math.min(1, shown / PIT_TH))} transform="rotate(-90 23 23)" />
-              <g ref={rimRef} transform={`rotate(${shown * 2.6} 23 23)`}><circle cx="23" cy="23" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />{[0, 72, 144, 216, 288].map(a => <path key={a} d="M23 23l0 -12" transform={`rotate(${a} 23 23)`} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />)}<polygon points="23,18.5 26.9,20.75 26.9,25.25 23,27.5 19.1,25.25 19.1,20.75" fill="currentColor" /></g>
+              <circle ref={ringRef} cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset={132 * (1 - Math.min(1, sv / PIT_TH))} transform="rotate(-90 23 23)" />
+              <g ref={rimRef} transform={`rotate(${-sv * 2.6} 23 23)`}><circle cx="23" cy="23" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />{[0, 72, 144, 216, 288].map(a => <path key={a} d="M23 23l0 -12" transform={`rotate(${a} 23 23)`} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />)}<polygon points="23,18.5 26.9,20.75 26.9,25.25 23,27.5 19.1,25.25 19.1,20.75" fill="currentColor" /></g>
             </svg>
           </div>
           <span className="pit-lbl">{saved ? (ready ? "Già salvata" : "Già nei preferiti") : ready ? "Rilascia!" : "Salva"}</span>
         </div>
       )}
       {dx < 0 && (
-        <div aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "flex-end", padding: "0 18px", background: "rgba(255,255,255,.05)", gap: 8 }}>
-          <Icon name="close" size={16} color={C.muted} />
-          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, letterSpacing: 1, color: C.muted }}>NASCONDI</span>
+        <div aria-hidden="true" data-hide-lane="" style={{ position: "absolute", inset: "0 16px 12px", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingRight: 18, background: "#3a0d12", opacity: Math.min(1, -dx / 90) }}>
+          <BinGlyph color="#ff8a93" />
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, letterSpacing: .7, color: "#ff8a93" }}>{tl("news.hideLane", "NASCONDI")}</span>
         </div>
       )}
-      <div ref={cardRef} className={effect === "smoke" ? "row-out" : undefined} style={{ position: "relative", transform: shown ? `translateX(${shown}px)` : undefined }}>
+      <div ref={cardRef} data-swipe-fx={effect === "crumple" ? "crumple" : undefined} className={effect === "crumple" ? "cst-anim" : undefined} style={{ position: "relative", transformOrigin: "50% 50%", transform: shown ? `translateX(${shown}px)` : undefined, animation: effect === "crumple" ? "nh-crumple .5s cubic-bezier(.55,0,.45,1) forwards" : undefined }}>
         {onToggle && <SaveBtn a={{ id, title }} saved={saved} onToggle={tapSave} style={{ top: 8, right: 24 }} />}
         {children}
       </div>
       {effect === "gun" && <div ref={gunRef} data-swipe-fx="gun" aria-hidden="true" className="pit-gun"><PitGunSvg /></div>}
       {badge != null && <div className="pit-badge" data-save-badge="" aria-hidden="true">Salvata <span>{badge.toFixed(1).replace(".", ",")} s</span></div>}
-      {effect === "smoke" && (
-        <div data-swipe-fx="smoke" aria-hidden="true" style={{ position: "absolute", inset: "0 16px 12px", pointerEvents: "none", zIndex: 3 }}>
-          {[[14, 60, 0], [32, 40, 60], [52, 64, 120], [70, 38, 40], [86, 58, 160]].map(([x, y, d], i) => (
-            <span key={i} className="smoke-puff" style={{ position: "absolute", left: x + "%", top: y + "%", width: 54, height: 54, marginLeft: -27, marginTop: -27, borderRadius: "50%", background: "radial-gradient(circle, rgba(200,200,206,.55), rgba(200,200,206,0) 70%)", animationDelay: d + "ms" }} />
-          ))}
-        </div>
-      )}
+    </div>
+  );
+}
+
+// 27/12 (design "Notizie: scorri per nascondere"): il cestino che sale dal fondo, la pallina della notizia che ci cade
+// dentro (coperchio aperto, colpo), poi il cestino diventa la pillola "Notizia nascosta · Annulla"; con Annulla la
+// pallina risale al suo posto. fx: { phase: crumple | drop | undo | rise, cy (centro della riga), dy }; bottom: sopra
+// la barra delle schede (come gli avvisi).
+function NewsBinFx({ fx: f, bottom, onUndo }) {
+  const ph = f.phase, RM = prefersReduced();
+  const ball = !RM && (ph === "drop" || ph === "rise");
+  const pill = { display: "flex", alignItems: "center", gap: 14, minHeight: 52, padding: "0 6px 0 18px", borderRadius: 999, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 10px 30px rgba(0,0,0,.6)" };
+  return (
+    <div data-news-bin={ph} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, pointerEvents: "none", zIndex: 790, overflow: "hidden" }}>
+      {ball && <PaperBall size={64} accent="rgba(39,244,210,.6)" className="cst-anim" style={{ position: "absolute", left: "50%", marginLeft: -32, top: f.cy - 32, "--dy": f.dy + "px", animation: ph === "rise" ? "nh-rise .45s cubic-bezier(.22,1,.36,1) forwards" : "nh-drop .6s cubic-bezier(.5,0,.75,0) forwards" }} />}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom, display: "flex", justifyContent: "center" }}>
+        {(ph === "crumple" || ph === "drop") && (
+          <div className="cst-anim" style={{ animation: "cst-binin .35s cubic-bezier(.23,1,.32,1) both" }}>
+            <div className="cst-anim" style={{ width: 60, height: 60, borderRadius: "50%", border: `1px solid ${C.border}`, background: C.card, display: "grid", placeItems: "center", boxShadow: "0 10px 30px rgba(0,0,0,.6)", color: C.text, animation: ph === "drop" ? "cst-thud .35s .5s both" : "none" }}>
+              <BinGlyph lid={ph === "drop" ? "cst-lid .8s both" : "none"} />
+            </div>
+          </div>
+        )}
+        {ph === "undo" && (
+          <div role="status" className="cst-soft" style={{ ...pill, pointerEvents: "auto", animation: "cst-fade .3s both" }}>
+            <span style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.text }}>{f.kind === "notif" ? tl("notif.deleted", "Notifica eliminata") : tl("news.hidden", "Notizia nascosta")}</span>
+            <button type="button" className="press" data-news-undo="" onClick={onUndo} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 16px", borderRadius: 999, border: 0, background: "#fff", color: "#000", fontFamily: F_BODY, fontWeight: 700, fontSize: 13 }}><UndoGlyph size={14} sw={2.4} />{tl("news.undo", "Annulla")}</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -3037,6 +3336,19 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
   const published = articles.filter(a => a.published !== false);
   const visible = published.filter(a => !hidden.includes(a.id));   // notizie nascoste con lo swipe (G11)
   const hiddenCount = published.length - visible.length;
+  // 27/12 (design "Notizie: scorri per nascondere"): nascosta o rimessa una notizia, le altre scivolano al loro posto
+  // (0,35 s, solo transform). Le posizioni si leggono a ogni disegno; si anima solo quando cambia hiddenCount.
+  const newsListRef = useRef(null), rowTops = useRef({}), hidWas = useRef(hiddenCount);
+  useLayoutEffect(() => {
+    const root = newsListRef.current; if (!root) return;
+    const move = hidWas.current !== hiddenCount && !prefersReduced(), next = {};
+    hidWas.current = hiddenCount;
+    root.querySelectorAll("[data-news-row]").forEach(el => {
+      const k = el.getAttribute("data-news-row"), top = el.offsetTop, was = rowTops.current[k]; next[k] = top;
+      if (move && was != null && was !== top && el.animate) el.animate([{ transform: `translateY(${was - top}px)` }, { transform: "none" }], { duration: 350, easing: "cubic-bezier(.23,1,.32,1)" });
+    });
+    rowTops.current = next;
+  });
   const byTag = tagFilter ? visible.filter(a => articleTags(a).some(t => t.key === tagFilter.key)) : visible;
   const bySaved = savedOnly ? byTag.filter(a => saved.includes(a.id)) : byTag;
   // 14/11: i salvati a piastrelle come il Garage, o a lista; la scelta resta su questo telefono.
@@ -3151,7 +3463,7 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
           {/* La foto si vede intera, con le sue proporzioni: niente ritagli. */}
           <div style={{ minHeight: featuredImg ? 0 : 170, position: "relative", background: featuredImg ? "#111" : `linear-gradient(155deg,${shade(C.accent, .25)} 0%,#0f0f12 65%)` }}>
             {featuredImg && <img data-news-img="" src={featuredImg} alt="" fetchpriority="high" decoding="async" style={{ display: "block", width: "100%", height: "auto", maxHeight: 440, objectFit: "contain", background: "#111" }} />}
-            <span style={{ position: "absolute", top: 14, left: 14, padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff" }}>{featured.cat}</span>
+            <span style={{ position: "absolute", top: 14, left: 14, padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff" }}>{Lang.cat(featured.cat)}</span>
             {!featuredImg && (
               <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
                 <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 60, color: "rgba(255,255,255,.05)" }}>B&amp;T</span>
@@ -3171,13 +3483,13 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       {pitSwipe /* 1/11: al posto del riquadro di Instagram (che resta nel Profilo) */}
 
       {savedOnly && !nq && savedView === "griglia" && rest.length > 0 ? <SavedTiles items={rest} onOpen={onOpenArticle} /> : (
-      <div data-news-list="list" data-news-shown={restShown.length}>
+      <div ref={newsListRef} data-news-list="list" data-news-shown={restShown.length}>
       {restShown.map((a, i) => (
         <SwipeRow key={a.id} id={a.id} title={a.title} saved={saved.includes(a.id)} onToggle={onToggleSave} onSave={onSwipeSave} onHide={onHide}>
         <button className={pg.from >= 0 && i >= pg.from ? "press news-in" : "press"} data-news-item={a.id} data-age={String(BtLogic.newsAge(a))} onClick={() => onOpenArticle(a.id)} style={{ ...(pg.from >= 0 && i >= pg.from ? { animationDelay: (i - pg.from) * 90 + "ms" } : null), scrollSnapAlign: "center", display: "flex", textAlign: "left", width: "calc(100% - 32px)", margin: "0 16px 12px", borderRadius: 16, overflow: "hidden", background: C.card, border: `1px solid ${C.border}` }}>
           <div style={{ width: 92, minHeight: 92, flexShrink: 0, position: "relative", background: a.image ? "#111" : "linear-gradient(155deg,#1a1a2e 0%,#0f0f12 70%)" }}>
             {a.image && <StoredImg data-news-img="" src={a.image} w={92} loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />}
-            <span style={{ position: "absolute", top: 8, left: 8, padding: "3px 8px", borderRadius: 6, background: a.premium ? "rgba(231,179,76,.2)" : "rgba(255,255,255,.12)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 8, letterSpacing: .8, color: a.premium ? C.gold : "#fff" }}>{a.cat}</span>
+            <span style={{ position: "absolute", top: 8, left: 8, padding: "3px 8px", borderRadius: 6, background: a.premium ? "rgba(231,179,76,.2)" : "rgba(255,255,255,.12)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 8, letterSpacing: .8, color: a.premium ? C.gold : "#fff" }}>{Lang.cat(a.cat)}</span>
           </div>
           <div style={{ flex: 1, padding: "12px 52px 12px 14px", display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0 }}>
             <h3 style={{ fontFamily: F_HEAD, fontWeight: 700, fontSize: 14, color: C.text, lineHeight: 1.3, margin: "0 0 6px" }}>{a.title}</h3>
@@ -3196,8 +3508,8 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
       </div>
       )}
       {hiddenCount > 0 && (
-        <p data-hidden-footer="" style={{ margin: "0 16px 18px", fontFamily: F_BODY, fontSize: 12, color: C.dim, textAlign: "center" }}>
-          Notizie nascoste: {hiddenCount} · <button className="press" onClick={() => onUnhideAll && onUnhideAll()} style={{ display: "inline", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.accentInk, textDecoration: "underline" }}>Mostra</button>
+        <p data-hidden-footer={hiddenCount} style={{ margin: "0 16px 18px", textAlign: "center" }}>
+          <button className="press" data-news-unhide-all="" onClick={() => onUnhideAll && onUnhideAll()} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", fontFamily: F_BODY, fontWeight: 700, fontSize: 12.5, color: C.accentInk, textDecoration: "underline" }}>{tl("news.showHidden", "Mostra le notizie nascoste ({n})", { n: hiddenCount })}</button>
         </p>
       )}
 
@@ -3248,6 +3560,19 @@ function HomeScreen({ onEnzo = null, onNovita = null, novitaNew = false, onOpenA
 // copia foto né testi. Prima di toccarli non si carica niente da Instagram o X; toccandoli, loro ricevono l'indirizzo e
 // i dati del telefono (lo dice la privacy). "Mostra sempre i post dei social" lo ricorda (SOCIAL_AUTO_KEY).
 const SOCIAL_AUTO_KEY = "bt-social-auto";
+// 27/12 (banner dei cookie, CookieBanner): la scelta { v: "all" | "ess", at } sul telefono (bt-cookies). Senza "Accetta"
+// (No grazie o nessuna scelta) le parti di altri non partono da sole: copertine di YouTube solo al tocco, post dei
+// social solo al tocco, annunci AdMob non personalizzati (Ads, npa).
+const COOKIE_KEY = "bt-cookies";
+const cleanCookies = v => (v && (v.v === "all" || v.v === "ess") && Number.isFinite(v.at) ? { v: v.v, at: v.at } : null);
+const Consent = (() => {
+  let cur = cleanCookies(local.get(COOKIE_KEY));
+  const subs = new Set();
+  return { get: () => cur, set: c => { cur = c; local.set(COOKIE_KEY, c); subs.forEach(f => f()); }, sub: f => { subs.add(f); return () => subs.delete(f); } };
+})();
+const consentAll = () => { const c = Consent.get(); return !!c && c.v === "all"; };
+const useConsent = () => useSyncExternalStore(Consent.sub, Consent.get, Consent.get);
+let ytCoversTapped = false;   // "Carica le copertine" toccato: valgono per questa apertura dell'app
 const NET_NAME = { instagram: "Instagram", x: "X" };
 let xWidgets = null;   // widgets.js di X si carica una volta sola
 const loadXWidgets = () => xWidgets || (xWidgets = new Promise((res, rej) => {
@@ -3267,7 +3592,7 @@ const NetMark = ({ net, size = 28 }) => (
 
 function SocialEmbed({ url, account, auto = false }) {
   const s = parseSocial(url);
-  const [on, setOn] = useState(() => auto || !!local.get(SOCIAL_AUTO_KEY));
+  const [on, setOn] = useState(() => (auto || !!local.get(SOCIAL_AUTO_KEY)) && consentAll());   // 27/12: da soli solo con "Accetta"
   const [st, setSt] = useState("idle");          // idle | loading | ok | fail
   const [h, setH] = useState(640);
   const box = useRef(null), frame = useRef(null);
@@ -3379,7 +3704,7 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
     return () => window.removeEventListener("keydown", k);
   }, [!!gl]);
   const glSimple = fan === "matricola" || fan === "nuovo";   // per chi comincia, accanto al termine le parole semplici
-  const glTerms = useMemo(() => (article.body ? findTerms(article.body) : []), [article.body]);
+  const glTerms = useMemo(() => (article.body && article.tr !== "en" ? findTerms(article.body) : []), [article.body, article.tr]);   // 20/12: il glossario è in italiano: niente sottolineature sul testo tradotto
   const photo = useImageSrc(article.image);       // foto salvata su Firebase (fsimg:) o link: finché non arriva, il riquadro B&T
   const locked = article.premium && !isPremium;
   const tags = articleTags(article);
@@ -3393,14 +3718,14 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
   useEffect(() => { measureErs(); const t = setTimeout(measureErs, 450); return () => { clearTimeout(t); cancelAnimationFrame(ersRaf.current); ersRaf.current = 0; }; }, [article.id, photo, locked]);
   return (
     <div ref={scRef} onScroll={onScroll} className="scrollcol article-in" style={{ height: "100%" }}>
-      <SubHeader title="ARTICOLO" onBack={onBack} right={
+      <SubHeader title={tl("art.title", "ARTICOLO")} onBack={onBack} right={
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="press" aria-label="Condividi articolo" onClick={onShare} style={round}><Icon name="share" size={16} /></button>
-          <button className="press" aria-label={saved ? "Togli dai preferiti" : "Salva tra i preferiti"} onClick={onToggleSave} style={round}>
+          <button className="press" aria-label={tl("art.share", "Condividi articolo")} onClick={onShare} style={round}><Icon name="share" size={16} /></button>
+          <button className="press" aria-label={saved ? tl("art.unsave", "Togli dai preferiti") : tl("art.save", "Salva tra i preferiti")} onClick={onToggleSave} style={round}>
             <span key={saved ? "s" : "u"} data-bm-pop={saved ? "" : undefined} className={saved ? "bm-pop" : undefined} style={{ display: "inline-flex" }}><Icon name={saved ? "bookmark-fill" : "bookmark"} size={16} color={saved ? C.gold : C.text} /></span>
           </button>
         </div>} />
-      <div data-ers={ers} role="progressbar" aria-label="ERS: quanto hai letto dell'articolo" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ers}
+      <div data-ers={ers} role="progressbar" aria-label={tl("art.ers", "ERS: quanto hai letto dell'articolo")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ers}
         style={{ position: "sticky", top: 0, zIndex: 5, display: "flex", alignItems: "center", gap: 10, padding: "8px 20px", marginBottom: 12, background: "rgba(0,0,0,.92)", borderBottom: `1px solid ${C.border}` }}>
         <span style={{ minWidth: 76, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 11, letterSpacing: .6, color: ers >= 100 ? C.green : C.muted, whiteSpace: "nowrap" }}>ERS: {ers}%</span>
         <span style={{ position: "relative", flex: 1, height: 8, borderRadius: 4, background: "rgba(255,255,255,.08)", overflow: "hidden" }}>
@@ -3409,14 +3734,15 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
         </span>
       </div>
       <div style={{ padding: "0 20px 28px" }}>
-        <span style={{ display: "inline-block", padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff", marginBottom: 12 }}>{article.cat}</span>
-        <h1 style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 22, color: C.text, lineHeight: 1.25, margin: "0 0 8px" }}>{article.title}</h1>
+        <span style={{ display: "inline-block", padding: "5px 11px", borderRadius: 7, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 10, letterSpacing: 1, color: "#fff", marginBottom: 12 }}>{Lang.cat(article.cat)}</span>
+        {/* 27/12: all'apertura la pillola legge il titolo una volta, parola per parola (ReadAlong, disegno "Read along") */}
+        <ReadAlong key={article.id} as="h1" text={article.title} pill={C.text} now={C.bg} todo={C.muted} data-article-title="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 22, color: C.text, lineHeight: 1.25, margin: "0 0 8px" }} />
         <span style={{ fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{article.author ? article.author + " · " : ""}{article.time}</span>
         {tags.length > 0 && <div style={{ marginTop: 12 }}><HashtagChips tags={tags} onTag={onTag} /></div>}
         {photo
-          ? <button className="press" data-article-zoom="" aria-label="Apri la foto a tutto schermo" onClick={() => setZoomed(true)} style={{ position: "relative", display: "block", width: "100%", margin: "16px 0", padding: 0, borderRadius: 16, cursor: "zoom-in" }}>
+          ? <button className="press" data-article-zoom="" aria-label={tl("art.zoomAria", "Apri la foto a tutto schermo")} onClick={() => setZoomed(true)} style={{ position: "relative", display: "block", width: "100%", margin: "16px 0", padding: 0, borderRadius: 16, cursor: "zoom-in" }}>
               <img data-article-img="" src={photo} alt="" style={{ display: "block", width: "100%", height: "auto", maxHeight: 560, objectFit: "contain", borderRadius: 16, background: "#111" }} />
-              <span aria-hidden="true" style={{ position: "absolute", right: 10, bottom: 10, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 9px", borderRadius: 999, background: "rgba(0,0,0,.6)", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: "#fff" }}><Icon name="search" size={12} color="#fff" /> Tocca per ingrandire</span>
+              <span aria-hidden="true" style={{ position: "absolute", right: 10, bottom: 10, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 9px", borderRadius: 999, background: "rgba(0,0,0,.6)", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: "#fff" }}><Icon name="search" size={12} color="#fff" /> {tl("art.zoom", "Tocca per ingrandire")}</span>
             </button>
           : (
             <div style={{ height: 160, borderRadius: 16, margin: "16px 0", background: `linear-gradient(155deg,${shade(C.accent, .25)} 0%,#0f0f12 70%)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -3426,11 +3752,11 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
         {locked ? (
           <div style={{ padding: 20, borderRadius: 16, background: "rgba(231,179,76,.08)", border: "1px solid rgba(231,179,76,.3)", textAlign: "center" }}>
             <Icon name="lock" size={22} color={C.gold} />
-            <p style={{ fontFamily: F_BODY, fontSize: 13, color: C.muted, lineHeight: 1.6, margin: "10px 0 16px" }}>Questo articolo è riservato agli abbonati B&amp;T Premium.{onAdUnlock ? " Oppure guarda un video e leggi questo." : ""}</p>
+            <p style={{ fontFamily: F_BODY, fontSize: 13, color: C.muted, lineHeight: 1.6, margin: "10px 0 16px" }}>{tl("art.locked", "Questo articolo è riservato agli abbonati B&T Premium.")}{onAdUnlock ? tl("art.lockedAd", " Oppure guarda un video e leggi questo.") : ""}</p>
             {onAdUnlock && <button className="press" data-article-ad="" disabled={adBusy} onClick={() => onAdUnlock()} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "12px 0", marginBottom: 8, borderRadius: 12, border: `1.5px solid ${C.gold}`, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13, color: C.gold }}>
-              {adBusy ? <ShiftLight label="Carico la pubblicità" /> : <><Icon name="play" size={14} color={C.gold} />GUARDA UN VIDEO PER LEGGERLO</>}
+              {adBusy ? <ShiftLight label={tl("art.loadingAd", "Carico la pubblicità")} /> : <><Icon name="play" size={14} color={C.gold} />{tl("art.watch", "GUARDA UN VIDEO PER LEGGERLO")}</>}
             </button>}
-            <button className="press cta-shine" onClick={onPremium} style={{ position: "relative", overflow: "hidden", padding: "12px 22px", borderRadius: 12, background: C.gold, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 13, color: "#141414" }}>SBLOCCA CON PREMIUM</button>
+            <button className="press cta-shine" onClick={onPremium} style={{ position: "relative", overflow: "hidden", padding: "12px 22px", borderRadius: 12, background: C.gold, fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 13, color: "#141414" }}>{tl("art.unlock", "SBLOCCA CON PREMIUM")}</button>
           </div>
         ) : (
           (() => {
@@ -3455,11 +3781,11 @@ function ArticleScreen({ article, onBack, isPremium, onPremium, onAdUnlock = nul
         {article.social && !locked && <div data-article-social="" style={{ margin: "4px 0 14px" }}><SocialEmbed url={article.social} /></div>}
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "14px 16px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>Ti è piaciuto?</div>
-            <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Condividilo o scaricalo come immagine.</div>
+            <div style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: C.text }}>{tl("art.liked", "Ti è piaciuto?")}</div>
+            <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.45 }}>{tl("art.likedSub", "Condividilo o scaricalo come immagine.")}</div>
           </div>
           <button className="press" onClick={onShare} style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 14px", borderRadius: 12, background: C.accent, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff", flexShrink: 0 }}>
-            <Icon name="share" size={14} color="#fff" />CONDIVIDI
+            <Icon name="share" size={14} color="#fff" />{tl("art.shareBtn", "CONDIVIDI")}
           </button>
         </div>
       </div>
@@ -6384,14 +6710,22 @@ function ytThumb(link) {
   const m = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/.exec(link || "");
   return m ? "https://i.ytimg.com/vi/" + m[1] + "/hqdefault.jpg" : null;
 }
+// 27/12 (banner dei cookie): le copertine che arrivano da YouTube (i.ytimg.com) si caricano da sole solo con "Accetta";
+// altrimenti al loro posto il colore e, sotto, "Carica le copertine".
+const fromYouTube = u => /^https?:\/\/([a-z0-9-]+\.)*(ytimg|youtube)\.com\//i.test(u || "");
 function HighlightsStrip({ items: all }) {
+  const consent = useConsent();
+  const [tapped, setTapped] = useState(ytCoversTapped);
   const items = (all || []).filter(h => h && h.link);   // solo i video con un link vero
   if (!items.length) return null;
-  return (
-    <div data-highlights="" className="scrollrow" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
+  const ytOk = (!!consent && consent.v === "all") || tapped;
+  const cover = h => { const u = h.thumb || ytThumb(h.link); return u && (ytOk || !fromYouTube(u)) ? u : null; };
+  const held = !ytOk && items.some(h => fromYouTube(h.thumb || ytThumb(h.link)));
+  return (<>
+    <div data-highlights="" data-yt-covers={held ? "off" : "on"} className="scrollrow" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
       {items.map((h, i) => (
         <button key={h.id} className="press" data-highlight={h.id} onClick={() => window.open(h.link, "_blank")} style={{ flex: "0 0 132px", borderRadius: 12, overflow: "hidden", background: C.bg, border: `1px solid ${C.border}`, textAlign: "left" }}>
-          <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", height: 74, background: (h.thumb || ytThumb(h.link)) ? `center / cover no-repeat url(${h.thumb || ytThumb(h.link)})` : `linear-gradient(155deg, ${HL_BG[i % HL_BG.length]} 0%, #0f0f12 70%)` }}>
+          <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", height: 74, background: cover(h) ? `center / cover no-repeat url(${cover(h)})` : `linear-gradient(155deg, ${HL_BG[i % HL_BG.length]} 0%, #0f0f12 70%)` }}>
             <span style={{ width: 30, height: 30, borderRadius: "50%", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={14} color="#fff" /></span>
             {h.dur && <span style={{ position: "absolute", right: 5, bottom: 5, padding: "1px 5px", borderRadius: 5, background: "rgba(0,0,0,.7)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: "#fff" }}>{h.dur}</span>}
           </span>
@@ -6400,7 +6734,13 @@ function HighlightsStrip({ items: all }) {
       ))}
       {!items.length && <span style={{ fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Nessun video per ora.</span>}
     </div>
-  );
+    {held && (
+      <div data-yt-consent="" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
+        <span style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.4 }}>{consent ? tl("cookie.ytNote", "Copertine di YouTube spente: hai detto No grazie ai cookie.") : tl("cookie.ytNoteWait", "Copertine di YouTube spente finché non scegli sui cookie.")}</span>
+        <button type="button" className="press" data-yt-load="" onClick={() => { ytCoversTapped = true; setTapped(true); }} style={{ flexShrink: 0, minHeight: 44, padding: "0 12px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.text }}>{tl("cookie.ytLoad", "Carica le copertine")}</button>
+      </div>
+    )}
+  </>);
 }
 function AdminHighlightsTab({ items = [], setItems, onToast }) {
   const empty = { title: "", dur: "", link: "", thumb: null };
@@ -6479,9 +6819,9 @@ function ChatsView({ chats, onOpen, blocked, onBack, unreadOf }) {
 /* ── GARAGE: giochi e strumenti B&T ────────────────────────────────────── */
 const fmtDMY = ms => { const d = new Date(ms); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
 const fmtSec = v => v.toFixed(2).replace(".", ",");
-const GameHeader = ({ title, sub, onBack }) => (
+const GameHeader = ({ title, sub, onBack, backLabel = "Indietro" }) => (
   <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 16px 12px" }}>
-    <button className="press" aria-label="Indietro" onClick={onBack} style={{ width: 36, height: 36, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="back" size={18} /></button>
+    <button className="press" aria-label={backLabel} onClick={onBack} style={{ width: 36, height: 36, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="back" size={18} /></button>
     <div style={{ minWidth: 0 }}>
       <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 18, color: C.text }}>{title}</div>
       <div style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.35 }}>{sub}</div>
@@ -6490,12 +6830,35 @@ const GameHeader = ({ title, sub, onBack }) => (
 );
 
 // PIT STOP CHALLENGE: monoposto vista dall'alto, per ogni ruota 4 tocchi in ordine (svita, togli, monta, avvita).
-const PIT_POS = { fl: { left: "4%", top: "17%" }, fr: { right: "4%", top: "17%" }, rl: { left: "2%", top: "63%" }, rr: { right: "2%", top: "63%" } };
-const PIT_NAME = { fl: "anteriore sinistra", fr: "anteriore destra", rl: "posteriore sinistra", rr: "posteriore destra" };
-const PIT_RATING = { record: ["DA RECORD!", "Sotto i 2,0 secondi, come i pit stop migliori della F1."], ottimo: ["OTTIMO PIT STOP", "Il pilota esce davanti: manca poco ai 2 secondi."], buono: ["BUONO", "Si può fare di meglio: usa due dita, una per lato."], lento: ["LENTO", "Il pilota perde posizioni: riprova!"] };
-function PitCar() {
-  return (
-    <svg viewBox="0 0 200 330" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+// 20/12 (Edoardo: "non devi scorrere fino in fondo e poi tornare su per iniziare e vedere il risultato"): il gioco sta
+// tutto in una schermata. Intestazione compatta, una riga con semafori, cronometro e il tasto (che dice lo stato), poi la
+// pista che prende lo spazio che resta. La macchina si misura solo dalla pista (mai dalla fase), quindi non si sposta
+// mai; se la pista è più larga che alta la macchina si disegna in orizzontale (muso a destra) e resta grande anche sui
+// telefoni bassi. Il risultato è un riquadro sopra la macchina, le regole sono in un foglio "Come si gioca".
+// Posizioni delle ruote in percentuale della macchina: v = verticale (muso in alto), h = orizzontale (muso a destra,
+// stesso disegno girato di 90 gradi: la sinistra del pilota va in alto).
+const PIT_POS = {
+  v: { fl: { left: "4%", top: "17%" }, fr: { right: "4%", top: "17%" }, rl: { left: "2%", top: "63%" }, rr: { right: "2%", top: "63%" } },
+  h: { fl: { left: "59%", top: "4%" }, fr: { left: "59%", bottom: "4%" }, rl: { left: "13%", top: "2%" }, rr: { left: "13%", bottom: "2%" } },
+};
+const PIT_RATIO = 330 / 200;
+// 26/12: pista più bassa di così (telefono girato, 640x360) = ruote sotto i 44 px e risultato più alto della pista. Allora
+// la pista resta alta 180 px e il gioco scorre (solo in quel caso: in verticale da 480 px in su non scorre mai).
+const PIT_MIN_STAGE = 180;
+const pitName = id => ({ fl: tl("pit.wheel.fl", "Ruota anteriore sinistra"), fr: tl("pit.wheel.fr", "Ruota anteriore destra"), rl: tl("pit.wheel.rl", "Ruota posteriore sinistra"), rr: tl("pit.wheel.rr", "Ruota posteriore destra") })[id];
+// Passi: [parola del cartellino, nome per il lettore dello schermo]. Stesso ordine di BtLogic.PIT_STEPS.
+const pitSteps = () => [[tl("pit.step1", "svita"), tl("pit.step1Long", "Svita")], [tl("pit.step2", "togli"), tl("pit.step2Long", "Togli la gomma")], [tl("pit.step3", "monta"), tl("pit.step3Long", "Monta la nuova")], [tl("pit.step4", "avvita"), tl("pit.step4Long", "Avvita")]];
+const pitRatingText = k => ({
+  record: [tl("pit.rate.record", "DA RECORD!"), tl("pit.rate.recordTxt", "Sotto i 2,0 secondi, come i pit stop migliori della F1.")],
+  ottimo: [tl("pit.rate.ottimo", "OTTIMO PIT STOP"), tl("pit.rate.ottimoTxt", "Il pilota esce davanti: manca poco ai 2 secondi.")],
+  buono: [tl("pit.rate.buono", "BUONO"), tl("pit.rate.buonoTxt", "Si può fare di meglio: usa due dita, una per lato.")],
+  lento: [tl("pit.rate.lento", "LENTO"), tl("pit.rate.lentoTxt", "Il pilota perde posizioni: riprova!")],
+})[k];
+// Secondi con la virgola in italiano ("1,79"), col punto in inglese ("1.79").
+const pitNum = (v, d = 2) => { const t = v.toFixed(d); return Lang.get() === "en" ? t : t.replace(".", ","); };
+function PitCar({ orient }) {
+  const body = (
+    <>
       <rect x="30" y="8" width="140" height="22" rx="6" fill={C.accent} />
       <rect x="40" y="30" width="120" height="6" rx="3" fill={shade(C.accent, .78)} />
       <path d="M92 30 L108 30 L116 110 L132 140 L136 250 L124 300 L76 300 L64 250 L68 140 L84 110 Z" fill={C.accent} />
@@ -6503,31 +6866,128 @@ function PitCar() {
       <ellipse cx="100" cy="168" rx="15" ry="26" fill="#0A0A0C" />
       <path d="M86 150 Q100 136 114 150" stroke="#E7B34C" strokeWidth="5" fill="none" strokeLinecap="round" />
       <rect x="36" y="300" width="128" height="20" rx="5" fill={C.accent} />
-      <text x="100" y="230" textAnchor="middle" fill="#fff" fontFamily={F_HEAD} fontWeight="900" fontStyle="italic" fontSize="18">B&amp;T</text>
+    </>
+  );
+  const label = (x, y) => <text x={x} y={y} textAnchor="middle" fill="#fff" fontFamily={F_HEAD} fontWeight="900" fontStyle="italic" fontSize="18">B&amp;T</text>;
+  return orient === "h" ? (
+    <svg viewBox="0 0 330 200" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+      <g transform="translate(330 0) rotate(90)">{body}</g>
+      {label(100, 106)}
+    </svg>
+  ) : (
+    <svg viewBox="0 0 200 330" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+      {body}
+      {label(100, 230)}
     </svg>
   );
 }
-function PitWheel({ id, n, active, onTap }) {
-  const steps = BtLogic.PIT_STEPS, done = n >= steps.length;
+// w = larghezza della ruota in px; off = partita finita: la ruota sta dietro il risultato, fuori dal Tab e dal lettore.
+function PitWheel({ id, n, active, orient, w, off, onTap }) {
+  const steps = pitSteps(), done = n >= steps.length;
   const tyre = n === 2 ? "none" : n >= 3 ? "new" : "old";
+  const size = orient === "h" ? { width: "24%", height: "27%" } : { width: "27%", height: "24%" };
+  // Ruota stretta (macchina verticale sui telefoni bassi, "4 · TIGHTEN" in inglese è largo 73 px): cartellino da 10 px
+  // su due righe (numero e parola, senza "·") dentro la ruota.
+  const tight = w < 76;
   return (
-    <button className="press" data-pit-wheel={id} data-step={n} aria-label={`Ruota ${PIT_NAME[id]}: ${done ? "fatta" : steps[n][1]}`} onClick={() => onTap(id)}
-      style={{ position: "absolute", ...PIT_POS[id], width: "27%", height: "24%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 14, background: "rgba(0,0,0,.25)", touchAction: "manipulation" }}>
-      <span style={{ width: "62%", height: "70%", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: tyre === "none" ? "transparent" : "#1A1A1E", border: tyre === "none" ? "2px dashed rgba(255,255,255,.35)" : `4px solid ${tyre === "new" ? LED_RED : "#4A4A52"}`, boxShadow: done ? "0 0 0 3px #3ED66B" : active ? "0 0 0 2px rgba(231,179,76,.6)" : "none" }}>
-        <span style={{ width: 16, height: 16, borderRadius: "50%", background: n === 1 || n === 2 ? "transparent" : "#9C9CA1", border: "2px solid #9C9CA1" }} />
+    <button className="press" data-pit-wheel={id} data-step={n} aria-label={`${pitName(id)}: ${done ? tl("pit.wheelDone", "fatta") : steps[n][1]}`} onClick={() => onTap(id)}
+      tabIndex={off ? -1 : undefined} aria-hidden={off ? "true" : undefined}
+      style={{ position: "absolute", ...PIT_POS[orient][id], ...size, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, padding: "3px 0", borderRadius: 14, background: "rgba(0,0,0,.25)", touchAction: "manipulation" }}>
+      <span style={{ flex: "1 1 0", minHeight: 0, width: "calc(62% - 4px)", maxHeight: 76, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: tyre === "none" ? "transparent" : "#1A1A1E", border: tyre === "none" ? "2px dashed rgba(255,255,255,.35)" : `4px solid ${tyre === "new" ? LED_RED : "#4A4A52"}`, boxShadow: done ? "0 0 0 3px #3ED66B" : active ? "0 0 0 2px rgba(231,179,76,.6)" : "none" }}>
+        <span style={{ width: 14, height: 14, flexShrink: 0, borderRadius: "50%", background: n === 1 || n === 2 ? "transparent" : "#9C9CA1", border: "2px solid #9C9CA1" }} />
       </span>
-      <span style={{ padding: "2px 7px", borderRadius: 6, background: done ? "#3ED66B" : C.gold, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10.5, color: "#15120A", whiteSpace: "nowrap" }}>{done ? "OK" : `${n + 1} · ${steps[n][0].toUpperCase()}`}</span>
+      <span data-pit-chip="" style={{ flexShrink: 0, maxWidth: "100%", padding: tight ? "2px 2px" : "2px 6px", borderRadius: 6, background: done ? "#3ED66B" : C.gold, fontFamily: F_HEAD, fontWeight: 900, fontSize: tight ? 10 : 10.5, lineHeight: "13px", color: "#15120A", whiteSpace: tight ? "normal" : "nowrap", textAlign: "center" }}>{done ? "OK" : tight ? <>{n + 1}<br />{steps[n][0].toUpperCase()}</> : `${n + 1} · ${steps[n][0].toUpperCase()}`}</span>
     </button>
   );
 }
+// Riquadro del risultato: compare sopra la macchina (dissolvenza di 200 ms, ferma con "Rimuovi animazioni": .pit-fade).
+function PitResult({ s, best }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => { const id = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(id); }, []);
+  const rating = pitRatingText(BtLogic.pitRating(s.time)), rec = s.time < 2;
+  const line = { fontFamily: F_BODY, fontSize: 12, lineHeight: 1.3, marginTop: 3 };
+  return (
+    <div data-pit-result="" className="pit-fade" style={{ position: "absolute", left: "50%", top: "50%", width: "min(calc(100% - 16px), 320px)", transform: `translate(-50%, -50%) translateY(${shown ? 0 : 8}px)`, opacity: shown ? 1 : 0, padding: "10px 12px", borderRadius: 16, background: C.card, border: `1px solid ${rec ? C.gold : C.border}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", textAlign: "center", zIndex: 2 }}>
+      <div data-pit-time={s.time} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, lineHeight: 1.1, color: C.text, fontVariantNumeric: "tabular-nums" }}>{tl("pit.secondsBig", "{t} secondi", { t: pitNum(s.time) })}</div>
+      <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, lineHeight: 1.25, color: rec ? C.gold : C.text, marginTop: 2 }}>{rating[0]}</div>
+      <div style={{ ...line, color: C.muted }}>{rating[1]}</div>
+      {s.errors > 0 && <div style={{ ...line, color: TIMING.yellow }}>{s.falseStart ? tl("pit.falseStart", "Partenza anticipata: +{p} s.", { p: pitNum(.5, 1) }) + " " : ""}{tl("pit.errors", "Errori: {n} (penalità +{p} s)", { n: s.errors, p: pitNum(s.penaltyMs / 1000, 1) })}</div>}
+      {best != null && <div data-pit-best={best} style={{ ...line, fontWeight: 700, color: C.gold }}>{tl("pit.best", "Il tuo record: {t} s", { t: pitNum(best) })}</div>}
+    </div>
+  );
+}
+// Foglio "Come si gioca": finestra modale dentro il gioco; il velo dietro la chiude al tocco e blocca il resto. Il foglio
+// entra in dissolvenza come il risultato (parte trasparente e 8 px più in basso; ferma con "Rimuovi animazioni").
+function PitRules({ onClose }) {
+  const closeRef = useRef(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => { const id = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(id); }, []);
+  useEffect(() => {
+    if (closeRef.current) closeRef.current.focus({ preventScroll: true });
+    const key = e => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+  // Un solo elemento attivo nel foglio: Tab resta sul tasto Chiudi.
+  const trap = e => { if (e.key === "Tab") { e.preventDefault(); if (closeRef.current) closeRef.current.focus({ preventScroll: true }); } };
+  const p = { margin: "8px 0 0", fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.text };
+  return (
+    <div style={{ position: "absolute", inset: 0, zIndex: 5, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+      <div aria-hidden="true" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.6)" }} />
+      <div data-pit-rules="" role="dialog" aria-modal="true" aria-labelledby="pit-rules-title" onKeyDown={trap} className="pit-fade"
+        style={{ position: "relative", maxHeight: "100%", overflowY: "auto", margin: "0 8px 8px", padding: "6px 14px 14px", borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, opacity: shown ? 1 : 0, transform: `translateY(${shown ? 0 : 8}px)` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span id="pit-rules-title" style={{ flex: 1, minWidth: 0, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text }}>{tl("pit.rulesTitle", "COME SI GIOCA")}</span>
+          <button ref={closeRef} className="press" data-pit-rules-close="" aria-label={tl("pit.close", "Chiudi")} onClick={onClose} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 12, background: C.raised, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="close" size={18} /></button>
+        </div>
+        <p style={{ ...p, marginTop: 2 }}>{tl("pit.rules1", "Premi INIZIA e aspetta il via: si accendono 3 luci rosse, quando si spengono parte il tempo.")}</p>
+        <p style={p}>{tl("pit.rules2A", "Per ogni ruota tocca 4 volte, in ordine: ")}<b>{tl("pit.rules2B", "1 svita\u00A0·\u00A02 togli la gomma vecchia\u00A0·\u00A03 monta la nuova\u00A0·\u00A04 avvita")}</b>.</p>
+        <p style={p}>{tl("pit.rules3", "Le ruote sono indipendenti: usa due dita!")}</p>
+        <p style={{ ...p, color: C.muted }}>{tl("pit.rules4", "Se tocchi di nuovo la stessa ruota troppo in fretta sbagli (+{e} s). Se tocchi prima del via è partenza anticipata (+{f} s).", { e: pitNum(BtLogic.PIT_RULES.errorMs / 1000, 1), f: pitNum(BtLogic.PIT_RULES.falseStartMs / 1000, 1) })}</p>
+      </div>
+    </div>
+  );
+}
 function PitStopGame({ best, onResult, onBack }) {
+  useLang();
   const [s, setS] = useState(() => BtLogic.pitNew());
   const [lights, setLights] = useState(0);
   const [, setTick] = useState(0);
-  const timers = useRef([]), reported = useRef(false);
+  const [rules, setRules] = useState(false);
+  const [box, setBox] = useState(null);   // misura della pista: { w, h, short } (short = pista bassa, il gioco scorre)
+  const timers = useRef([]), reported = useRef(false), rootRef = useRef(null), stageRef = useRef(null), helpRef = useRef(null), startRef = useRef(null);
+  const rulesScroll = useRef(0);   // scorrimento del gioco prima di aprire le regole
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => { if (s.phase !== "go") return; const id = setInterval(() => setTick(t => t + 1), 60); return () => clearInterval(id); }, [s.phase]);
   useEffect(() => { if (s.phase === "done" && !reported.current) { reported.current = true; fx.play("flag"); fx.buzz("flag"); onResult(s.time); } }, [s.phase]);
+  // Partita finita: le ruote escono dal Tab (sono dietro il risultato); se il fuoco era su una ruota passa a RIPROVA.
+  useEffect(() => {
+    const a = document.activeElement;
+    if (s.phase === "done" && a && a.hasAttribute && a.hasAttribute("data-pit-wheel") && startRef.current) startRef.current.focus({ preventScroll: true });
+  }, [s.phase]);
+  // La pista misura lo spazio vero (dentro le schede o nella schermata senza rete): da lì dimensioni e verso della macchina.
+  // Prima misura prima del disegno (useLayoutEffect), così la macchina c'è già nel primo fotogramma. Lo spazio della pista
+  // è l'altezza del gioco meno intestazione e comandi (offsetTop) e il margine sotto: non dipende dall'altezza minima.
+  useLayoutEffect(() => {
+    const el = stageRef.current, root = rootRef.current; if (!el || !root) return undefined;
+    const read = () => {
+      const short = root.clientHeight - el.offsetTop - 8 < PIT_MIN_STAGE;
+      const w = el.clientWidth, h = short ? PIT_MIN_STAGE : el.clientHeight;
+      setBox(b => (b && b.w === w && b.h === h && b.short === short ? b : { w, h, short }));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") { window.addEventListener("resize", read); return () => window.removeEventListener("resize", read); }
+    const ro = new ResizeObserver(read); ro.observe(el); ro.observe(root); return () => ro.disconnect();
+  }, []);
+  const openRules = () => { const el = rootRef.current; if (el) { rulesScroll.current = el.scrollTop; el.scrollTop = 0; } setRules(true); };
+  // Regole aperte: intestazione, comandi e pista inerti (non si toccano e il lettore dello schermo non li legge).
+  // Attributo messo a mano: React 18 (app) e 19 (pagina delle prove) trattano la prop inert in modo diverso.
+  useLayoutEffect(() => {
+    const root = rootRef.current; if (!root) return;
+    root.querySelectorAll("[data-pit-head], [data-pit-controls], [data-pit-stage]").forEach(el => el.toggleAttribute("inert", rules));
+  }, [rules]);
+  const closeRules = () => { setRules(false); setTimeout(() => { if (rootRef.current) rootRef.current.scrollTop = rulesScroll.current; if (helpRef.current) helpRef.current.focus({ preventScroll: true }); }, 0); };
+  useBack(rules, closeRules);   // tasto indietro del telefono: chiude il foglio delle regole, non il gioco
   const start = () => {
     timers.current.forEach(clearTimeout); timers.current = []; reported.current = false;
     setS(BtLogic.pitLights(BtLogic.pitNew())); setLights(0);
@@ -6542,37 +7002,53 @@ function PitStopGame({ best, onResult, onBack }) {
     setS(cur => BtLogic.pitTap(cur, id, performance.now()));
   };
   const live = s.phase === "go" ? (performance.now() - s.start + s.penaltyMs) / 1000 : s.phase === "done" ? s.time : 0;
-  const rating = s.phase === "done" ? PIT_RATING[BtLogic.pitRating(s.time)] : null;
+  const running = s.phase === "lights" || s.phase === "go";
+  const orient = box && box.w > box.h ? "h" : "v";
+  // Macchina dentro la pista con le proporzioni 200:330 (girate in orizzontale).
+  const car = !box ? null : orient === "h" ? (w => ({ width: w, height: w / PIT_RATIO }))(Math.min(box.w, box.h * PIT_RATIO)) : (h => ({ width: h / PIT_RATIO, height: h }))(Math.min(box.h, box.w * PIT_RATIO, 520));
+  const label = s.phase === "ready" ? tl("pit.start", "INIZIA") : s.phase === "lights" ? tl("pit.wait", "ASPETTA IL VIA") : s.phase === "go" ? tl("pit.go", "VIA!") : tl("pit.retry", "RIPROVA");
+  const liveMsg = s.phase === "lights" ? tl("pit.liveWait", "Aspetta il via") : s.phase === "go" ? tl("pit.liveGo", "Via!") : s.phase === "done" ? tl("pit.liveDone", "Finito: {t} secondi, {r}", { t: pitNum(s.time), r: pitRatingText(BtLogic.pitRating(s.time))[0] }) : "";
+  const iconBtn = { width: 44, height: 44, flexShrink: 0, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center" };
   return (
-    // 19/12 (Edoardo): semafori, cronometro e "Inizia" stanno insieme in alto; la macchina prende lo spazio che resta
-    // (contenitore "size": altezza = la più piccola tra spazio libero, 495 px e larghezza × 1,65), così su un telefono si
-    // vede tutto senza scorrere. Spiegazione sotto la macchina, risultato sopra.
-    <div className="scrollcol" data-pit-phase={s.phase} style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <GameHeader title="PIT STOP CHALLENGE" sub="Cambia le 4 gomme nel minor tempo possibile. Obiettivo: sotto i 2,0 secondi." onBack={onBack} />
-      <div data-pit-controls="" style={{ flex: "0 0 auto", margin: "0 16px 10px", padding: "10px 12px 12px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ display: "flex", gap: 6 }}>{[1, 2, 3].map(k => <span key={k} style={{ width: 18, height: 18, borderRadius: "50%", background: lights >= k ? LED_RED : "#2A2A30", boxShadow: lights >= k ? "0 0 10px rgba(255,24,1,.8)" : "none" }} />)}</div>
-          <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: s.phase === "go" ? "#3ED66B" : C.muted }}>{s.phase === "ready" ? "Pronto?" : s.phase === "lights" ? "Aspetta il via…" : s.phase === "go" ? "VIA!" : "FINITO"}</span>
-          <span data-pit-clock="" style={{ marginLeft: "auto", fontFamily: F_HEAD, fontWeight: 900, fontSize: 26, color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtSec(live)} s</span>
+    <div ref={rootRef} data-pit-phase={s.phase} style={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", overflowX: "hidden", overflowY: !rules && box && box.short ? "auto" : "hidden" }} onScroll={rules ? e => { e.currentTarget.scrollTop = 0; } : undefined}>
+      <div data-pit-head="" style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 8, padding: "2px 12px 0" }}>
+        <button className="press" aria-label={tl("pit.back", "Indietro")} onClick={onBack} style={iconBtn}><Icon name="back" size={18} /></button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div data-pit-title="" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, lineHeight: "20px", color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>PIT STOP CHALLENGE</div>
+          <div style={{ fontFamily: F_BODY, fontSize: 12, lineHeight: "16px", color: C.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tl("pit.goal", "Obiettivo: sotto i {t} s", { t: pitNum(BtLogic.PIT_RULES.target, 1) })}</div>
         </div>
-        <button className="press" data-pit-start="" disabled={s.phase === "lights" || s.phase === "go"} onClick={start} style={{ display: "block", width: "100%", minHeight: 46, marginTop: 10, padding: "12px 0", borderRadius: 12, background: s.phase === "lights" || s.phase === "go" ? alpha(C.accent, .3) : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontSize: 14, color: "#fff" }}>{s.phase === "done" ? "RIPROVA" : "INIZIA IL PIT STOP"}</button>
+        <button ref={helpRef} className="press" data-pit-help="" aria-label={tl("pit.help", "Come si gioca")} disabled={running} onClick={openRules} style={{ ...iconBtn, opacity: running ? .45 : 1 }}><Icon name="help" size={20} /></button>
       </div>
-      {s.phase === "done" ? (
-        <div data-pit-result="" style={{ flex: "0 0 auto", margin: "0 16px 10px", padding: "10px 12px", borderRadius: 16, background: C.card, border: `1px solid ${s.time < 2 ? C.gold : C.border}`, textAlign: "center" }}>
-          <div data-pit-time={s.time} style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 28, color: C.text }}>{fmtSec(s.time)} secondi</div>
-          <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: s.time < 2 ? C.gold : C.text, marginTop: 1 }}>{rating[0]}</div>
-          <div style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, marginTop: 2 }}>{rating[1]}</div>
-          {(s.errors > 0) && <div style={{ fontFamily: F_BODY, fontSize: 12, color: TIMING.yellow, marginTop: 4 }}>{s.falseStart ? "Partenza anticipata: +0,5 s. " : ""}Errori: {s.errors} (penalità +{(s.penaltyMs / 1000).toFixed(1).replace(".", ",")} s)</div>}
-          {best != null && <div data-pit-best={best} style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.gold, marginTop: 4 }}>Il tuo record: {fmtSec(best)} s</div>}
+      <div data-pit-controls="" style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 8, margin: "6px 12px 8px", padding: "7px 8px 7px 10px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
+        <div aria-hidden="true" style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+          {[1, 2, 3].map(k => { const on = lights >= k; return (
+            <span key={k} data-pit-light="" data-on={on ? "1" : "0"} style={{ width: 16, height: 16, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: on ? LED_RED : "#2A2A30", border: `2px solid ${on ? LED_RED : "#4A4A52"}`, boxSizing: "border-box" }}>
+              {on && <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fff" }} />}
+            </span>
+          ); })}
         </div>
-      ) : null}
-      <div style={{ flex: "1 1 auto", minHeight: 230, margin: "0 16px 10px", containerType: "size", display: "flex", justifyContent: "center" }}>
-        <div data-pit-car="" style={{ position: "relative", height: "min(100cqh, 495px, calc(100cqw * 1.65))", aspectRatio: "200 / 330", borderRadius: 20, background: "repeating-linear-gradient(0deg, #1C1C21 0 18px, #19191E 18px 36px)", border: `1px solid ${C.border}` }}>
-          <PitCar />
-          {BtLogic.PIT_WHEELS.map(id => <PitWheel key={id} id={id} n={s.steps[id]} active={s.phase === "go"} onTap={tap} />)}
-        </div>
+        <span data-pit-clock="" style={{ flex: "0 0 80px", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontSize: 24, lineHeight: "30px", color: s.phase === "go" ? "#3ED66B" : C.text, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{pitNum(live)} s</span>
+        <button ref={startRef} className="press" data-pit-start="" data-primary="" disabled={running || rules} onClick={start}
+          style={{ flex: "1 0 112px", minWidth: 112, height: 46, padding: "0 6px", borderRadius: 12, background: running ? "#2A2A30" : C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: running ? 14 : 19, color: running ? (s.phase === "go" ? "#3ED66B" : C.text) : C.onAccent, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</button>
       </div>
-      <p style={{ flex: "0 0 auto", margin: "0 16px 14px", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, textAlign: "center" }}>Per ogni ruota tocca 4 volte, in ordine: <b style={{ color: C.text }}>1 svita · 2 togli la gomma vecchia · 3 monta la nuova · 4 avvita</b>. Le ruote sono indipendenti: usa due dita! Se tocchi di nuovo la stessa ruota troppo in fretta sbagli (+0,2 s).</p>
+      <div ref={stageRef} data-pit-stage="" data-pit-orient={orient} style={{ flex: "1 1 0", minHeight: box && box.short ? PIT_MIN_STAGE : 0, position: "relative", margin: "0 12px 8px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {car && (
+          <div data-pit-car="" className="pit-car" style={{ position: "relative", flex: "0 0 auto", width: car.width, height: car.height, borderRadius: 20, background: `repeating-linear-gradient(${orient === "h" ? 90 : 0}deg, #1C1C21 0 18px, #19191E 18px 36px)`, border: `1px solid ${C.border}`, boxSizing: "border-box", opacity: s.phase === "done" ? .35 : 1 }}>
+            <PitCar orient={orient} />
+            {BtLogic.PIT_WHEELS.map(id => <PitWheel key={id} id={id} n={s.steps[id]} active={s.phase === "go"} orient={orient} w={car.width * (orient === "h" ? .24 : .27)} off={s.phase === "done"} onTap={tap} />)}
+            {/* Suggerimento al centro della fascia libera tra le due file di ruote (h: 31-69 % dell'altezza, v: 41-63 %),
+                mai sopra ruote o cartellini. I passi sono legati da spazi fissi: la riga va a capo solo dopo i due punti. */}
+            {s.phase === "ready" && (
+              <div data-pit-hint="" style={{ position: "absolute", left: "50%", top: orient === "h" ? "50%" : "52%", transform: "translate(-50%, -50%)", width: "max-content", maxWidth: Math.min(car.width - (orient === "h" ? 16 : 8), 300), padding: "6px 10px", borderRadius: 10, background: "rgba(0,0,0,.88)", border: `1px solid ${C.border}`, pointerEvents: "none", fontFamily: F_BODY, fontSize: car.width < 210 ? 11 : 12, lineHeight: 1.3, color: C.text, textAlign: "center", zIndex: 1 }}>
+                {tl("pit.hint", "Tocca ogni ruota 4 volte: svita\u00A0·\u00A0togli\u00A0·\u00A0monta\u00A0·\u00A0avvita")}
+              </div>
+            )}
+          </div>
+        )}
+        {s.phase === "done" && <PitResult s={s} best={best} />}
+      </div>
+      <span data-pit-live="" aria-live="polite" style={{ position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 }}>{liveMsg}</span>
+      {rules && <PitRules onClose={closeRules} />}
     </div>
   );
 }
@@ -7058,7 +7534,7 @@ function OfflineScreen({ news = [], saved = [], standings = null, races = [], pi
   const card = { margin: "0 16px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" };
   const trying = tryState === "trying";
   return (
-    <div data-offline-mode="" className="scrollcol" style={{ height: "100%", overflowY: "auto", overscrollBehavior: "contain", paddingBottom: 24 }}>
+    <div data-offline-mode="" className="scrollcol" style={{ height: "100%", overflowY: "auto", overscrollBehavior: "contain", paddingBottom: 96 }}>
       <div style={{ padding: "18px 16px 4px" }}>
         <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={C.gold} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" /><path d="M12 20h.01" /><path d="M3 3l18 18" /></svg>
         <h1 style={{ margin: "8px 0 0", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 24, color: C.text }}>SENZA RETE</h1>
@@ -7228,14 +7704,25 @@ function AdminSillyTab({ official = {}, onOfficial, onToast }) {
 // da FastF1). Velocità per distanza, distacco metro per metro, analisi curva per curva (BtGhost.cornerDuel) e
 // replay 2D della curva: le due vetture entrano insieme e si muovono ognuna col suo tempo vero.
 const ghostInfo = code => { const d = DRIVERS.find(x => driverCode(x) === code); return { code, name: d ? d.full : code, last: d ? d.full.split(" ").slice(-1)[0].toUpperCase() : code, color: d ? d.color : C.dim }; };
-const fmtS3 = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(3).replace(".", ",");
-const fmtMeters = v => Math.round(v).toLocaleString("it-IT");
+// Numeri della Ghost Lap secondo la lingua (26/12): "2.500 m" e "+0,298 s" in italiano, "2,500 m" e "+0.298 s" in inglese.
+const gfEn = () => Lang.get() === "en";
+// Metri con il separatore delle migliaia anche a 4 cifre ("2.500" / "2,500"): "it-IT" del telefono scrive "2500".
+const gfM = v => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, gfEn() ? "," : ".");
+const gfS3 = v => (v >= 0 ? "+" : "−") + (gfEn() ? Math.abs(v).toFixed(3) : Math.abs(v).toFixed(3).replace(".", ","));
+const gfN = (v, k) => gfEn() ? v.toFixed(k) : v.toFixed(k).replace(".", ",");
+const gfD1 = v => gfN(v, 1).replace(/[.,]0$/, "");
+const gfGear = g => tl("ghost.gear", "{g}ª", { g });
+// Sigla della curva: T ufficiale; ricavata dalle frenate F in italiano, B in inglese.
+const gfCorner = c => (c.detected ? tl("ghost.corner_detected", "F{n}", { n: c.n }) : "T" + c.n);
+// La fonte standard dei giri in inglese; una fonte diversa resta com'è scritta.
+const gfSource = src => { const m = /^TracingInsights \((.+)\), dati FastF1 dal live timing di Formula 1$/.exec(src || ""); return m ? tl("ghost.source", "TracingInsights ({url}), dati FastF1 dal live timing di Formula 1", { url: m[1] }) : src; };
 
 // Contagiri (21/11, src/logic/contagiri.js): disco scuro con la velocità al centro, arco blu 0-360 km/h, acceleratore
 // verde a sinistra, freno rosso a destra (acceso o spento), marcia. Niente giri motore né DRS: il dato non c'è. Sotto i
 // 140 px (misurati dal riquadro) solo velocità e marcia. Gli archi seguono i dati, senza animazioni.
 const KMH_BLUE = "#3D8BFF", THR_GREEN = "#3DD56D", BRK_RED = "#FF3B3B";
 function Contagiri({ lap, d, code, color }) {
+  useLang();
   const box = useRef(null), [px, setPx] = useState(160);
   useEffect(() => {
     const el = box.current;
@@ -7244,13 +7731,15 @@ function Contagiri({ lap, d, code, color }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const r = lap && d != null ? BtContagiri.reading({ v: BtGhost.at(lap, "v", d), thr: BtGhost.at(lap, "thr", d), brk: BtGhost.at(lap, "brk", d), g: BtGhost.at(lap, "g", d) }) : null;
+  // 26/12: marcia e freno a gradini (l'ultimo campione vero); senza il canale niente arco e niente stato, mai uno zero.
+  const hasT = lap && BtGhost.has(lap, "thr"), hasB = lap && BtGhost.has(lap, "brk");
+  const r = lap && d != null ? BtContagiri.reading({ v: BtGhost.at(lap, "v", d), thr: hasT ? BtGhost.at(lap, "thr", d) : null, brk: BtGhost.stepAt(lap, "brk", d), g: BtGhost.stepAt(lap, "g", d) }) : null;
   if (!r) return null;
   const small = BtContagiri.compact(px), ped = BtContagiri.pedals(r), K = BtContagiri, R0 = 50, R1 = 39;
   return (
-    <div ref={box} data-contagiri={code} data-compact={small ? "" : undefined} data-brake={r.brake ? "on" : "off"} data-throttle={r.throttle.toFixed(2)} style={{ flex: "1 1 0", minWidth: 0, maxWidth: 190 }}>
+    <div ref={box} data-contagiri={code} data-compact={small ? "" : undefined} data-brake={hasB ? (r.brake ? "on" : "off") : undefined} data-throttle={hasT ? r.throttle.toFixed(2) : undefined} style={{ flex: "1 1 0", minWidth: 0, maxWidth: 190 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: C.text }}><span aria-hidden="true" style={{ width: 3, height: 12, borderRadius: 2, background: color }} />{code}</div>
-      <svg viewBox="0 0 120 120" style={{ display: "block", width: "100%" }} role="img" aria-label={`${code}: ${r.v} km/h${r.gear ? ", marcia " + r.gear : ""}, gas ${Math.round(r.throttle * 100)}%${r.brake ? ", freno" : ""}`}>
+      <svg viewBox="0 0 120 120" style={{ display: "block", width: "100%" }} role="img" aria-label={`${code}: ${r.v} km/h${r.gear ? ", " + tl("ghost.dial_gear_aria", "marcia {g}", { g: r.gear }) : ""}${hasT ? `, ${tl("ghost.full_thr", "gas")} ${Math.round(r.throttle * 100)}%` : ""}${r.brake ? ", " + tl("ghost.full_brk", "freno") : ""}`}>
         <circle cx="60" cy="60" r="59" fill="#0B0B0E" stroke={alpha(color, .5)} strokeWidth="1" />
         <path d={K.arc(60, 60, R0, -135, 135)} fill="none" stroke="#1E1E23" strokeWidth="6" strokeLinecap="round" />
         {r.speed > 0 && <path data-contagiri-speed="" d={K.arc(60, 60, R0, -135, K.speedAngle(r.v))} fill="none" stroke={KMH_BLUE} strokeWidth="6" strokeLinecap="round" />}
@@ -7262,16 +7751,20 @@ function Contagiri({ lap, d, code, color }) {
           {ped.brk && <path data-contagiri-brk="" d={K.arc(60, 60, R1 - 7, ped.brk[0], ped.brk[1])} fill="none" stroke={BRK_RED} strokeWidth="4" strokeLinecap="round" />}
         </>}
         <text data-contagiri-v="" x="60" y={small ? 64 : 62} textAnchor="middle" fontSize={small ? 30 : 25} fontFamily={F_HEAD} fontWeight="900" fontStyle="italic" fill="#fff">{r.v}</text>
-        <text x="60" y={small ? 76 : 72} textAnchor="middle" fontSize="7" fontFamily={F_HEAD} fontWeight="800" letterSpacing=".6" fill={C.dim}>KM/H</text>
-        {r.gear != null && <text x="60" y={small ? 96 : 90} textAnchor="middle" fontSize={small ? 13 : 11} fontFamily={F_HEAD} fontWeight="900" fill={C.text}><tspan fontSize="6.5" fill={C.dim} fontWeight="800">MARCIA </tspan><tspan data-contagiri-gear="">{r.gear}</tspan></text>}
-        {!small && <text x="31" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.throttle > 0 ? THR_GREEN : C.dim}>GAS</text>}
-        {!small && <text x="89" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.brake ? BRK_RED : C.dim}>FRENO</text>}
+        <text x="60" y={small ? 76 : 72} textAnchor="middle" fontSize="7" fontFamily={F_HEAD} fontWeight="800" letterSpacing=".6" fill={C.dim}>{tl("ghost.dial_kmh", "KM/H")}</text>
+        {r.gear != null && <text x="60" y={small ? 96 : 90} textAnchor="middle" fontSize={small ? 13 : 11} fontFamily={F_HEAD} fontWeight="900" fill={C.text}><tspan fontSize="6.5" fill={C.dim} fontWeight="800">{tl("ghost.dial_gear", "MARCIA")} </tspan><tspan data-contagiri-gear="">{r.gear}</tspan></text>}
+        {!small && hasT && <text x="31" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.throttle > 0 ? THR_GREEN : C.dim}>{tl("ghost.dial_thr", "GAS")}</text>}
+        {!small && hasB && <text x="89" y="104" textAnchor="middle" fontSize="6" fontFamily={F_HEAD} fontWeight="800" fill={r.brake ? BRK_RED : C.dim}>{tl("ghost.dial_brk", "FRENO")}</text>}
       </svg>
     </div>
   );
 }
 
+// Frasi del duello in curva, uguali nella pagina e nel replay.
+const gfCapBrake = (duel, IA, IB) => duel.brake.later == null ? tl("ghost.cap_nobody_brakes", "QUI NESSUNO FRENA: CURVA IN PIENO") : duel.brake.later === "pari" ? tl("ghost.cap_same_brake", "STESSO PUNTO DI FRENATA") : tl("ghost.cap_later", "{name} FRENA {m} m DOPO", { name: (duel.brake.later === "A" ? IA : IB).last, m: gfD1(duel.brake.diff) });
+const gfFaster = (duel, IA, IB) => tl("ghost.cap_faster", "{name} PASSA {v} km/h PIÙ VELOCE A CENTRO CURVA", { name: (duel.vMin.faster === "A" ? IA : IB).last, v: Math.abs(duel.vMin.a - duel.vMin.b) });
 function GhostReplay({ A, B, IA, IB, duel }) {
+  useLang();
   const [tau, setTau] = useState(0), [play, setPlay] = useState(true), [slow, setSlow] = useState(false), [cap, setCap] = useState(null);
   const raf = useRef(0), last = useRef(0);
   const [w0, w1] = [duel.window[0] - 50, duel.window[1] + 30];
@@ -7302,14 +7795,14 @@ function GhostReplay({ A, B, IA, IB, duel }) {
     const target = kind === "frenata" ? (duel.brake.a != null ? duel.brake.a : duel.d - 100) : kind === "apice" ? duel.vMin.da : (duel.full.a != null ? duel.full.a : duel.d + 120);
     setPlay(false); setTau(Math.max(0, BtGhost.at(A, "t", target) - tA0)); setCap(kind);
   };
-  const capText = { frenata: duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`,
-    apice: duel.vMin.faster === "pari" ? `STESSA VELOCITÀ MINIMA: ${duel.vMin.a} km/h` : `${(duel.vMin.faster === "A" ? IA : IB).last} PASSA ${Math.abs(duel.vMin.a - duel.vMin.b)} km/h PIÙ VELOCE A CENTRO CURVA`,
-    uscita: duel.full.first == null ? "NESSUNO TORNA AL 100% DI GAS PRIMA DELLA CURVA DOPO" : duel.full.first === "pari" ? "INSIEME AL 100% DI GAS" : `${(duel.full.first === "A" ? IA : IB).last} TORNA PRIMA AL 100% DI GAS (${Math.round(Math.abs(duel.full.a - duel.full.b))} m prima)` }[cap];
+  const capText = { frenata: duel.brake.na ? tl("ghost.cap_brake_na", "FRENATA: freno non nei dati di questi giri") : gfCapBrake(duel, IA, IB),
+    apice: duel.vMin.faster === "pari" ? tl("ghost.cap_same_min", "STESSA VELOCITÀ MINIMA: {v} km/h", { v: duel.vMin.a }) : gfFaster(duel, IA, IB),
+    uscita: duel.full.na ? tl("ghost.cap_thr_na", "USCITA: gas non nei dati di questi giri") : duel.full.first == null ? tl("ghost.cap_nobody_full", "NESSUNO TORNA AL 100% DI GAS PRIMA DELLA CURVA DOPO") : duel.full.first === "pari" ? tl("ghost.cap_both_full", "INSIEME AL 100% DI GAS") : tl("ghost.cap_first_full", "{name} TORNA PRIMA AL 100% DI GAS ({m} m prima)", { name: (duel.full.first === "A" ? IA : IB).last, m: Math.round(Math.abs(duel.full.a - duel.full.b)) }) }[cap];
   const btn = (attrs, label, on, onClick) => <button className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ padding: "7px 10px", borderRadius: 9, background: on ? C.accent : "rgba(255,255,255,.07)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{label}</button>;
   return (
     <div data-ghost-stage="" style={{ marginTop: 10, borderRadius: 14, background: "#0B0B0E", border: `1px solid ${C.border}`, overflow: "hidden" }}>
       <div style={{ position: "relative" }}>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: "100%" }} role="img" aria-label={`Replay 2D della curva ${duel.n}: ${IA.code} e ${IB.code}`}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: "100%" }} role="img" aria-label={tl("ghost.replay_aria", "Replay 2D della curva {n}: {a} e {b}", { n: duel.n, a: IA.code, b: IB.code })}>
           <path d={path(A)} fill="none" stroke="#2E2E36" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round" />
           <path d={path(A)} fill="none" stroke="#3E3E48" strokeWidth="1.2" strokeDasharray="6 6" />
           {cb.el}{ca.el}
@@ -7317,7 +7810,7 @@ function GhostReplay({ A, B, IA, IB, duel }) {
         <div style={{ position: "absolute", left: 8, top: 8, display: "flex", flexDirection: "column", gap: 3 }}>
           {[[IA, ca.p], [IB, cb.p]].map(([I, p]) => <span key={I.code} data-ghost-chip="" style={{ padding: "2px 7px", borderRadius: 6, background: "rgba(0,0,0,.6)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: "#fff", borderLeft: `3px solid ${I.color}` }}>{I.code} {Math.round(p.v)} km/h</span>)}
         </div>
-        <span style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 6, background: "rgba(0,0,0,.6)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.gold }}>{Math.abs(gapM) < 0.5 ? "AFFIANCATI" : `${(gapM > 0 ? IA : IB).code} DAVANTI DI ${Math.abs(gapM).toFixed(1).replace(".", ",")} m`}</span>
+        <span style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 6, background: "rgba(0,0,0,.6)", fontFamily: F_HEAD, fontWeight: 800, fontSize: 11, color: C.gold }}>{Math.abs(gapM) < 0.5 ? tl("ghost.replay_side", "AFFIANCATI") : tl("ghost.replay_ahead", "{code} DAVANTI DI {m} m", { code: (gapM > 0 ? IA : IB).code, m: gfN(Math.abs(gapM), 1) })}</span>
         {cap && <div data-ghost-caption="" style={{ position: "absolute", left: 8, right: 8, bottom: 8, padding: "6px 9px", borderRadius: 8, background: alpha(C.accent, .92), fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 13, color: "#fff", textAlign: "center" }}>{capText}</div>}
       </div>
       <div style={{ display: "flex", justifyContent: "center", gap: 10, padding: "8px 8px 0" }}>
@@ -7325,14 +7818,465 @@ function GhostReplay({ A, B, IA, IB, duel }) {
         <Contagiri lap={B} d={cb.p.d} code={IB.code} color={IB.color} />
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 8 }}>
-        {btn({ "data-ghost-play": "" }, play ? "Pausa" : "Play", play, () => { setPlay(x => !x); setCap(null); })}
-        {btn({ "data-ghost-slow": "" }, "Rallenty", slow, () => setSlow(x => !x))}
-        {[["frenata", "Frenata"], ["apice", "Apice"], ["uscita", "Uscita"]].map(([kk, l]) => <React.Fragment key={kk}>{btn({ "data-ghost-freeze": kk }, <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="media-pause" size={11} color="#fff" sw={2.4} />{l}</span>, cap === kk, () => freeze(kk))}</React.Fragment>)}
+        {btn({ "data-ghost-play": "" }, play ? tl("ghost.replay_pause", "Pausa") : tl("ghost.replay_play", "Play"), play, () => { setPlay(x => !x); setCap(null); })}
+        {btn({ "data-ghost-slow": "" }, tl("ghost.replay_slow", "Rallenty"), slow, () => setSlow(x => !x))}
+        {[["frenata", tl("ghost.freeze_brake", "Frenata")], ["apice", tl("ghost.freeze_apex", "Apice")], ["uscita", tl("ghost.freeze_exit", "Uscita")]].map(([kk, l]) => <React.Fragment key={kk}>{btn({ "data-ghost-freeze": kk }, <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="media-pause" size={11} color="#fff" sw={2.4} />{l}</span>, cap === kk, () => freeze(kk))}</React.Fragment>)}
       </div>
-      <p style={{ margin: 0, padding: "0 10px 9px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.4 }}>Le due vetture entrano nella curva insieme: la distanza tra loro è solo quella guadagnata in questa curva. Posizioni da GPS (circa 4 al secondo, interpolate).</p>
+      <p style={{ margin: 0, padding: "0 10px 9px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.4 }}>{tl("ghost.replay_note", "Le due vetture entrano nella curva insieme: la distanza tra loro è solo quella guadagnata in questa curva. Posizioni da GPS (circa 4 al secondo, interpolate).")}</p>
     </div>
   );
 }
+// 26/12 (Edoardo: "nel Ghost lap si può allargare e mettere molto più dettagliata la telemetria"): telemetria a tutto
+// schermo. Cinque corsie di dati veri sulla stessa distanza (velocità, distacco, gas, freno, marcia), un solo cursore,
+// finestra (giro, settori, zoom, spostamento, minimappa, curve), ruotabile in orizzontale come il Second Screen (+90°).
+// Si disegnano solo i campioni veri della finestra (più uno per parte); marcia e freno a gradini (BtGhost.stepAt); un
+// canale che manca non si disegna e non diventa uno zero. Misure prese dalla finestra del telefono: il primo fotogramma
+// è già completo. Montata in un portale su document.body, così nessuna scheda animata la rinchiude.
+const GF_BG = "#0B0B0E", GF_MIN = 100;
+const gfRgb = h => { const s = String(h).replace("#", ""), f = s.length === 3 ? s.split("").map(c => c + c).join("") : s; return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16) || 0); };
+const gfHex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+const gfLum = h => { const [r, g, b] = gfRgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const gfRatio = (a, b) => { const x = gfLum(a), y = gfLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+// Colore di scuderia sotto 3:1 sul fondo delle corsie (oggi solo Audi): la stessa tinta, schiarita, solo qui.
+// Per i testi (codici nella lettura) la soglia è 4,5:1 (Ferrari #E8002D è 4,47:1 sul nero).
+const gfTint = (h, min = 3) => { let c = gfRgb(h); for (let k = 0; k < 12 && gfRatio(gfHex(c), GF_BG) < min; k++) c = c.map(v => Math.round(v + (255 - v) * 0.12)); return gfHex(c); };
+// Scritta sul chip acceso: nera o bianca, quella che si legge meglio sul colore dell'app (bianco sul rosso LED è 3,9:1).
+const gfOn = bg => gfRatio("#000000", bg) > gfRatio("#ffffff", bg) ? "#000000" : "#ffffff";
+// Finestra in metri interi dentro il giro, larga almeno 100 m.
+const gfClamp = (a, b, L) => { const w = Math.max(GF_MIN, Math.min(L, Math.round(b - a))), s = Math.max(0, Math.min(L - w, Math.round(a))); return [s, s + w]; };
+function useWinSize() {
+  const get = () => [window.innerWidth, window.innerHeight], [s, set] = useState(get);
+  useEffect(() => { const h = () => set(get()); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
+  return s;
+}
+const GF_SW = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
+const GF_ICONS = {
+  max: <><polyline points="15,4 20,4 20,9" /><polyline points="9,20 4,20 4,15" /><line x1="20" y1="4" x2="14" y2="10" /><line x1="4" y1="20" x2="10" y2="14" /></>,
+  rot: <><rect x="4" y="7" width="16" height="10" rx="2" /><path d="M8 3h5a4 4 0 0 1 4 4" /><polyline points="15,5 17,7 19,5" /></>,
+  plus: <><circle cx="11" cy="11" r="6" /><line x1="20" y1="20" x2="15.5" y2="15.5" /><line x1="8" y1="11" x2="14" y2="11" /><line x1="11" y1="8" x2="11" y2="14" /></>,
+  minus: <><circle cx="11" cy="11" r="6" /><line x1="20" y1="20" x2="15.5" y2="15.5" /><line x1="8" y1="11" x2="14" y2="11" /></>,
+  prev: <polyline points="15,18 9,12 15,6" />, next: <polyline points="9,18 15,12 9,6" />, close: <><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></>,
+};
+const GfIcon = ({ n }) => <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" {...GF_SW}>{GF_ICONS[n]}</svg>;
+// Icone dei comandi fatte una volta sola: a ogni cambio di finestra React le riusa senza rifarle (telefono lento, G33).
+const GF_IC = { minus: <GfIcon n="minus" />, plus: <GfIcon n="plus" />, prev: <GfIcon n="prev" />, next: <GfIcon n="next" />, close: <GfIcon n="close" />, rot: <GfIcon n="rot" /> };
+// Canali discreti del giro: [chiave della corsia, canale, nome IT, nome EN].
+const GF_CH = [["thr", "thr", () => tl("ghost.ch_thr", "gas")], ["brk", "brk", () => tl("ghost.ch_brk", "freno")], ["gear", "g", () => tl("ghost.ch_gear", "marcia")]];
+// Cursore della vista in un deposito piccolo: lo leggono solo i cursori, la lettura e le corsie (posizione per il lettore
+// di schermo). Spostando il dito non si rifanno barre, minimappa e tracce (telefono lento, G33).
+const gfStore = v0 => { let v = v0; const subs = new Set(); return { get: () => v, set: f => { const n = typeof f === "function" ? f(v) : f; if (n !== v) { v = n; subs.forEach(s => s()); } }, sub: s => { subs.add(s); return () => subs.delete(s); } }; };
+const useGfCur = st => useSyncExternalStore(st.sub, st.get, st.get);
+// Un aggiornamento per fotogramma: il primo movimento del dito si applica subito, quelli dello stesso fotogramma
+// aspettano il successivo e vale solo l'ultimo (sul telefono arrivano più movimenti per fotogramma).
+const gfFrame = () => { const q = { busy: false, next: null, id: 0 }; const run = f => { if (q.busy) { q.next = f; return; } q.busy = true; f(); q.id = requestAnimationFrame(() => { q.busy = false; const g = q.next; q.next = null; if (g) run(g); }); }; run.stop = () => cancelAnimationFrame(q.id); return run; };
+const gfNw = { whiteSpace: "nowrap" };
+const gfTicks = (a, b, ph, steps) => { const st = steps.find(s => s * ph / (b - a) >= 16) || steps[steps.length - 1]; const out = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) out.push(v); return out; };
+// Intestazione della corsia, sempre nella sua riga sopra il grafico e mai sopra i dati (in orizzontale riga da 10 px).
+const GfLaneHead = React.memo(function GfLaneHead({ gut, hdr, plotW, wide, name, unit, side, note, chip }) {
+  return (
+    <div data-ghost-lane-head="" style={{ position: "relative", left: gut, top: 0, height: hdr, display: "flex", alignItems: "center", gap: 5, padding: 0, borderRadius: 4, background: "transparent", pointerEvents: "none", whiteSpace: "nowrap", overflow: "hidden", maxWidth: plotW - 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: wide ? 9 : 10, lineHeight: wide ? "10px" : undefined, color: C.text }}>
+      <span style={gfNw}>{name} · {unit}{side}{note}</span><span style={{ ...gfNw, flex: "0 0 auto", padding: wide ? "0 3px" : "0 4px", borderRadius: 4, border: `1px solid ${alpha(C.gold, .6)}`, color: C.gold, fontSize: wide ? 7.5 : 8.5, lineHeight: wide ? "8px" : undefined, letterSpacing: .4 }}>{chip}</span>
+    </div>
+  );
+});
+// Disegno di un grafico scritto come testo, con gli stessi elementi, gli stessi attributi e lo stesso ordine che metteva
+// React: assi, tracce, tacche delle curve e puntini di una finestra entrano nel suo <svg> in un colpo solo invece di
+// decine di elementi React da rifare a ogni spostamento (telefono lento, G33). Dentro ci sono solo numeri e sigle.
+const gfEsc = s => { s = String(s); return /[&<>"]/.test(s) ? s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") : s; };
+const gfTag = (t, a, html = "") => { let s = "<" + t; for (const k in a) if (a[k] != null) s += " " + k + '="' + gfEsc(a[k]) + '"'; return s + ">" + html + "</" + t + ">"; };
+const gfTxtA = () => ({ "font-family": F_BODY, "font-size": 9.5, fill: C.muted });
+// Numero di un asse y (dx: nei grafici bassi la tacca di sotto si sposta a sinistra, così "100"/"0" e "8"/"1" non si toccano).
+const gfYLab = (gut, y, s, dx = 0) => gfTag("text", { x: gut - 4 - dx, y: Math.max(8, y + 3), "text-anchor": "end", ...gfTxtA() }, gfEsc(s));
+// Ritaglio, fondo e assi y di un grafico: velocità a multipli di 20, gas 0-100, marcia 1-8, distacco simmetrico sullo 0.
+function gfAxesHtml({ k, gut, plotW, ph, ymin, ymax, mx, en, ca, cb, okA, okB }) {
+  const Yr = (v, a, b) => ph - 3 - (v - a) / (b - a) * (ph - 6), mid = ph / 2;
+  const grid = (Y, v, dx) => gfTag("g", {}, gfTag("line", { x1: gut, x2: gut + plotW, y1: Y(v), y2: Y(v), stroke: "rgba(255,255,255,.07)" }) + gfYLab(gut, Y(v), v, dx));
+  let h = gfTag("defs", {}, gfTag("clipPath", { id: "gfc-" + k }, gfTag("rect", { x: gut, y: "0", width: plotW, height: ph })));
+  h += gfTag("rect", { "data-ghost-plot": "", x: gut, y: "0", width: plotW, height: ph, fill: GF_BG, rx: "3" });
+  if (k === "speed") h += gfTicks(ymin, ymax, ph, [20, 40, 60, 100, 200]).map(v => grid(x => Yr(x, ymin, ymax), v, 0)).join("");
+  if (k === "thr") h += [0, 100].map(v => grid(x => Yr(x, 0, 100), v, ph < 20 && v === 0 ? 20 : 0)).join("");
+  if (k === "gear") h += (ph < 44 ? [1, 8] : [2, 4, 6, 8]).map(v => grid(x => Yr(x, 1, 8), v, ph < 20 && v === 1 ? 10 : 0)).join("");
+  if (k === "delta") {
+    const Yd = v => mid - v / mx * (mid - 4);
+    h += gfTag("line", { "data-ghost-zero": "", x1: gut, x2: gut + plotW, y1: Yd(0), y2: Yd(0), stroke: "rgba(255,255,255,.3)" }) + gfYLab(gut, Yd(0), "0");
+    if (ph >= 40) h += [mx, -mx].map(v => gfYLab(gut, Yd(v) + (v > 0 ? 4 : -2), (v > 0 ? "+" : "−") + (en ? Math.abs(v).toFixed(2) : Math.abs(v).toFixed(2).replace(".", ",")))).join("");
+  }
+  if (k === "brk") h += [[ca, okA, Math.floor(ph / 4)], [cb, okB, Math.floor(ph * 3 / 4)]].map(([c, ok, y]) => gfTag("text", { x: gut - 4, y: y + 3, "text-anchor": "end", "font-family": F_BODY, "font-size": 9.5, fill: ok ? C.text : C.dim, "font-weight": "700" }, gfEsc(c))).join("");
+  return h;
+}
+
+// Lettura sotto la minimappa: valori continui interpolati tra due campioni veri, marcia e freno a gradini, "–" se il
+// canale manca. Su una riga in orizzontale (G9): ogni pezzo con white-space esplicito (App.css dà "text-wrap: pretty" a
+// ogni span e lo farebbe andare a capo) e chiavi diverse dal suggerimento. Sui lati corti (ruotata a 320 px) restano i
+// valori senza "distacco" e "km/h": nomi e unità sono nelle intestazioni delle corsie.
+const GfReadout = React.memo(function GfReadout({ st, A, B, IA, IB, wide, SW, readH, pad }) {
+  useLang();
+  const cur = useGfCur(st);
+  const rv = Lp => cur == null ? null : { v: Math.round(BtGhost.at(Lp, "v", cur)), thr: BtGhost.has(Lp, "thr") ? Math.round(BtGhost.at(Lp, "thr", cur)) : null, g: BtGhost.stepAt(Lp, "g", cur), brk: BtGhost.stepAt(Lp, "brk", cur) };
+  const RA = rv(A), RB = rv(B), dt = cur == null ? null : BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur);
+  const gearTxt = g => g == null ? "–" : gfGear(g);
+  const nw = gfNw, rTight = wide && SW < 640, rShort = wide && SW < 800;
+  const readLine = (I, r) => <span key={I === IA ? "rA" : "rB"} data-ghost-read={I === IA ? "A" : "B"} data-v={r.v} data-g={r.g == null ? "" : r.g} data-thr={r.thr == null ? "" : r.thr} data-brk={r.brk == null ? "" : r.brk} style={nw}><b style={{ color: gfTint(I.color, 4.5), ...nw }}>{I.code}</b> {r.v}{rTight ? "" : " km/h"} · {gearTxt(r.g)} · {tl("ghost.full_thr", "gas")} {r.thr == null ? "–" : r.thr + "%"}{r.brk == null ? ` · ${tl("ghost.full_brk", "freno")} –` : r.brk >= .5 ? ` · ${tl("ghost.full_brk", "freno")}` : ""}</span>;
+  return (
+    <div data-ghost-full-readout="" role="status" aria-live="polite" data-d={cur == null ? "" : cur} data-dt={dt == null ? "" : dt.toFixed(3)}
+      style={{ height: readH, flex: "0 0 auto", padding: `2px ${pad + 4}px`, display: "flex", flexDirection: wide ? "row" : "column", gap: wide ? (rTight ? 7 : 10) : 0, alignItems: wide ? "center" : "flex-start", overflow: "hidden", fontFamily: F_BODY, fontSize: wide ? (SW < 520 ? 10 : rTight ? 10.5 : 11) : 11.5, lineHeight: wide ? "16px" : "17px", color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+      {cur == null ? <span key="hint" style={{ color: C.dim, whiteSpace: wide ? "nowrap" : "normal", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{tl("ghost.full_hint", "Tocca o scorri sulle corsie per leggere i valori in quel punto.")}</span> : [
+        <span key="pos" style={nw}><b style={{ color: C.text, ...nw }}>{gfM(cur)} m</b> · {rShort ? "" : tl("ghost.full_gap", "distacco") + " "}<b style={{ color: C.text, ...nw }}>{gfS3(dt)} s</b></span>,
+        readLine(IA, RA), readLine(IB, RB),
+      ]}
+    </div>
+  );
+});
+// Comandi che diventano spenti col focus sopra: il focus va al loro compagno (o alle corsie), mai a body (G29).
+// Finestra della vista ([d0, d1] in metri) in un deposito come il cursore: cambiandola si rifanno solo le parti che ne
+// dipendono (barra, curve, grafici, tacche, minimappa), non tutta la vista (telefono lento, G33).
+const useGfWin = wst => useSyncExternalStore(wst.sub, wst.get, wst.get);
+const gfX = (d0, d1, gut, plotW) => d => gut + (d - d0) / (d1 - d0) * plotW;
+const gfStop = e => e.stopPropagation();
+const gfCtl = { className: "press gf-ctl", onPointerDown: gfStop };
+const gfBtnS = (on, extra) => ({ minWidth: 44, height: 44, padding: "0 8px", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", background: on ? C.accent : "rgba(255,255,255,.06)", border: `${on ? 2 : 1}px solid ${on ? "#fff" : C.border}`, color: on ? gfOn(C.accent) : "#fff", fontFamily: F_HEAD, fontWeight: on ? 900 : 700, fontSize: 12.5, ...extra });
+// Comando spento: icona grigia (#8E8E96, 6,4:1 sul nero) e bordo più tenue; prima il bianco in linea copriva il grigio.
+const gfOffC = off => off ? { color: "#8E8E96", border: "1px solid rgba(255,255,255,.05)" } : {};
+// Asse della velocità a multipli di 20 dai campioni veri della finestra (almeno 40 km/h).
+const gfRange = (A, B, d0, d1) => {
+  let lo = Infinity, hi = -Infinity;
+  [A, B].forEach(Lp => { const [i0, i1] = BtGhost.windowIdx(Lp, d0, d1); for (let i = i0; i <= i1; i++) if (Lp.d[i] >= d0 && Lp.d[i] <= d1) { lo = Math.min(lo, Lp.v[i]); hi = Math.max(hi, Lp.v[i]); } });
+  if (!isFinite(lo)) { lo = BtGhost.at(A, "v", d0); hi = lo; }
+  let ymin = Math.floor(lo / 20) * 20, ymax = Math.ceil(hi / 20) * 20;
+  if (ymax - ymin < 40) ymax = ymin + 40;
+  return [ymin, ymax];
+};
+// Disegno di tutte le corsie per una finestra: solo i campioni veri della finestra (più uno per parte), y con le formule
+// di sempre e gli stessi decimali. yc: testi delle y già fatti (per misura e scala), le x una volta per giro.
+function gfDrawAll({ A, B, IA, IB, corners, lanesK, hs, hdr, gut, plotW, strip, d0, d1, dAll, yc }) {
+  const w = d1 - d0, X = gfX(d0, d1, gut, plotW), out = { items: {}, axes: {} }, iw = Lp => BtGhost.windowIdx(Lp, d0, d1);
+  const IAc = gfTint(IA.color), IBc = gfTint(IB.color), same = IA.color === IB.color;
+  const ysOf = (who, Lp, key, ph, a, b) => { const id = who + key + "|" + ph + "|" + a + "|" + b; let ys = yc.get(id); if (!ys) { if (yc.size > 40) yc.clear(); ys = Lp[key].map(v => (ph - 3 - (v - a) / (b - a) * (ph - 6)).toFixed(1)); yc.set(id, ys); } return ys; };
+  const xsOf = Lp => { const [i0, i1] = iw(Lp), xs = []; for (let i = i0; i <= i1; i++) xs.push(X(Lp.d[i]).toFixed(1)); return { i0, i1, xs }; };
+  const xw = { A: xsOf(A), B: xsOf(B) };
+  const poly = (who, Lp, key, ph, a, b, step) => { if (!BtGhost.has(Lp, key)) return null; const { i0, i1, xs } = xw[who], ys = ysOf(who, Lp, key, ph, a, b), pts = []; for (let i = i0; i <= i1; i++) { pts.push(xs[i - i0] + "," + ys[i]); if (step && i < i1) pts.push(xs[i + 1 - i0] + "," + ys[i]); } return { n: i1 - i0 + 1, pts: pts.join(" ") }; };
+  // Ogni figura: chiave (per ritrovarla alla finestra dopo), tag, attributi nell'ordine di sempre, testo.
+  const trace = (who, Dd, col, dash) => Dd ? [{ k: "t" + who, t: "polyline", a: { "data-ghost-trace": who, "data-n": Dd.n, points: Dd.pts, fill: "none", stroke: col, "stroke-width": "1.6", "stroke-linejoin": "round", "stroke-dasharray": dash ? "5 3" : null } }] : [];
+  const [ymin, ymax] = gfRange(A, B, d0, d1);
+  out.ymin = ymin; out.ymax = ymax;
+  lanesK.forEach((k, li) => {
+    const ph = hs[li] - hdr, Yr = (v, a, b) => ph - 3 - (v - a) / (b - a) * (ph - 6);
+    let mx = 0, it = [];
+    if (k === "speed") {
+      const Y = v => Yr(v, ymin, ymax), cin = corners.filter(c => c.d >= d0 && c.d <= d1);
+      it = cin.map(c => ({ k: "m" + c.n, t: "line", a: { "data-ghost-cmark": c.n, x1: X(c.d), x2: X(c.d), y1: "0", y2: ph, stroke: "rgba(255,255,255,.12)", "stroke-dasharray": "2 3" } }));
+      if (!strip) { let lastX = -99; [...cin].sort((p, q) => p.d - q.d).forEach(c => { const x = X(c.d); if (x - lastX < 18 || x < gut + 9 || x > gut + plotW - 9) return; lastX = x; it.push({ k: "l" + c.n, t: "text", a: { "data-ghost-clabel": c.n, x, y: "10", "text-anchor": "middle", ...gfTxtA() }, x: gfCorner(c) }); }); }
+      it.push(...trace("B", poly("B", B, "v", ph, ymin, ymax), IBc, same), ...trace("A", poly("A", A, "v", ph, ymin, ymax), IAc, false));
+      if (w <= 400) [[A, IAc, "A"], [B, IBc, "B"]].forEach(([Lp, col, who]) => Lp.d.forEach((d, i) => { if (d >= d0 && d <= d1) it.push({ k: "d" + who + i, t: "path", a: { "data-ghost-sample": who, d: `M${X(d).toFixed(1)},${Y(Lp.v[i]).toFixed(1)}h0`, stroke: col, "stroke-width": "3.4", "stroke-linecap": "round" } }); }));
+    } else if (k === "thr") it = [...trace("B", poly("B", B, "thr", ph, 0, 100), IBc, same), ...trace("A", poly("A", A, "thr", ph, 0, 100), IAc, false)];
+    else if (k === "gear") it = [...trace("B", poly("B", B, "g", ph, 1, 8, true), IBc, same), ...trace("A", poly("A", A, "g", ph, 1, 8, true), IAc, false)];
+    else if (k === "brk") {
+      const band = (Lp, y0, y1) => { if (!BtGhost.has(Lp, "brk")) return null; const [i0, i1] = iw(Lp); let s = "", on = null; for (let i = i0; i <= i1; i++) { const b = Lp.brk[i] >= .5; if (b && on == null) on = i; if ((!b || i === i1) && on != null) { const xa = X(Lp.d[on]), xb = X(Lp.d[i]); s += `M${xa.toFixed(1)},${y0}H${Math.max(xa + .8, xb).toFixed(1)}V${y1}H${xa.toFixed(1)}Z`; on = null; } } return { n: i1 - i0 + 1, d: s || "M0,0" }; };
+      const bA = band(A, 3, Math.floor(ph / 2) - 1), bB = band(B, Math.ceil(ph / 2) + 1, ph - 3);
+      // fasce piene del colore schiarito (>= 3:1 per ogni scuderia, anche Audi): le due righe non si sovrappongono
+      if (bB) it.push({ k: "bB", t: "path", a: { "data-ghost-trace": "B", "data-n": bB.n, d: bB.d, fill: same ? "none" : IBc, stroke: IBc, "stroke-width": "1", "stroke-dasharray": same ? "3 2" : null } });
+      if (bA) it.push({ k: "bA", t: "path", a: { "data-ghost-trace": "A", "data-n": bA.n, d: bA.d, fill: IAc, stroke: IAc, "stroke-width": "1" } });
+    } else {
+      // distacco: un pezzo della serie di tutte le distanze di A e B (fatta una volta), col campione prima e quello dopo
+      const { ds, vs: dv } = dAll, n = ds.length;
+      let lo2 = 0, hi2 = n; while (lo2 < hi2) { const m = (lo2 + hi2) >> 1; if (ds[m] < d0) lo2 = m + 1; else hi2 = m; }
+      let j1 = lo2; while (j1 < n && ds[j1] <= d1) j1++;
+      const from = Math.max(0, lo2 - 1), to = Math.min(n - 1, j1), pts = [];
+      mx = 0.05; for (let j = lo2; j < j1; j++) mx = Math.max(mx, Math.abs(dv[j]));
+      const mid = ph / 2, Y = v => mid - v / mx * (mid - 4);
+      for (let j = from; j <= to; j++) pts.push(X(ds[j]).toFixed(3) + "," + Y(dv[j]).toFixed(3));
+      it = [{ k: "td", t: "polyline", a: { "data-ghost-trace": "delta", "data-n": pts.length, "data-mx": mx, points: pts.join(" "), fill: "none", stroke: C.gold, "stroke-width": "1.6", "stroke-linejoin": "round" } }];
+    }
+    out.items[k] = it;
+    const [okA, okB] = k === "speed" || k === "delta" ? [true, true] : [BtGhost.has(A, k === "gear" ? "g" : k), BtGhost.has(B, k === "gear" ? "g" : k)];
+    out.axes[k] = gfAxesHtml({ k, gut, plotW, ph, ymin, ymax, mx, en: gfEn(), ca: IA.code, cb: IB.code, okA, okB });
+  });
+  return out;
+}
+const gfItemHtml = it => gfTag(it.t, it.a, it.x == null ? "" : gfEsc(it.x));
+let gfTmp = null;
+// Aggiorna i figli di un <g> come farebbe React con le chiavi: una figura che c'era resta (cambiano solo gli attributi
+// diversi, nello stesso ordine), una nuova nasce dal suo testo, una che non c'è più si toglie. Il risultato è lo stesso
+// di un disegno rifatto da capo, con meno lavoro per il telefono.
+function gfPatch(g, items) {
+  const old = new Map();
+  for (const c of [...g.children]) old.set(c.__k, c);
+  items.forEach((it, i) => {
+    let c = old.get(it.k);
+    if (c && c.tagName === it.t && c.__a) {
+      old.delete(it.k);
+      for (const a in it.a) { if (it.a[a] == null || it.a[a] === c.__a[a]) continue; const v = String(it.a[a]); if (v !== String(c.__a[a])) c.setAttribute(a, v); }
+      if (it.x != null && it.x !== c.__x) c.textContent = it.x;
+    } else {
+      if (!gfTmp) gfTmp = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      gfTmp.innerHTML = gfItemHtml(it);
+      c = gfTmp.firstChild; c.__k = it.k;
+    }
+    c.__a = it.a; c.__x = it.x;
+    const at = g.children[i];
+    if (c !== at) g.insertBefore(c, at || null);
+  });
+  old.forEach(c => c.remove());
+}
+// Scrive il disegno dentro gli <svg> delle corsie, prima che si veda: assi rifatti solo se cambiano (misura, scala,
+// lingua, massimo del distacco), figure aggiornate a ogni finestra. React tiene solo gli elementi <svg>.
+// Anche la scala della velocità (data-ymin/ymax dell'<svg>, messi da React all'apertura) e il controllo del focus (comandi
+// che si spengono con la nuova finestra) stanno qui, dopo che il disegno è al suo posto.
+const GfDraw = React.memo(function GfDraw({ wst, svgEls, lk, hk, keep, ...p }) {
+  const [d0, d1] = useGfWin(wst), lang = useLang();
+  const draw = useMemo(() => gfDrawAll({ ...p, lanesK: lk.split(","), hs: hk.split(",").map(Number), d0, d1 }), [d0, d1, lk, hk, p.hdr, p.gut, p.plotW, p.strip, lang]);
+  useLayoutEffect(() => {
+    Object.keys(draw.items).forEach(k => {
+      const el = svgEls.current[k];
+      if (!el) return;
+      const ax = draw.axes[k], items = draw.items[k], was = el.__gf;
+      if (k === "speed") ["data-ymin", "data-ymax"].forEach((a, i) => { const v = String(i ? draw.ymax : draw.ymin); if (el.getAttribute(a) !== v) el.setAttribute(a, v); });
+      if (!was || was.ax !== ax || !el.lastChild) {
+        el.innerHTML = ax + gfTag("g", { "clip-path": `url(#gfc-${k})` }, items.map(gfItemHtml).join(""));
+        const ch = el.lastChild.children; items.forEach((it, i) => { ch[i].__k = it.k; ch[i].__a = it.a; ch[i].__x = it.x; });
+      } else gfPatch(el.lastChild, items);
+      el.__gf = { ax };
+    });
+    keep();
+  }, [draw]);
+  return null;
+});
+function GfCursor({ st, wst, gut, plotW, top, h }) {
+  const cur = useGfCur(st), [d0, d1] = useGfWin(wst);
+  return cur == null ? null : <div data-ghost-cursor="" data-d={cur} style={{ position: "absolute", left: gfX(d0, d1, gut, plotW)(cur) - 0.75, top, width: 1.5, height: h, background: "#fff", pointerEvents: "none" }} />;
+}
+// Contenitore delle corsie (cursore per il lettore di schermo) con la riga dei metri in fondo: col dito o con la finestra
+// cambiano solo i suoi attributi e le tacche dei metri; le corsie dentro sono gli stessi elementi e React non le rifà.
+function GfLanesBox({ st, wst, box, laneW, tickH, gut, plotW, children }) {
+  useLang();
+  const cur = useGfCur(st), [d0, d1] = useGfWin(wst), w = d1 - d0, X = gfX(d0, d1, gut, plotW);
+  const distStep = [20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s / w * plotW >= 64) || 5000;   // a 100 m almeno 3 tacche
+  let h = ""; for (let v = Math.ceil(d0 / distStep) * distStep; v <= d1; v += distStep) h += gfTag("text", { "data-ghost-dtick": v, x: Math.max(gut + 14, Math.min(gut + plotW - 14, X(v))), y: "10", "text-anchor": "middle", ...gfTxtA() }, gfEsc(gfM(v)));
+  return (
+    <div {...box} aria-valuemin={d0} aria-valuemax={d1} aria-valuenow={cur == null ? d0 : cur} aria-valuetext={cur == null ? tl("ghost.full_lanes_none", "nessun punto scelto") : `${gfM(cur)} m`}>
+      {children}
+      <svg width={laneW} height={tickH} style={{ display: "block", flex: "0 0 auto" }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: h }} />
+    </div>
+  );
+}
+// Barra della finestra: i quadratini si rifanno solo quando cambia quello acceso, i comandi solo quando si spengono.
+function GfWinBar({ wst, act, chipsW, L }) {
+  const lang = useLang(), [d0, d1] = useGfWin(wst), w = d1 - d0;
+  const chipOn = (a, b) => Math.abs(a - d0) <= 1 && Math.abs(b - d1) <= 1;
+  const onKey = chipsW.map(([k, a, b]) => chipOn(a, b) ? k : "").join();
+  const chipEls = useMemo(() => { const chipName = { lap: tl("ghost.full_win_lap", "GIRO"), s1: "S1", s2: "S2", s3: "S3" }; return chipsW.map(([k, a, b]) => <button key={k} {...gfCtl} data-ghost-win={k} aria-pressed={chipOn(a, b) ? "true" : "false"} onClick={() => act.current.setWin(a, b)} style={gfBtnS(chipOn(a, b))}>{chipName[k]}</button>); }, [onKey, lang, chipsW]);
+  const zOut = w >= L, zIn = w <= GF_MIN;
+  const zoomEls = useMemo(() => [
+    <button key="zo" {...gfCtl} data-ghost-zoom="out" aria-label={tl("ghost.full_zoom_out", "Riduci")} disabled={zOut} onClick={() => act.current.zoom("out")} style={gfBtnS(false, gfOffC(zOut))}>{GF_IC.minus}</button>,
+    <button key="zi" {...gfCtl} data-ghost-zoom="in" aria-label={tl("ghost.full_zoom_in", "Ingrandisci")} disabled={zIn} onClick={() => act.current.zoom("in")} style={gfBtnS(false, gfOffC(zIn))}>{GF_IC.plus}</button>,
+  ], [zOut, zIn, lang]);
+  return chipEls.concat(zoomEls);
+}
+// Etichette delle curve (bottoni da 44 px fuori dai grafici): diradate perché non si tocchino mai.
+function GfStrip({ wst, act, cornersS, laneW, gut, plotW }) {
+  useLang();
+  const [d0, d1] = useGfWin(wst), X = gfX(d0, d1, gut, plotW), btns = [];
+  let last = -99; cornersS.forEach(c => { if (c.d < d0 || c.d > d1) return; const x = Math.max(0, Math.min(laneW - 44, X(c.d) - 22)); if (x >= last + 46) { btns.push([c, x]); last = x; } });
+  return btns.map(([c, x]) => <button key={c.n} {...gfCtl} data-ghost-full-corner={c.n} aria-label={c.detected ? tl("ghost.full_bzone_aria", "Curva {n}", { n: gfCorner(c) }) : tl("ghost.full_corner_aria", "Curva {n}", { n: gfCorner(c) })} onClick={() => act.current.pickCorner(c)} style={gfBtnS(false, { position: "absolute", left: x, top: 0, width: 44, padding: 0, fontSize: 11.5 })}>{gfCorner(c)}</button>);
+}
+// Riga della minimappa: comandi di spostamento (rifatti solo quando si spengono o si accendono) e minimappa con la finestra.
+function GfMiniRow({ wst, act, L, MW, BH, brushRef, onDown, onMove, onKey, mini }) {
+  const lang = useLang(), [d0, d1] = useGfWin(wst), MX = d => d / L * MW, offP = d0 <= 0, offN = d1 >= L;
+  const panEl = (k, off) => <button key={k} {...gfCtl} data-ghost-pan={k} aria-label={k === "prev" ? tl("ghost.full_pan_prev", "Sposta indietro") : tl("ghost.full_pan_next", "Sposta avanti")} disabled={off} onClick={() => act.current.pan(k)} style={gfBtnS(false, { padding: 0, width: 44, ...gfOffC(off) })}>{GF_IC[k]}</button>;
+  const prevEl = useMemo(() => panEl("prev", offP), [offP, lang]), nextEl = useMemo(() => panEl("next", offN), [offN, lang]);
+  return [
+    prevEl,
+    <div key="b" ref={brushRef} data-ghost-brush="" className="gf-brush" tabIndex={0} role="slider" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={L - (d1 - d0)} aria-valuenow={d0} aria-valuetext={`${gfM(d0)}-${gfM(d1)} m`} aria-label={tl("ghost.full_brush_aria", "Minimappa del giro: trascina la finestra, frecce per spostarla")} onPointerDown={onDown} onPointerMove={onMove} onKeyDown={onKey}
+      style={{ position: "relative", width: MW, height: BH, borderRadius: 8, background: GF_BG, border: `1px solid ${C.border}`, touchAction: "none", overflow: "hidden" }}>
+      {mini}
+      <div data-ghost-brush-window="" style={{ position: "absolute", top: 0, bottom: 0, left: MX(d0), width: Math.max(2, MX(d1) - MX(d0)), background: "rgba(255,255,255,.14)", borderLeft: "2px solid #fff", borderRight: "2px solid #fff", boxSizing: "border-box", pointerEvents: "none" }} />
+    </div>,
+    nextEl,
+  ];
+}
+// Comandi che diventano spenti col focus sopra: il focus va al loro compagno (o alle corsie), mai a body (G29).
+const GF_PAIR = { in: '[data-ghost-zoom="out"]', out: '[data-ghost-zoom="in"]', prev: '[data-ghost-pan="next"]', next: '[data-ghost-pan="prev"]' };
+
+function GhostFull({ A, B, IA, IB, place, corners, win0, cur0, onClose }) {
+  const lang = useLang();
+  const [vw, vh] = useWinSize(), L = Math.round(BtGhost.end(A));
+  const [rotOn, setRotOn] = useState(() => { try { return localStorage.getItem("bt-ghost-rotate") === "1"; } catch (e) { return false; } });
+  const stores = useRef(null);
+  if (!stores.current) stores.current = { st: gfStore(cur0 == null ? null : Math.max(0, Math.min(L, Math.round(cur0)))), wst: gfStore(win0 ? gfClamp(win0[0], win0[1], L) : [0, L]), frame: gfFrame(), yc: new Map() };
+  const { st, wst, frame: perFrame } = stores.current;
+  const root = useRef(null), lanesRef = useRef(null), brushRef = useRef(null), closeRef = useRef(null), drag = useRef(null), lastF = useRef(null), svgEls = useRef({}), svgRefs = useRef({});
+  const svgRef = k => svgRefs.current[k] || (svgRefs.current[k] = el => { svgEls.current[k] = el; });
+  // Il cursore fuori dalla nuova finestra va al centro (G14); finestra e cursore cambiano nello stesso disegno.
+  const setWin = (a, b) => { const [s, e] = gfClamp(a, b, L), [p0, p1] = wst.get(); if (s === p0 && e === p1) return; wst.set([s, e]); st.set(c => c == null || (c >= s && c <= e) ? c : Math.round((s + e) / 2)); };
+  const onCloseR = useRef(onClose);
+  onCloseR.current = onClose;
+  // rect: il tasto X toccato (un secondo tocco lì sopra subito dopo non deve arrivare alla pagina sotto).
+  const close = useRef(rect => onCloseR.current(st.get(), rect)).current;
+  const closeX = useRef(e => { const r = e && e.detail > 0 && e.currentTarget ? e.currentTarget.getBoundingClientRect() : null; close(r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null); }).current;
+  useBack(true, close);
+  useEffect(() => {
+    const app = document.getElementById("root"), el = root.current;
+    if (app) app.inert = true;   // dietro non si tocca e non si arriva col Tab
+    if (closeRef.current) closeRef.current.focus({ preventScroll: true });
+    const wheel = e => e.preventDefault();
+    if (el) el.addEventListener("wheel", wheel, { passive: false });
+    // Esc chiude la vista qualunque cosa abbia il focus (anche body), finché è aperta.
+    const esc = e => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    document.addEventListener("keydown", esc);
+    // data-window segue la finestra senza ridisegnare la vista
+    const unsub = wst.sub(() => { const [a, b] = wst.get(); if (root.current) root.current.setAttribute("data-window", `${a}-${b}`); });
+    return () => { if (app) app.inert = false; if (el) el.removeEventListener("wheel", wheel); document.removeEventListener("keydown", esc); unsub(); perFrame.stop(); };
+  }, []);
+  // Focus su un comando che si spegne (zoom a 100 m, spostamento in fondo) o che sparisce (ruota, col telefono girato):
+  // va al comando compagno acceso, altrimenti alle corsie.
+  const keep = useRef(() => {
+    const f = lastF.current, el = root.current;
+    if (!f || !el || (!f.disabled && f.isConnected)) return;
+    const a = document.activeElement;
+    if (a && a !== f && a !== document.body && el.contains(a)) return;
+    const k = f.dataset ? f.dataset.ghostZoom || f.dataset.ghostPan : null, p = k && GF_PAIR[k] ? el.querySelector(GF_PAIR[k] + ":not([disabled])") : null;
+    (p || lanesRef.current || el).focus({ preventScroll: true });
+  }).current;
+  useLayoutEffect(() => { keep(); });
+  const portrait = vh > vw, rot = portrait && rotOn, SW = rot ? vh : vw, SH = rot ? vw : vh, wide = SW > SH;
+  const IAc = gfTint(IA.color), IBc = gfTint(IB.color), same = IA.color === IB.color;
+  // Canali: la corsia c'è se almeno un giro ha il dato; se lo ha uno solo, l'altro non si disegna e si dice.
+  const chOf = key => [BtGhost.has(A, key), BtGhost.has(B, key)];
+  const lanesK = ["speed", "delta", ...GF_CH.filter(([, k]) => chOf(k).some(Boolean)).map(([n]) => n)];
+  const missing = GF_CH.flatMap(([, k, name]) => { const [a, b] = chOf(k), nm = name(); return a && b ? [] : !a && !b ? [nm] : [`${nm} (${a ? IB.code : IA.code})`]; });
+  // Misure (px) dalla finestra: barre fisse, corsie divise con minimi e pesi; la velocità è sempre la più grande.
+  // In orizzontale (e ruotata) l'intestazione di ogni corsia ha la sua riga sopra il grafico, come in verticale (26/12:
+  // prima stava sopra i dati e copriva le frenate di T1-T3): righe fisse più basse e lo spazio in più va alla velocità.
+  const pad = 6, gut = 36, topH = wide ? 46 : 48, winH = wide ? 0 : 48, miniH = wide ? 46 : 48, readH = wide ? 20 : 58, tickH = wide ? 12 : 14, gap = wide ? 0 : 3;
+  const missH = (wide ? 14 : 32) + (missing.length ? 13 : 0), strip = !wide && SH >= 640 ? 44 : 0, hdr = wide ? 10 : 15;
+  // In verticale il freno ha 40 px (sotto l'intestazione due fasce con il codice leggibile); prima si arriva a MID (a
+  // 360x540: velocità 100, distacco e gas 44, marcia 48), poi il resto va a pesi. Gli spazi sono uno per corsia: c'è
+  // anche quello prima della riga dei metri. Le misure comprendono la riga dell'intestazione.
+  const MIN = wide ? { speed: 66, delta: 28, thr: 28, brk: 32, gear: 28 } : { speed: 80, delta: 32, thr: 32, brk: 40, gear: 32 };
+  const WT = wide ? { speed: .7, delta: .07, thr: .07, brk: .04, gear: .12 } : { speed: .5, delta: .14, thr: .14, brk: .04, gear: .18 };
+  const MID = wide ? { speed: 90, delta: 30, thr: 30, brk: 33, gear: 30 } : { speed: 100, delta: 44, thr: 44, brk: 40, gear: 48 };
+  const T = SH - topH - winH - miniH - readH - missH - tickH - strip - gap * lanesK.length;
+  const msum = lanesK.reduce((s, k) => s + MIN[k], 0), wsum = lanesK.reduce((s, k) => s + WT[k], 0), fix = lanesK.includes("brk") ? 32 : 0;
+  const midsum = lanesK.reduce((s, k) => s + MID[k], 0), grow = k => T >= midsum ? MID[k] + (T - midsum) * WT[k] / wsum : MIN[k] + (MID[k] - MIN[k]) * (T - msum) / (midsum - msum);
+  const hs = lanesK.map(k => Math.floor(T >= msum ? grow(k) : k === "brk" ? 32 : MIN[k] * Math.max(0, (T - fix) / (msum - fix))));
+  const laneW = SW - 2 * pad, plotW = laneW - gut - 4;
+  const sb = useMemo(() => { const s = BtGhost.sectorBounds(A); return s ? s.map(Math.round) : null; }, [A]);
+  const chipsW = useMemo(() => [["lap", 0, L], ...(sb ? [["s1", 0, sb[0]], ["s2", sb[0], sb[1]], ["s3", sb[1], L]] : [])], [sb, L]);
+  const cornersS = useMemo(() => [...corners].sort((p, q) => p.d - q.d), [corners]);
+  const cornerWin = c => { const du = BtGhost.cornerDuel(A, B, c); return [du.window[0] - 50, du.window[1] + 50]; };
+  const pickCorner = c => { const [a, b] = gfClamp(...cornerWin(c), L); wst.set([a, b]); st.set(Math.max(a, Math.min(b, Math.round(c.d)))); };
+  const zoom = k => { const [d0, d1] = wst.get(), w = d1 - d0, c = st.get(), cIn = c != null && c >= d0 && c <= d1 ? c : (d0 + d1) / 2; return k === "in" ? setWin(cIn - w / 4, cIn + w / 4) : setWin(cIn - w, cIn + w); };
+  const pan = k => { const [d0, d1] = wst.get(), w = d1 - d0; return k === "next" ? setWin(Math.min(d0 + w / 2, L - w), Math.min(d0 + w / 2, L - w) + w) : setWin(Math.max(d0 - w / 2, 0), Math.max(d0 - w / 2, 0) + w); };
+  // I comandi chiamano queste funzioni attraverso act (leggono finestra e cursore dai depositi al momento del tocco).
+  const act = useRef({});
+  act.current = { setWin, zoom, pan, pickCorner };
+  // Da un punto dello schermo alla frazione della corsia: con la vista ruotata la distanza corre lungo Y.
+  const frac = (e, el) => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, rot ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width)); };
+  const plotEl = () => lanesRef.current && lanesRef.current.querySelector("[data-ghost-plot]");
+  const scrub = e => { const p = plotEl(); if (!p) return; const [d0, d1] = wst.get(), c = Math.round(d0 + frac(e, p) * (d1 - d0)); perFrame(() => st.set(c)); };
+  const lanesDown = e => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {} drag.current = "lanes"; scrub(e); };
+  const lanesMove = e => { if (drag.current === "lanes") scrub(e); };
+  const lanesKey = e => {
+    const sk = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!sk) return;
+    e.preventDefault();
+    const [d0, d1] = wst.get();
+    st.set(c => c == null ? Math.round((d0 + d1) / 2) : Math.max(d0, Math.min(d1, c + sk * (e.shiftKey ? 100 : 10))));
+  };
+  const brushDown = e => {
+    const [d0, d1] = wst.get(), w = d1 - d0, el = brushRef.current, f = frac(e, el), dd = f * L;
+    try { el.setPointerCapture(e.pointerId); } catch (x) {}
+    if (dd >= d0 && dd <= d1) drag.current = { f0: f, s0: d0 };
+    else { drag.current = { f0: f, s0: Math.max(0, Math.min(L - w, Math.round(dd - w / 2))) }; setWin(dd - w / 2, dd + w / 2); }
+  };
+  const brushMove = e => { const g = drag.current; if (!g || g === "lanes") return; const [d0, d1] = wst.get(), w = d1 - d0, s = g.s0 + (frac(e, brushRef.current) - g.f0) * L; perFrame(() => act.current.setWin(s, s + w)); };
+  const brushKey = e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); pan(e.key === "ArrowRight" ? "next" : "prev"); } };
+  const up = () => { drag.current = null; };
+  const trap = e => {
+    if (e.key !== "Tab" || !root.current) return;
+    const f = [...root.current.querySelectorAll("button:not([disabled]), [tabindex='0']")];
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement), n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i < 0 || i === f.length - 1 ? 0 : i + 1);
+    e.preventDefault(); f[n].focus();
+  };
+  const stop = gfStop;
+  const toggleRot = () => { const v = !rotOn; setRotOn(v); try { localStorage.setItem("bt-ghost-rotate", v ? "1" : "0"); } catch (e) {} };
+  // Distacco: tutte le distanze dei campioni veri di A e B, una volta per coppia di giri.
+  const dAll = useMemo(() => { const ds = [...new Set([...A.d, ...B.d])].sort((p, q) => p - q); return { ds, vs: ds.map(d => BtGhost.at(B, "t", d) - BtGhost.at(A, "t", d)) }; }, [A, B]);
+  const miss0 = tl("ghost.full_missing", "Non nei dati: giri motore, DRS, pressione del freno, sterzo, temperature delle gomme");
+  const missTxt = missing.length ? miss0 + ". " + tl("ghost.full_missing_more", "In questi giri manca anche: {list}.", { list: missing.join(", ") }) : miss0;
+  const laneName = { speed: tl("ghost.full_lane_speed", "VELOCITÀ"), delta: tl("ghost.full_lane_delta", "DISTACCO DI {b} DA {a}", { a: IA.code, b: IB.code }), thr: tl("ghost.full_lane_thr", "GAS"), brk: tl("ghost.full_lane_brk", "FRENO"), gear: tl("ghost.full_lane_gear", "MARCIA") };
+  const laneUnit = { speed: "km/h", delta: "s", thr: "%", brk: tl("ghost.full_unit_brk", "acceso/spento"), gear: tl("ghost.full_unit_gear", "1-8") };
+  // Canale che manca in un solo giro: lo dicono l'intestazione e il nome della corsia per chi usa il lettore di schermo.
+  const naOf = k => { const [hA, hB] = k === "speed" || k === "delta" ? [true, true] : chOf(k === "gear" ? "g" : k); return hA && hB ? "" : tl("ghost.full_lane_na", "{code}: non nei dati", { code: (!hA ? IA : IB).code }); };
+  const laneAria = k => (k === "delta" ? tl("ghost.full_lane_aria_delta", "{name}, dato vero", { name: laneName[k] }) : tl("ghost.full_lane_aria", "{name} di {a} e {b}, dato vero", { name: laneName[k], a: IA.code, b: IB.code })) + (naOf(k) ? ". " + naOf(k) : "");
+  // Distacco: da che parte dello zero B è dietro (come dice la pagina), quando nella riga dell'intestazione c'è posto.
+  const deltaSide = tl("ghost.full_delta_side", "sopra lo 0 {b} è dietro", { b: IB.code });
+  const sideFits = (laneName.delta.length + deltaSide.length + 6) * (wide ? 5 : 5.6) + 62 <= plotW - 8;
+  const realChip = tl("ghost.full_real", "DATO VERO");
+  const txt = { fontFamily: F_BODY, fontSize: 9.5, fill: C.muted };
+  // scala della velocità della finestra di adesso: React la mette all'apertura, poi la aggiorna GfDraw
+  const yr = gfRange(A, B, ...wst.get());
+  const lane = (k, li) => {
+    const ph = hs[li] - hdr;
+    return (
+      <div key={k} data-ghost-lane={k} data-lane-kind="real" role="img" aria-label={laneAria(k)} style={{ position: "relative", height: hs[li], flex: "0 0 auto" }}>
+        <GfLaneHead gut={gut} hdr={hdr} plotW={plotW} wide={wide} name={laneName[k]} unit={laneUnit[k]} side={k === "delta" && sideFits ? " · " + deltaSide : ""} note={naOf(k) ? " · " + naOf(k) : ""} chip={realChip} />
+        <svg ref={svgRef(k)} width={laneW} height={ph} style={{ display: "block" }} aria-hidden="true" {...(k === "speed" ? { "data-ymin": yr[0], "data-ymax": yr[1] } : {})} />
+        <GfCursor st={st} wst={wst} gut={gut} plotW={plotW} top={hdr} h={ph} />
+      </div>
+    );
+  };
+  const MW = SW - 2 * pad - 2 * 44 - 2 * 4, MX = d => d / L * MW;
+  const BH = 46;   // minimappa alta 46 px in ogni disposizione (più di 44)
+  const miniSvg = useMemo(() => {
+    let s = "", vlo = Infinity, vhi = -Infinity; A.v.forEach(v => { vlo = Math.min(vlo, v); vhi = Math.max(vhi, v); }); for (let i = 0; i < A.d.length; i += 2) s += MX(A.d[i]).toFixed(1) + "," + (BH - 4 - (A.v[i] - vlo) / (vhi - vlo) * (BH - 14)).toFixed(1) + " ";
+    let last = -99; const mc = cornersS.filter(c => { const x = MX(c.d); if (x - last < 20) return false; last = x; return true; });
+    return (
+      <svg width={MW} height={BH} style={{ position: "absolute", left: 0, top: 0 }} aria-hidden="true">
+        <polyline points={s} fill="none" stroke={IAc} strokeWidth="1.2" opacity=".9" />
+        {mc.map(c => <text key={c.n} x={MX(c.d)} y="9" textAnchor="middle" {...txt} fontSize="8">{c.n}</text>)}
+      </svg>
+    );
+  }, [A, MW, IAc, cornersS]);
+  // Titolo su una riga sola (anche ruotata a 320x480): se non c'è posto per i quadratini e il luogo, solo "RUS vs LEC"
+  // più piccolo; il titolo intero (col luogo) resta nel nome della vista (aria-label).
+  const titleRoom = SW - 2 * pad - 48 - (wide ? (chipsW.length + 2) * 48 : 0) - (portrait ? 48 : 0) - 4, titleCompact = titleRoom < 140;
+  const nw = gfNw;
+  const winBar = <GfWinBar wst={wst} act={act} chipsW={chipsW} L={L} />;
+  const stage = { position: "absolute", left: 0, top: 0, width: SW, height: SH, display: "flex", flexDirection: "column", transform: rot ? `translate(${vw}px, 0) rotate(90deg)` : "none", transformOrigin: "0 0" };
+  // corsie e minimappa sono cursori (role slider, posizione in metri), come gli altri comandi da tastiera dell'app
+  const box = { ref: lanesRef, "data-ghost-lanes": "", className: "gf-lanes", tabIndex: 0, role: "slider", "aria-orientation": "horizontal", "aria-label": tl("ghost.full_lanes_aria", "Corsie della telemetria: tocca o scorri per il cursore, frecce 10 m, con Maiuscole 100 m"),
+    onPointerDown: lanesDown, onPointerMove: lanesMove, onKeyDown: lanesKey, style: { flex: "0 0 auto", display: "flex", flexDirection: "column", gap, padding: `0 ${pad}px`, touchAction: "none", cursor: "crosshair", borderRadius: 6 } };
+  const [w0a, w0b] = wst.get();
+  return createPortal(
+    <div ref={root} data-ghost-full="" data-swipe-own="" className="gf-in" role="dialog" aria-modal="true" tabIndex={-1} aria-label={tl("ghost.full_aria", "Telemetria a tutto schermo: {a} contro {b} · {place}", { a: IA.code, b: IB.code, place })} data-rotated={rot ? "on" : "off"} data-window={`${w0a}-${w0b}`}
+      onKeyDown={trap} onFocus={e => { lastF.current = e.target; }} onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onPointerDown={stop} onPointerMove={stop} onPointerUp={up} onPointerCancel={up} onMouseDown={stop}
+      style={{ position: "fixed", left: 0, top: 0, width: vw, height: vh, zIndex: 9500, background: C.bg, overflow: "hidden", touchAction: "none", overscrollBehavior: "contain", outline: "none" }}>
+      <div data-ghost-stage="" style={stage}>
+        <div data-ghost-full-top="" style={{ height: topH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px` }}>
+          <button {...gfCtl} ref={closeRef} data-ghost-full-close="" aria-label={tl("ghost.full_close", "Chiudi")} onClick={closeX} style={gfBtnS(false, { padding: 0, width: 44 })}>{GF_IC.close}</button>
+          <div data-ghost-full-title="" style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: titleCompact ? 12 : 15, color: C.text }}>
+            {titleCompact ? tl("ghost.full_title_short", "{a} vs {b}", { a: IA.code, b: IB.code }) : <><span style={{ color: IAc, ...nw }}>■</span> {IA.code} vs <span style={{ color: IBc, ...nw }}>{same ? "▢" : "■"}</span> {IB.code} · {place}</>}
+          </div>
+          {wide && <div style={{ display: "flex", gap: 4 }}>{winBar}</div>}
+          {portrait && <button {...gfCtl} data-ghost-rotate="" aria-label={tl("ghost.full_rotate", "Ruota in orizzontale")} aria-pressed={rotOn ? "true" : "false"} onClick={toggleRot} style={gfBtnS(false, { padding: 0, width: 44, border: `${rotOn ? 2 : 1}px solid ${rotOn ? "#fff" : C.border}` })}>{GF_IC.rot}</button>}
+        </div>
+        {!wide && <div data-ghost-winbar="" style={{ height: winH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `2px ${pad}px`, overflowX: "auto", scrollbarWidth: "none" }}>{winBar}</div>}
+        {strip > 0 && <div data-ghost-cstrip="" style={{ position: "relative", height: strip, flex: "0 0 auto", margin: `0 ${pad}px` }}><GfStrip wst={wst} act={act} cornersS={cornersS} laneW={laneW} gut={gut} plotW={plotW} /></div>}
+        <GfLanesBox st={st} wst={wst} box={box} laneW={laneW} tickH={tickH} gut={gut} plotW={plotW}>
+          {lanesK.map(lane)}
+        </GfLanesBox>
+        <GfDraw wst={wst} svgEls={svgEls} lk={lanesK.join()} hk={hs.join()} keep={keep} A={A} B={B} IA={IA} IB={IB} corners={corners} hdr={hdr} gut={gut} plotW={plotW} strip={strip} dAll={dAll} yc={stores.current.yc} />
+        <div style={{ height: miniH, flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, padding: `0 ${pad}px` }}>
+          <GfMiniRow wst={wst} act={act} L={L} MW={MW} BH={BH} brushRef={brushRef} onDown={brushDown} onMove={brushMove} onKey={brushKey} mini={miniSvg} />
+        </div>
+        <GfReadout st={st} A={A} B={B} IA={IA} IB={IB} wide={wide} SW={SW} readH={readH} pad={pad} />
+        <div data-ghost-missing="" style={{ height: missH, flex: "0 0 auto", padding: `0 ${pad + 4}px`, overflow: "hidden", fontFamily: F_BODY, fontSize: 10, lineHeight: "13px", color: C.muted }}>{missTxt}</div>
+      </div>
+    </div>, document.body);
+}
+
 // Qualifiche con i dati veri, dalla più recente: il Ghost Lap si apre sempre sull'ultima.
 const GHOST_SESSIONS = [["sepang2026q", "Sepang"], ["baku2026q", "Baku"]];
 const ghostSessions = () => GHOST_SESSIONS.filter(([id]) => typeof BtRealData !== "undefined" && BtRealData && BtRealData[id]);
@@ -7352,6 +8296,7 @@ function ghostForNow(races, now) {
 }
 // init (25/10): aperto da un link della chat, sulla sessione, i piloti e la curva del link.
 function GhostLapNow({ sessionId, init = null, onBack }) {
+  useLang();
   const list = ghostSessions();
   const [sid, setSid] = useState(init && init.s && BtRealData[init.s] ? init.s : sessionId && BtRealData[sessionId] ? sessionId : list[0][0]);
   const S = BtRealData[sid], codes = Object.keys(S.laps);
@@ -7360,89 +8305,135 @@ function GhostLapNow({ sessionId, init = null, onBack }) {
   const a = S.laps[a0] ? a0 : codes[0], b = S.laps[b0] && b0 !== a ? b0 : codes.find(c => c !== a);
   const pickSession = id => { if (id === sid) return; const c = Object.keys(BtRealData[id].laps); setSid(id); setA(c[0]); setB(c[1]); setCn(null); setCur(null); setReplay(false); };
   const A = S.laps[a], B = S.laps[b], IA = ghostInfo(a), IB = ghostInfo(b), same = IA.color === IB.color;
-  const L = BtGhost.end(A), W = 360, padL = 30, padR = 8;
-  const X = d => padL + d / L * (W - padL - padR);
+  const L = BtGhost.end(A), W = 360, padL = 30, padR = 8, PW = W - padL - padR;
+  // 30/12 (Edoardo): zoom della telemetria, con due dita sul grafico o coi tasti + e −. zk = ingrandimento (1-8),
+  // zc = metro al centro; si vede il tratto [lo, lo + span] del giro.
+  const [zk, setZk] = useState(1), [zc, setZc] = useState(null), pinch = useRef({ pts: new Map(), st: null });
+  const span = L / zk, lo = Math.max(0, Math.min(L - span, (zc == null ? L / 2 : zc) - span / 2));
+  const X = d => padL + (d - lo) / span * PW;
+  const zoomBy = f => { const k = Math.max(1, Math.min(8, zk * f)); setZc(cur != null && cur >= lo && cur <= lo + span ? cur : lo + span / 2); setZk(k); };
   const dts = BtGhost.delta(A, B, 15), maxDt = Math.max(0.2, ...dts.map(x => Math.abs(x.dt)));
-  const line = (Lp, Y) => { let s = ""; for (let i = 0; i < Lp.d.length; i += 2) s += X(Lp.d[i]).toFixed(1) + "," + Y(Lp.v[i]).toFixed(1) + " "; return s; };
+  const line = (Lp, Y) => { let s = ""; const st = zk > 2 ? 1 : 2, m = span * 0.04; for (let i = 0; i < Lp.d.length; i += st) { const d = Lp.d[i]; if (d >= lo - m && d <= lo + span + m) s += X(d).toFixed(1) + "," + Y(Lp.v[i]).toFixed(1) + " "; } return s; };
   const YV = v => 10 + (1 - (v - 40) / 310) * 128;
   const YD = v => 40 - v / maxDt * 30;
-  const scrub = e => { const r = e.currentTarget.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width * W; setCur(Math.max(0, Math.min(L, (fx - padL) / (W - padL - padR) * L))); };
+  const fxOf = (e, el) => { const r = el.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; };
+  const scrub = e => { const fx = fxOf(e, e.currentTarget); setCur(Math.max(lo, Math.min(lo + span, lo + (fx - padL) / PW * span))); };
+  // Due dita: la distanza tra le dita dà l'ingrandimento, il metro sotto il punto di mezzo resta sotto le dita.
+  const gStart = e => { const P = pinch.current; P.pts.set(e.pointerId, fxOf(e, e.currentTarget)); if (P.pts.size === 2) { const [x1, x2] = [...P.pts.values()], mid = (x1 + x2) / 2; P.st = { dist: Math.max(8, Math.abs(x1 - x2)), k0: zk, dMid: lo + (mid - padL) / PW * span }; } else scrub(e); };
+  const gMove = e => {
+    const P = pinch.current;
+    if (!P.pts.has(e.pointerId)) { if (e.buttons || e.pointerType === "mouse") scrub(e); return; }
+    P.pts.set(e.pointerId, fxOf(e, e.currentTarget));
+    if (P.st && P.pts.size === 2) {
+      const [x1, x2] = [...P.pts.values()], mid = (x1 + x2) / 2, k = Math.max(1, Math.min(8, P.st.k0 * Math.abs(x1 - x2) / P.st.dist)), sp = L / k;
+      setZk(k); setZc(P.st.dMid - (mid - padL) / PW * sp + sp / 2);
+    } else if (!P.st) scrub(e);
+  };
+  const gEnd = e => { const P = pinch.current; P.pts.delete(e.pointerId); if (P.pts.size < 2) P.st = null; };
+  const gEv = { onPointerDown: gStart, onPointerMove: gMove, onPointerUp: gEnd, onPointerCancel: gEnd, onPointerLeave: gEnd };
   const corner = cn != null ? S.corners.find(c => c.n === cn) : null, duel = corner ? BtGhost.cornerDuel(A, B, corner) : null;
   const val = (Lp, k) => cur == null ? null : BtGhost.at(Lp, k, cur);
+  // 26/12: marcia e freno a gradini (ultimo campione vero, mai una marcia inventata); canale assente = "–", mai 0.
+  const rdTail = Lp => { const g = BtGhost.stepAt(Lp, "g", cur), t = val(Lp, "thr"), k = BtGhost.stepAt(Lp, "brk", cur); return `${g == null ? "–" : gfGear(g)}, ${tl("ghost.full_thr", "gas")} ${t == null ? "–" : Math.round(t) + "%"}${k == null ? `, ${tl("ghost.full_brk", "freno")} –` : k >= .5 ? `, ${tl("ghost.full_brk", "freno")}` : ""}`; };
+  const [full, setFull] = useState(false), opener = useRef(null), refocus = useRef(false);
+  const place = (list.find(([id]) => id === sid) || [sid, S.name])[1];
+  const openFull = e => { opener.current = e.currentTarget; setFull(true); };
+  // Chiusa col tasto X toccato: per 350 ms un velo trasparente sopra quel punto prende il secondo tocco di un doppio
+  // tocco, che altrimenti arriverebbe al logo o al tasto indietro sotto e farebbe uscire dal Ghost Lap.
+  const [guard, setGuard] = useState(null);
+  const closeFull = (c, rect) => { setFull(false); if (c != null) setCur(c); refocus.current = true; if (rect) setGuard(rect); };
+  useEffect(() => { if (!guard) return undefined; const t = setTimeout(() => setGuard(null), 350); return () => clearTimeout(t); }, [guard]);
+  const swallow = e => { e.stopPropagation(); if (e.type === "click" || e.type === "mousedown") e.preventDefault(); };
+  // Il focus torna al tasto che ha aperto la vista quando la vista è già smontata (e la pagina non è più inert): anche
+  // col tasto indietro di Android, che chiude fuori da un evento di React.
+  useEffect(() => { if (full || !refocus.current) return; refocus.current = false; const o = opener.current; if (o && o.isConnected) o.focus({ preventScroll: true }); }, [full]);
   const chips = (side, sel, set, other) => (
     <div className="scrollrow" style={{ display: "flex", gap: 5, overflowX: "auto", scrollbarWidth: "none", marginBottom: 6 }}>
       {codes.map(c => { const I = ghostInfo(c), on = c === sel; return <button key={c} className="press" {...{ ["data-ghost-" + side]: c }} aria-pressed={on ? "true" : "false"} disabled={c === other} onClick={() => { set(c); setReplay(false); }} style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 5, padding: "5px 8px", borderRadius: 9, background: on ? alpha(C.accentInk, .18) : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accentInk : C.border}`, opacity: c === other ? .35 : 1 }}><span style={{ width: 3, height: 12, borderRadius: 2, background: I.color }} /><b style={{ fontFamily: F_HEAD, fontSize: 11.5, color: C.text }}>{c}</b></button>; })}
     </div>
   );
-  const capBrake = !duel ? "" : duel.brake.later == null ? "QUI NESSUNO FRENA: CURVA IN PIENO" : duel.brake.later === "pari" ? "STESSO PUNTO DI FRENATA" : `${(duel.brake.later === "A" ? IA : IB).last} FRENA ${duel.brake.diff.toFixed(1).replace(".", ",").replace(",0", "")} m DOPO`;
+  const capBrake = !duel || duel.brake.na ? "" : gfCapBrake(duel, IA, IB);
+  // In inglese il titolo è "{luogo} {anno} · Qualifying": il nome italiano del GP non si mostra.
+  const sName = gfEn() ? `${place} ${(/\d{4}/.exec(S.name) || [""])[0]} · ${tl("ghost.quali_name", "Qualifiche")}` : S.name;
   const row = (label, va, vb, fmt) => <div style={{ display: "grid", gridTemplateColumns: "1fr 72px 72px", gap: 6, padding: "5px 0", borderTop: `1px solid ${C.divider}`, fontFamily: F_BODY, fontSize: 12, color: C.muted }}><span>{label}</span><b style={{ textAlign: "right", color: C.text, fontFamily: F_HEAD }}>{va == null ? "–" : fmt(va)}</b><b style={{ textAlign: "right", color: C.text, fontFamily: F_HEAD }}>{vb == null ? "–" : fmt(vb)}</b></div>;
   return (
-    <div data-ghost="" className="scrollcol" style={{ height: "100%" }}>
-      <GameHeader title="GHOST LAP · DATI VERI" sub={`${S.name}: due giri veloci sovrapposti, metro per metro.`} onBack={onBack} />
+    <div data-ghost="" data-scroll-key={gfEn() ? "ghost-lap" : undefined} className="scrollcol" style={{ height: "100%" }}>
+      <GameHeader title={tl("ghost.title", "GHOST LAP · DATI VERI")} sub={tl("ghost.sub", "{name}: due giri veloci sovrapposti, metro per metro.", { name: sName })} onBack={onBack} backLabel={tl("ghost.back", "Indietro")} />
       <div style={{ margin: "0 16px 12px", padding: 12, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>QUALIFICHE</div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>{list.map(([id, nm], i) => { const on = id === sid; return <button key={id} className="press" data-ghost-session={id} aria-pressed={on ? "true" : "false"} onClick={() => pickSession(id)} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 10px", borderRadius: 10, background: on ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{nm}{i === 0 && <span style={{ padding: "1px 5px", borderRadius: 5, background: on ? "rgba(0,0,0,.25)" : "rgba(231,179,76,.18)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: on ? "#fff" : C.gold }}>ULTIMA</span>}</button>; })}</div>
-        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>PILOTA A</div>{chips("a", a, setA, b)}
-        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>PILOTA B</div>{chips("b", b, setB, a)}
+        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>{tl("ghost.quali", "QUALIFICHE")}</div>
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>{list.map(([id, nm], i) => { const on = id === sid; return <button key={id} className="press" data-ghost-session={id} aria-pressed={on ? "true" : "false"} onClick={() => pickSession(id)} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px 10px", borderRadius: 10, background: on ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{nm}{i === 0 && <span style={{ padding: "1px 5px", borderRadius: 5, background: on ? "rgba(0,0,0,.25)" : "rgba(231,179,76,.18)", fontFamily: F_BODY, fontWeight: 700, fontSize: 9.5, color: on ? "#fff" : C.gold }}>{tl("ghost.latest", "ULTIMA")}</span>}</button>; })}</div>
+        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>{tl("ghost.driver_a", "PILOTA A")}</div>{chips("a", a, setA, b)}
+        <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.gold, marginBottom: 4 }}>{tl("ghost.driver_b", "PILOTA B")}</div>{chips("b", b, setB, a)}
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
           <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text }}><span style={{ color: IA.color }}>■</span> {IA.code} {LiveSim.fmtLap(A.time)}</span>
           <span style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 15, color: C.text }}><span style={{ color: IB.color }}>{same ? "▢" : "■"}</span> {IB.code} {LiveSim.fmtLap(B.time)}</span>
-          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: B.time >= A.time ? C.gold : TIMING.green }}>{fmtS3(B.time - A.time)} s</span>
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 13, color: B.time >= A.time ? C.gold : TIMING.green }}>{gfS3(B.time - A.time)} s</span>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4, fontFamily: F_BODY, fontSize: 11, color: C.dim }}>{[0, 1, 2].map(i => <span key={i}>S{i + 1}: {IA.code} {A.sectors[i].toFixed(3)} · {IB.code} {B.sectors[i].toFixed(3)}</span>)}<span>Speed trap: {A.vst} / {B.vst} km/h</span></div>
       </div>
       <div style={{ margin: "0 16px 12px", padding: "10px 8px 8px", borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ padding: "0 4px 4px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>VELOCITÀ (km/h) LUNGO IL GIRO · TOCCA E SCORRI</div>
-        <svg data-ghost-chart="speed" data-swipe-own="" viewBox={`0 0 ${W} 150`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }} role="img" aria-label={`Velocità di ${IA.code} e ${IB.code} lungo il giro`}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 0 2px 4px" }}>
+          <div style={{ flex: "1 1 0", minWidth: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{tl("ghost.speed_title", "VELOCITÀ (km/h) LUNGO IL GIRO · TOCCA E SCORRI")}</div>
+          <button className="press gf-ctl" data-ghost-zoom-out="" aria-label={tl("ghost.zoom_out", "Riduci la telemetria")} disabled={zk <= 1} onClick={() => zoomBy(0.5)} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, fontFamily: F_HEAD, fontWeight: 900, fontSize: 20, color: zk <= 1 ? C.dim : C.text, background: "rgba(255,255,255,.06)" }}>−</button>
+          <span data-ghost-zoom={Math.round(zk * 10) / 10} style={{ minWidth: 30, textAlign: "center", fontFamily: F_BODY, fontWeight: 700, fontSize: 11, color: C.muted, fontVariantNumeric: "tabular-nums" }}>{zk < 1.05 ? "1×" : (Math.round(zk * 10) / 10).toString().replace(".", ",") + "×"}</span>
+          <button className="press gf-ctl" data-ghost-zoom-in="" aria-label={tl("ghost.zoom_in", "Ingrandisci la telemetria")} disabled={zk >= 8} onClick={() => zoomBy(2)} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, fontFamily: F_HEAD, fontWeight: 900, fontSize: 20, color: zk >= 8 ? C.dim : C.text, background: "rgba(255,255,255,.06)" }}>+</button>
+          <button className="press gf-ctl" data-ghost-expand="icon" aria-label={tl("ghost.expand_aria", "Telemetria a tutto schermo")} onClick={openFull} style={{ flex: "0 0 auto", width: 44, height: 44, borderRadius: 11, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, color: "#fff" }}><GfIcon n="max" /></button>
+        </div>
+        <svg data-ghost-chart="speed" data-swipe-own="" viewBox={`0 0 ${W} 150`} {...gEv} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }} role="img" aria-label={tl("ghost.speed_aria", "Velocità di {a} e {b} lungo il giro", { a: IA.code, b: IB.code })}>
           {[100, 200, 300].map(v => <g key={v}><line x1={padL} x2={W - padR} y1={YV(v)} y2={YV(v)} stroke="rgba(255,255,255,.07)" /><text x={padL - 4} y={YV(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8.5">{v}</text></g>)}
-          {(() => { let lastX = -99; return S.corners.map(c => { const x = X(c.d), show = c.n === cn || x - lastX >= 9; if (show) lastX = x; return <g key={c.n}><line x1={x} x2={x} y1="138" y2="142" stroke={c.n === cn ? C.gold : "rgba(255,255,255,.25)"} />{show && <text x={x} y="149" textAnchor="middle" fill={c.n === cn ? C.gold : C.dim} fontFamily={F_BODY} fontSize="6.5">{c.n}</text>}</g>; }); })()}
-          <polyline points={line(B, YV)} fill="none" stroke={IB.color} strokeWidth="1.8" strokeDasharray={same ? "4 3" : undefined} opacity=".95" />
-          <polyline points={line(A, YV)} fill="none" stroke={IA.color} strokeWidth="1.8" />
-          {cur != null && <g><line x1={X(cur)} x2={X(cur)} y1="8" y2="138" stroke="#fff" strokeWidth="1" opacity=".6" /><circle cx={X(cur)} cy={YV(val(A, "v"))} r="3.5" fill={IA.color} stroke="#fff" /><circle cx={X(cur)} cy={YV(val(B, "v"))} r="3.5" fill={IB.color} stroke="#fff" /></g>}
+          {(() => { let lastX = -99; return S.corners.filter(c => c.d >= lo && c.d <= lo + span).map(c => { const x = X(c.d), show = c.n === cn || x - lastX >= 9; if (show) lastX = x; return <g key={c.n}><line x1={x} x2={x} y1="138" y2="142" stroke={c.n === cn ? C.gold : "rgba(255,255,255,.25)"} />{show && <text x={x} y="149" textAnchor="middle" fill={c.n === cn ? C.gold : C.dim} fontFamily={F_BODY} fontSize="6.5">{c.n}</text>}</g>; }); })()}
+          <defs><clipPath id="gclS"><rect x={padL} y="0" width={PW} height="150" /></clipPath></defs>
+          <polyline clipPath="url(#gclS)" points={line(B, YV)} fill="none" stroke={IB.color} strokeWidth="1.8" strokeDasharray={same ? "4 3" : undefined} opacity=".95" />
+          <polyline clipPath="url(#gclS)" points={line(A, YV)} fill="none" stroke={IA.color} strokeWidth="1.8" />
+          {cur != null && cur >= lo && cur <= lo + span && <g><line x1={X(cur)} x2={X(cur)} y1="8" y2="138" stroke="#fff" strokeWidth="1" opacity=".6" /><circle cx={X(cur)} cy={YV(val(A, "v"))} r="3.5" fill={IA.color} stroke="#fff" /><circle cx={X(cur)} cy={YV(val(B, "v"))} r="3.5" fill={IB.color} stroke="#fff" /></g>}
         </svg>
-        <div style={{ padding: "6px 4px 2px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>DISTACCO DI {IB.code} DA {IA.code} (sopra la riga {IB.code} è dietro)</div>
-        <svg data-ghost-chart="delta" data-swipe-own="" viewBox={`0 0 ${W} 80`} onPointerMove={scrub} onPointerDown={scrub} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }}>
+        <div style={{ padding: "6px 4px 2px", fontFamily: F_BODY, fontWeight: 700, fontSize: 10.5, letterSpacing: 1, color: C.dim }}>{tl("ghost.delta_title", "DISTACCO DI {b} DA {a} (sopra la riga {b} è dietro)", { a: IA.code, b: IB.code })}</div>
+        <svg data-ghost-chart="delta" data-swipe-own="" viewBox={`0 0 ${W} 80`} {...gEv} style={{ display: "block", width: "100%", touchAction: "pan-y", cursor: "crosshair" }}>
+          <defs><clipPath id="gclD"><rect x={padL} y="0" width={PW} height="80" /></clipPath></defs>
           <line x1={padL} x2={W - padR} y1={YD(0)} y2={YD(0)} stroke="rgba(255,255,255,.25)" />
-          {[maxDt, -maxDt].map(v => <text key={v} x={padL - 4} y={YD(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8">{(v > 0 ? "+" : "−") + Math.abs(v).toFixed(2)}</text>)}
-          <polyline points={dts.map(x => X(x.d).toFixed(1) + "," + YD(x.dt).toFixed(1)).join(" ")} fill="none" stroke={C.gold} strokeWidth="1.8" />
-          {cur != null && <line x1={X(cur)} x2={X(cur)} y1="4" y2="76" stroke="#fff" strokeWidth="1" opacity=".6" />}
+          {[maxDt, -maxDt].map(v => <text key={v} x={padL - 4} y={YD(v) + 3} textAnchor="end" fill={C.dim} fontFamily={F_BODY} fontSize="8" data-ghost-dmax="">{(v > 0 ? "+" : "−") + gfN(Math.abs(v), 2)}</text>)}
+          <polyline clipPath="url(#gclD)" points={dts.filter(x => x.d >= lo - span * 0.04 && x.d <= lo + span * 1.04).map(x => X(x.d).toFixed(1) + "," + YD(x.dt).toFixed(1)).join(" ")} fill="none" stroke={C.gold} strokeWidth="1.8" />
+          {cur != null && cur >= lo && cur <= lo + span && <line x1={X(cur)} x2={X(cur)} y1="4" y2="76" stroke="#fff" strokeWidth="1" opacity=".6" />}
         </svg>
         <div data-ghost-readout="" style={{ minHeight: 34, padding: "4px 4px 0", fontFamily: F_BODY, fontSize: 11.5, color: C.muted, lineHeight: 1.45, fontVariantNumeric: "tabular-nums" }}>
-          {cur == null ? <span style={{ color: C.dim }}>Tocca o scorri sul grafico per leggere i valori in quel punto.</span> : <>
-            <b style={{ color: C.text }}>{fmtMeters(cur)} m</b> · <span style={{ color: IA.color }}>{IA.code}</span> {Math.round(val(A, "v"))} km/h, {Math.round(val(A, "g"))}ª, gas {Math.round(val(A, "thr"))}%{val(A, "brk") >= .5 ? ", freno" : ""} · <span style={{ color: IB.color }}>{IB.code}</span> {Math.round(val(B, "v"))} km/h, {Math.round(val(B, "g"))}ª, gas {Math.round(val(B, "thr"))}%{val(B, "brk") >= .5 ? ", freno" : ""} · distacco <b style={{ color: C.text }}>{fmtS3(BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur))} s</b>
+          {cur == null ? <span style={{ color: C.dim }}>{tl("ghost.hint", "Tocca o scorri sul grafico per leggere i valori in quel punto.")}</span> : <>
+            <b style={{ color: C.text }}>{gfM(cur)} m</b> · <span style={{ color: IA.color }}>{IA.code}</span> {Math.round(val(A, "v"))} km/h, {rdTail(A)} · <span style={{ color: IB.color }}>{IB.code}</span> {Math.round(val(B, "v"))} km/h, {rdTail(B)} · {tl("ghost.full_gap", "distacco")} <b style={{ color: C.text }}>{gfS3(BtGhost.at(B, "t", cur) - BtGhost.at(A, "t", cur))} s</b>
             <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 8 }}>
               <Contagiri lap={A} d={cur} code={IA.code} color={IA.color} />
               <Contagiri lap={B} d={cur} code={IB.code} color={IB.color} />
             </div>
           </>}
         </div>
+        <button className="press gf-ctl" data-ghost-expand="button" onClick={openFull} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", minHeight: 44, marginTop: 8, borderRadius: 11, background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}><GfIcon n="max" />{tl("ghost.expand", "APRI LA TELEMETRIA COMPLETA")}</button>
+        {full && <GhostFull A={A} B={B} IA={IA} IB={IB} place={place} corners={S.corners} win0={duel ? [duel.window[0] - 50, duel.window[1] + 50] : null} cur0={cur} onClose={closeFull} />}
+        {guard && createPortal(<div data-ghost-tapguard="" aria-hidden="true" onPointerDown={swallow} onPointerUp={swallow} onMouseDown={swallow} onClick={swallow} onTouchStart={swallow} onTouchEnd={swallow} style={{ position: "fixed", left: guard.x - 8, top: guard.y - 8, width: guard.w + 16, height: guard.h + 16, zIndex: 9600, touchAction: "none" }} />, document.body)}
       </div>
       <div style={{ margin: "0 16px 12px", padding: 12, borderRadius: 16, background: C.card, border: `1px solid ${C.border}` }}>
-        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text, marginBottom: 6 }}>CURVA PER CURVA</div>
+        <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: C.text, marginBottom: 6 }}>{tl("ghost.corners_title", "CURVA PER CURVA")}</div>
         <div className="scrollrow" style={{ display: "flex", gap: 5, overflowX: "auto", scrollbarWidth: "none", marginBottom: 8 }}>
-          {S.corners.map(c => <button key={c.n} className="press" data-ghost-corner={c.n} aria-pressed={c.n === cn ? "true" : "false"} onClick={() => { setCn(c.n); setReplay(false); setCur(c.d); }} style={{ flex: "0 0 auto", minWidth: 34, padding: "6px 8px", borderRadius: 9, background: c.n === cn ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${c.n === cn ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{c.detected ? "F" : "T"}{c.n}</button>)}
+          {S.corners.map(c => <button key={c.n} className="press" data-ghost-corner={c.n} aria-pressed={c.n === cn ? "true" : "false"} onClick={() => { setCn(c.n); setReplay(false); setCur(c.d); }} style={{ flex: "0 0 auto", minWidth: 34, padding: "6px 8px", borderRadius: 9, background: c.n === cn ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${c.n === cn ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{gfCorner(c)}</button>)}
         </div>
-        {!duel ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>Scegli una curva per vedere chi frena più tardi, la velocità minima e chi torna prima sul gas.</p> : (
+        {!duel ? <p style={{ margin: 0, fontFamily: F_BODY, fontSize: 12, color: C.dim }}>{tl("ghost.pick_corner", "Scegli una curva per vedere chi frena più tardi, la velocità minima e chi torna prima sul gas.")}</p> : (
           <div data-ghost-duel="">
-            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 13, color: C.gold, marginBottom: 4 }}>{corner.detected ? "FRENATA" : "CURVA"} {duel.n} · {fmtMeters(duel.d)} m dal via</div>
+            <div style={{ fontFamily: F_HEAD, fontWeight: 900, fontSize: 13, color: C.gold, marginBottom: 4 }}>{corner.detected ? tl("ghost.duel_brake", "FRENATA {n} · {m} m dal via", { n: duel.n, m: gfM(duel.d) }) : tl("ghost.duel_corner", "CURVA {n} · {m} m dal via", { n: duel.n, m: gfM(duel.d) })}</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 72px 72px", gap: 6, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5 }}><span /><span style={{ textAlign: "right", color: IA.color }}>{IA.code}</span><span style={{ textAlign: "right", color: IB.color }}>{IB.code}</span></div>
-            {row("Punto di frenata", duel.brake.a, duel.brake.b, v => fmtMeters(v) + " m")}
-            {row("Velocità alla frenata", duel.vBrake.a, duel.vBrake.b, v => v + " km/h")}
-            {row("Velocità minima (apice)", duel.vMin.a, duel.vMin.b, v => v + " km/h")}
-            {row("Gas al 100% da", duel.full.a, duel.full.b, v => fmtMeters(v) + " m")}
+            {row(tl("ghost.row_brake_point", "Punto di frenata"), duel.brake.a, duel.brake.b, v => gfM(v) + " m")}
+            {row(tl("ghost.row_brake_speed", "Velocità alla frenata"), duel.vBrake.a, duel.vBrake.b, v => v + " km/h")}
+            {row(tl("ghost.row_min_speed", "Velocità minima (apice)"), duel.vMin.a, duel.vMin.b, v => v + " km/h")}
+            {row(tl("ghost.row_full", "Gas al 100% da"), duel.full.a, duel.full.b, v => gfM(v) + " m")}
             <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 12.5, color: C.text }}>
               <span>{capBrake}</span>
-              {duel.vMin.faster && duel.vMin.faster !== "pari" && <span>{(duel.vMin.faster === "A" ? IA : IB).last} PASSA {Math.abs(duel.vMin.a - duel.vMin.b)} km/h PIÙ VELOCE A CENTRO CURVA</span>}
-              {duel.full.first && duel.full.first !== "pari" && <span>{(duel.full.first === "A" ? IA : IB).last} TORNA PRIMA AL 100% DI GAS</span>}
-              <span style={{ color: C.gold }}>{duel.gained.who === "pari" ? "IN QUESTA CURVA SONO PARI" : `${(duel.gained.who === "A" ? IA : IB).last} GUADAGNA ${duel.gained.s.toFixed(3).replace(".", ",")} s IN QUESTA CURVA`}</span>
+              {duel.vMin.faster && duel.vMin.faster !== "pari" && <span>{gfFaster(duel, IA, IB)}</span>}
+              {duel.full.first && duel.full.first !== "pari" && <span>{tl("ghost.duel_first_full", "{name} TORNA PRIMA AL 100% DI GAS", { name: (duel.full.first === "A" ? IA : IB).last })}</span>}
+              <span style={{ color: C.gold }}>{duel.gained.who === "pari" ? tl("ghost.duel_even", "IN QUESTA CURVA SONO PARI") : tl("ghost.duel_gain", "{name} GUADAGNA {s} s IN QUESTA CURVA", { name: (duel.gained.who === "A" ? IA : IB).last, s: gfN(duel.gained.s, 3) })}</span>
             </div>
-            <button className="press" data-ghost-replay="" onClick={() => setReplay(x => !x)} style={{ marginTop: 10, width: "100%", padding: "10px 0", borderRadius: 11, background: replay ? "rgba(255,255,255,.08)" : C.accent, border: `1px solid ${replay ? C.border : C.accent}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{replay ? "Chiudi il replay" : "GUARDA IL REPLAY 2D DELLA CURVA"}</button>
+            <button className="press" data-ghost-replay="" onClick={() => setReplay(x => !x)} style={{ marginTop: 10, width: "100%", padding: "10px 0", borderRadius: 11, background: replay ? "rgba(255,255,255,.08)" : C.accent, border: `1px solid ${replay ? C.border : C.accent}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12.5, color: "#fff" }}>{replay ? tl("ghost.replay_close", "Chiudi il replay") : tl("ghost.replay_open", "GUARDA IL REPLAY 2D DELLA CURVA")}</button>
             {replay && <GhostReplay key={a + b + duel.n} A={A} B={B} IA={IA} IB={IB} duel={duel} />}
-            <div style={{ marginTop: 10 }}><ShareChatBtn k={{ t: "ghost", s: sid, a: IA.code, b: IB.code, n: duel.n, ti: `${S.name} · curva ${duel.n}: ${IA.code} contro ${IB.code}`, su: ghostGain(duel, IA, IB) }} /></div>
+            <div style={{ marginTop: 10 }}><ShareChatBtn k={{ t: "ghost", s: sid, a: IA.code, b: IB.code, n: duel.n, ti: `${S.name} · curva ${duel.n}: ${IA.code} contro ${IB.code}`, su: ghostGain(duel, IA, IB) }} label={tl("ghost.share", "Invia in chat")} /></div>
           </div>
         )}
       </div>
-      <p style={{ margin: "0 18px 18px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>Dati veri: {S.source}.{S.cornersDetected ? " Su questa pista le curve sono ricavate dalle frenate del giro più veloce (F1, F2…): nei dati non ci sono ancora le curve ufficiali." : ""} Telemetria a circa 4 campioni al secondo: il punto di frenata ha qualche metro di incertezza. Distanze riportate alla lunghezza ufficiale della pista. Solo per l'anteprima: per l'app pubblica con pubblicità serve il permesso di Formula 1.</p>
+      <p style={{ margin: "0 18px 18px", fontFamily: F_BODY, fontSize: 10.5, color: C.dim, lineHeight: 1.45 }}>{tl("ghost.real_data", "Dati veri: {source}.", { source: gfSource(S.source) })}{S.cornersDetected ? " " + tl("ghost.detected_note", "Su questa pista le curve sono ricavate dalle frenate del giro più veloce (F1, F2…): nei dati non ci sono ancora le curve ufficiali.") : ""} {tl("ghost.footer", "Telemetria a circa 4 campioni al secondo: il punto di frenata ha qualche metro di incertezza. Distanze riportate alla lunghezza ufficiale della pista. Solo per l'anteprima: per l'app pubblica con pubblicità serve il permesso di Formula 1.")}</p>
     </div>
   );
 }
@@ -7626,7 +8617,7 @@ function EndSpy({ onEnd }) {
   }, []);
   return <div ref={ref} data-end-spy="" aria-hidden="true" style={{ height: 1 }} />;
 }
-function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null }) {
+function RaceScreen({ seasonDone = false, btRank = null, pregara = null, seasonEnd = null, onSeasonMap = null, onOpenArchive = null, champion = null, proUnlocked = [], proHint = null, proOk = true, onProAd = null, proBusy = false, onStandingsEnd = null, isPremium, onPremium, onSelectDriver, races, standings, live, liveSt, onExpandMap, onTelemetry, onOpenCircuit, wxGuess, wxResult, onGuessWeather, onLapTimes, onSecondScreen, lastRace, dotdVote, onDotdVote, ratings = {}, onRate, onOpenChats, onOpenGhost, of1 = null, onOf1Refresh, replay = null, favDriver = null, of1Sessions = null, onOf1Pick = null, sessionNote = null, trophies = null, onHideTrophies = null, onReplayAt = null, onShareTrophy = null, startGrid = null, pitWall = null, pitPlays = {}, onPitSave = null, onSharePit = null, pole = null, poleGrid = null, onPoleIntro = null }) {
   const [pitOpen, setPitOpen] = useState(null);   // 1/11 notte: pilota con le gomme dei pit aperte (scheda Gomme)
   const [trophyPage, setTrophyPage] = useState(false);   // 8/11: pagina dei B&T Trophies
   useBack(trophyPage, () => setTrophyPage(false));
@@ -7651,7 +8642,7 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
   // (a metà sessione, !st.finished, la si sta già rivedendo: per esempio da "Rivedi sulla mappa").
   const sessionTabs = !st || !isOf1Live(live) || !!live.ongoing || !!(replay && replay.started) || !st.finished;
   const tabs = st ? (sessionTabs ? [["classifica", "Tempi"], ["radio", "Radio"], ["meteo", "Meteo"], ["gomme", "Gomme"], ["messaggi", "Direzione gara"], ["mondiale", "Mondiale"]] : [])
-    : [["mondiale", "Mondiale"], ["meteo", "Meteo"]];
+    : [["mondiale", "Mondiale"], ...(seasonDone ? [] : [["meteo", "Meteo"]])];   // 30/12 (Edoardo): a stagione finita niente barra
   const curTab = tab && tabs.some(t => t[0] === tab) ? tab : tabs.length ? tabs[0][0] : null;
   const subDir = useSlideFrom(tabs.findIndex(t => t[0] === curTab));   // 25/10: da che parte entra il contenuto
   const liveRace = live ? races.find(r => r.id === live.raceId) : null;
@@ -7729,7 +8720,7 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
         <span style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.muted }}>· in orizzontale</span>
       </button>}
       {onOpenGhost && !st && ghostForNow(races, nowMs()) && (() => { const [gid, gname] = ghostForNow(races, nowMs()), gc = Object.keys(BtRealData[gid].laps), surn = c => ghostInfo(c).name.split(" ").slice(-1)[0]; return (
-        <button className="press" data-ghost-open={gid} onClick={onOpenGhost} style={{ display: "block", width: "calc(100% - 32px)", margin: "0 16px 14px", padding: 14, borderRadius: 16, textAlign: "left", background: `linear-gradient(120deg, ${alpha(C.accentInk, .24)}, rgba(24,24,28,1) 62%)`, border: `1px solid ${alpha(C.accentInk, .45)}` }}>
+        <button className="press" data-ghost-open={gid} onClick={() => onOpenGhost(gid)} style={{ display: "block", width: "calc(100% - 32px)", margin: "0 16px 14px", padding: 14, borderRadius: 16, textAlign: "left", background: `linear-gradient(120deg, ${alpha(C.accentInk, .24)}, rgba(24,24,28,1) 62%)`, border: `1px solid ${alpha(C.accentInk, .45)}` }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ flexShrink: 0, whiteSpace: "nowrap", padding: "2px 7px", borderRadius: 6, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontSize: 10, color: "#fff" }}>DATI VERI</span><span style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 15, color: C.text }}>GHOST LAP · QUALIFICHE DI {gname.toUpperCase()}</span></span>
           <span style={{ display: "block", marginTop: 5, fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.4 }}>Il giro più veloce di {surn(gc[0])} contro {gc.slice(1, 4).map(surn).join(", ")} e gli altri: velocità metro per metro, curva per curva e replay 2D.</span>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 8, fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, color: C.gold }}>Apri il Ghost Lap <Icon name="chevron" size={12} color={C.gold} sw={2.6} /></span>
@@ -7825,12 +8816,12 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
       {curTab === "mondiale" && (
         <div style={{ margin: "0 16px 16px" }}>
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-          <div data-champ-seg={champ} style={{ position: "relative", display: "inline-grid", gridTemplateColumns: "1fr 1fr", padding: 3, marginBottom: 10, borderRadius: 999, background: "rgba(255,255,255,.05)", border: `1px solid ${C.border}` }}>
-            <span aria-hidden="true" className="seg-move" style={{ position: "absolute", top: 3, bottom: 3, left: 3, width: "calc(50% - 3px)", transform: `translateX(${champ === "costruttori" ? 100 : 0}%)` }}>
+          <div data-champ-seg={champ} style={{ position: "relative", display: "inline-grid", gridTemplateColumns: btRank ? "1fr 1fr 1fr" : "1fr 1fr", padding: 3, marginBottom: 10, borderRadius: 999, background: "rgba(255,255,255,.05)", border: `1px solid ${C.border}` }}>
+            <span aria-hidden="true" className="seg-move" style={{ position: "absolute", top: 3, bottom: 3, left: 3, width: btRank ? "calc(33.333% - 2px)" : "calc(50% - 3px)", transform: `translateX(${(champ === "costruttori" ? 1 : champ === "bt" && btRank ? 2 : 0) * 100}%)` }}>
               <span key={champ} className="seg-stretch" style={{ display: "block", width: "100%", height: "100%", borderRadius: 999, background: alpha(C.accentInk, .16), border: `1px solid ${C.accentInk}`, boxSizing: "border-box" }} />
             </span>
-            {[["piloti", "Piloti"], ["costruttori", "Costruttori"]].map(([id, l]) => (
-              <button key={id} className="press" aria-pressed={champ === id} onClick={() => setChamp(id)} style={{ position: "relative", padding: "7px 16px", borderRadius: 999, background: "none", fontFamily: F_BODY, fontWeight: 700, fontSize: 11.5, color: champ === id ? C.text : C.muted }}>{l}</button>
+            {[["piloti", "Piloti"], ["costruttori", "Costruttori"], ...(btRank ? [["bt", "B&T"]] : [])].map(([id, l]) => (
+              <button key={id} className="press" data-champ-pick={id} aria-pressed={champ === id} aria-label={id === "bt" ? "Classifica B&T" : undefined} onClick={() => setChamp(id)} style={{ position: "relative", padding: id === "bt" ? "5px 16px" : "7px 16px", borderRadius: 999, background: "none", fontFamily: F_BODY, fontWeight: 700, fontSize: 11.5, color: champ === id ? C.text : C.muted }}>{id === "bt" ? <img src={BT_LOGO_W} alt="" data-bt-logo="" style={{ display: "block", margin: "0 auto", height: 18, width: "auto", opacity: champ === id ? 1 : .6, filter: "drop-shadow(0 0 1px rgba(0,0,0,.55))" }} /> : l}</button>
             ))}
           </div>
           {calcEv.length > 0 && (standings.drivers || []).length > 1 && (
@@ -7839,10 +8830,12 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
             </button>
           )}
           </div>
-          {!st && (() => {
+          {/* 30/12 (Edoardo): Classifica B&T, terza scelta accanto a Piloti e Costruttori, solo a stagione finita. */}
+          {champ === "bt" && btRank && <DeltaPoints {...btRank} theme={C} />}
+          {champ !== "bt" && !st && (() => {
             const top = (champ === "piloti" ? standings.drivers : standings.teams).slice().sort((a, b) => a.position - b.position).slice(0, 3);
-            const tr = r => ({ trend: <PosTrend pos={r.position} prev={r.prev} />, trendLabel: posTrendLabel(r.position, r.prev) });
-            const items = champ === "piloti" ? driverPodium(top.map(r => ({ id: r.id, value: r.points + " pt", ...tr(r) })), onSelectDriver)
+            const tr = r => (seasonDone ? {} : { trend: <PosTrend pos={r.position} prev={r.prev} />, trendLabel: posTrendLabel(r.position, r.prev) });   // 30/12: a campionato finito niente frecce
+            const items = champ === "piloti" ? driverPodium(top.map(r => ({ id: r.id, value: r.points + " pt", ...tr(r) })), onSelectDriver, true)
               : top.map((r, i) => { const t = teamById(r.id); return t ? { title: t.name, value: r.points + " pt", ...tr(r), figure: <TeamFigure team={t} place={i + 1} /> } : null; }).filter(Boolean);
             return (
               <div data-champ-podium={champ} style={{ padding: "14px 12px 0", marginBottom: 10, borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
@@ -7851,19 +8844,26 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
               </div>
             );
           })()}
-          <div style={{ borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
+          {champ !== "bt" && <div style={{ borderRadius: 18, background: C.card, border: `1px solid ${C.border}`, overflow: "hidden" }}>
             {(champ === "piloti" ? standings.drivers : standings.teams).slice().sort((a, b) => a.position - b.position).filter(row => st || row.position > 3).map((row, i, arr) => {
               const d = champ === "piloti" ? standingsDriver(row.id) : null;
               const t = champ === "piloti" ? (d && teamById(d.teamId)) : teamById(row.id);
               if (!t) return null;
               return (
                 <div key={row.id} data-champ-row={row.position}>
-                  <button className="press" onClick={() => d && !d.guest && onSelectDriver(d)} disabled={!d || d.guest} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "10px 14px", textAlign: "left" }}>
+                  <button className="press" onClick={() => d && !d.guest && onSelectDriver(d)} disabled={!d || d.guest} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: d ? "0 14px 0 0" : "10px 14px", minHeight: d ? 54 : undefined, textAlign: "left" }}>
+                    {d ? <span data-champ-band={t.id} style={{ alignSelf: "stretch", width: 92, flexShrink: 0, display: "flex", alignItems: "center", paddingLeft: 10, boxSizing: "border-box", overflow: "hidden", background: `linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 44%, rgba(255,255,255,0) 50%), linear-gradient(0deg, rgba(0,0,0,.45), rgba(0,0,0,0) 62%), linear-gradient(90deg, rgba(0,0,0,0) 34%, rgba(0,0,0,.72)), linear-gradient(135deg, ${shade(d.color || t.color, .8)}, ${shade(d.color || t.color, .55)})` }}>
+                      <span style={{ width: 26, display: "flex", flexDirection: "column", alignItems: "flex-start", flexShrink: 0 }}>
+                        <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,.6)" }}>{row.position}</span>
+                        {!seasonDone && <PosTrend pos={row.position} prev={row.prev} size={9.5} />}
+                      </span>
+                      <span data-champ-face={d.id} style={{ marginLeft: "auto", alignSelf: "flex-end", display: "flex", width: 46, height: 46, overflow: "hidden" }}><DriverFace d={d} size={46} /></span>
+                    </span> : <>
                     <span style={{ width: 26, display: "flex", flexDirection: "column", alignItems: "flex-start", flexShrink: 0 }}>
                       <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 14, color: row.position <= 3 ? C.gold : C.text }}>{row.position}</span>
-                      <PosTrend pos={row.position} prev={row.prev} size={9.5} />
+                      {!seasonDone && <PosTrend pos={row.position} prev={row.prev} size={9.5} />}
                     </span>
-                    {d ? <Headshot driver={d} size={32} /> : <TeamBadge team={t} size={32} />}
+                    <TeamBadge team={t} size={32} /></>}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.text }}>{d ? d.full : t.name}{d && champion && champion.id === row.id && <span data-champ-tag="" style={{ marginLeft: 6, padding: "2px 6px", borderRadius: 6, background: C.gold, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 9.5, color: "#141414" }}>CAMPIONE</span>}</div>
                       <div style={{ fontFamily: F_BODY, fontSize: 10, color: C.dim }}>{d ? t.name : t.tag}</div>
@@ -7874,8 +8874,8 @@ function RaceScreen({ pregara = null, seasonEnd = null, onSeasonMap = null, onOp
                 </div>
               );
             })}
-          </div>
-          <p style={{ margin: "8px 4px 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>{standings.note}</p>
+          </div>}
+          {champ !== "bt" && <p style={{ margin: "8px 4px 0", fontFamily: F_BODY, fontSize: 10.5, color: C.dim }}>{standings.note}</p>}
           {onStandingsEnd && <EndSpy onEnd={onStandingsEnd} />}
         </div>
       )}
@@ -8428,6 +9428,13 @@ function DriverFigure({ driver, place }) {
   if (false) return <img src={driver.photo} alt="" data-podium-photo={driver.id} style={{ height: h, maxWidth: "100%", objectFit: "contain", objectPosition: "bottom", display: "block" }} />;
   return <Headshot driver={driver} size={place === 1 ? 64 : 54} />;
 }
+// 30/12 (Edoardo): podio del mondiale piloti come un podio vero: il busto del pilota senza cerchio colorato, più grande
+// sul 1° gradino; senza foto il disegno. Largo quanto la colonna (overflow nascosto), così non si sovrappone.
+function ChampFigure({ driver, place }) {
+  if (!driver) return <Headshot driver={null} size={54} />;
+  const h = place === 1 ? 118 : place === 2 ? 100 : 92;
+  return <span data-champ-figure={driver.id} style={{ display: "flex", justifyContent: "center", alignItems: "flex-end", width: "100%", height: h, overflow: "hidden" }}>{hasPhoto(driver.id) ? <DriverFace d={driver} size={h} bust /> : <DriverDrawing d={driver} size={Math.round(h * .8)} />}</span>;
+}
 // Monoposto generica (non è la livrea vera) nel colore della scuderia.
 function CarSilhouette({ color, width = 132 }) {
   return (
@@ -8469,7 +9476,7 @@ function TeamMark({ team, size = 32 }) {
     </svg>
   );
 }
-const driverPodium = (ids, onSelect) => ids.slice(0, 3).map((x, i) => { const d = standingsDriver(x.id); return { title: d ? d.name : x.id, value: x.value, trend: x.trend, trendLabel: x.trendLabel, figure: <DriverFigure driver={d} place={i + 1} />, onClick: onSelect && d && !d.guest ? () => onSelect(d) : null }; });
+const driverPodium = (ids, onSelect, bare = false) => ids.slice(0, 3).map((x, i) => { const d = standingsDriver(x.id); return { title: d ? d.name : x.id, value: x.value, trend: x.trend, trendLabel: x.trendLabel, figure: bare ? <ChampFigure driver={d} place={i + 1} /> : <DriverFigure driver={d} place={i + 1} />, onClick: onSelect && d && !d.guest ? () => onSelect(d) : null }; });
 
 // Ultima gara: podio con le foto di chi ha vinto e classifica completa.
 function LastRaceCard({ race, onSelectDriver }) {
@@ -8820,7 +9827,43 @@ function QuietSheet({ quiet, onSave, onClose }) {
   );
 }
 
-function NotificheScreen({ onBack, notifs, onReadAll, favTeam, favDriver, prefs, onPrefs, onGoProfilo, onAction, guest = false, reminders = true, onReminders = null, news = true, onNews = null, halfway = true, onHalfway = null, quiet = null, onQuiet = null, startPage = "list" }) {
+// 30/12 (Edoardo): le notifiche si eliminano come si nascondono le notizie: swipe a sinistra (oltre 110 px o di
+// slancio), la riga si accartoccia e cade nel cestino, poi per 5 secondi "Notifica eliminata · Annulla".
+function SwipeAway({ id, onAway, children }) {
+  const ref = useRef(null), st = useRef(null), dragged = useRef(false);
+  const [dx, setDx] = useState(0), [gone, setGone] = useState(false);
+  if (!onAway) return children;
+  const down = e => { if (gone || (e.button != null && e.button > 0)) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, h: null }; dragged.current = false; };
+  const move = e => {
+    const s = st.current; if (!s) return;
+    const ddx = e.clientX - s.x, ddy = e.clientY - s.y;
+    if (s.h == null && (Math.abs(ddx) > 8 || Math.abs(ddy) > 8)) { s.h = Math.abs(ddy) < Math.abs(ddx) * SWIPE.ratio; if (s.h) { try { ref.current.setPointerCapture(s.pid); } catch (err) { /* niente */ } } }
+    if (s.h) { dragged.current = true; setDx(ddx < 0 ? ddx : ddx * .2); } else if (s.h === false) st.current = null;
+  };
+  const up = e => {
+    const s = st.current; st.current = null; setDx(0);
+    if (!s || !s.h) return;
+    const ddx = e.clientX - s.x, fast = -ddx > 40 && -ddx / Math.max(1, e.timeStamp - s.t) > .6;
+    if (-ddx < 110 && !fast) return;
+    const box = ref.current ? ref.current.getBoundingClientRect() : null;
+    if (onAway(id, box, "notif") === false) return;
+    fx.buzz("light");
+    if (!prefersReduced()) setGone(true);
+  };
+  return (
+    <div ref={ref} data-swipe-away={id} data-swipe-own="" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { st.current = null; setDx(0); }}
+      onClickCapture={e => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false; } }} style={{ position: "relative", touchAction: "pan-y" }}>
+      {dx < 0 && (
+        <div aria-hidden="true" data-delete-lane="" style={{ position: "absolute", inset: "1px 0 0", borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingRight: 14, background: "#3a0d12", opacity: Math.min(1, -dx / 90) }}>
+          <BinGlyph color="#ff8a93" />
+          <span style={{ fontFamily: F_HEAD, fontWeight: 800, fontSize: 12, letterSpacing: .7, color: "#ff8a93" }}>{tl("notif.deleteLane", "ELIMINA")}</span>
+        </div>
+      )}
+      <div data-swipe-fx={gone ? "crumple" : undefined} className={gone ? "cst-anim" : undefined} style={{ position: "relative", background: NX.bg, transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : "transform .25s cubic-bezier(.3,1.3,.5,1)", animation: gone ? "nh-crumple .5s cubic-bezier(.55,0,.45,1) forwards" : undefined }}>{children}</div>
+    </div>
+  );
+}
+function NotificheScreen({ onDelete = null, onBack, notifs, onReadAll, favTeam, favDriver, prefs, onPrefs, onGoProfilo, onAction, guest = false, reminders = true, onReminders = null, news = true, onNews = null, halfway = true, onHalfway = null, quiet = null, onQuiet = null, startPage = "list" }) {
   const [quietOpen, setQuietOpen] = useState(false);
   const ft = favTeam ? teamById(favTeam) : null;
   const fd = favDriver ? driverById(favDriver) : null;
@@ -8928,7 +9971,7 @@ function NotificheScreen({ onBack, notifs, onReadAll, favTeam, favDriver, prefs,
                 const Row = n.action ? "button" : "div";
                 const delay = Math.min(idx++, 8) * 0.05;
                 return (
-                  <Row key={n.id} data-nx-row="" data-notif-id={n.id} {...(n.action ? { className: "press", "data-notif-action": n.action, onClick: () => onAction && onAction(n.action) } : {})} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 68, padding: "10px 0", boxSizing: "border-box", textAlign: "left", borderTop: `1px solid ${NX.line}`, animationDelay: delay + "s", opacity: n.unread ? 1 : .62 }}>
+                  <SwipeAway key={n.id} id={n.id} onAway={onDelete}><Row data-nx-row="" data-notif-id={n.id} {...(n.action ? { className: "press", "data-notif-action": n.action, onClick: () => onAction && onAction(n.action) } : {})} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 68, padding: "10px 0", boxSizing: "border-box", textAlign: "left", borderTop: `1px solid ${NX.line}`, animationDelay: delay + "s", opacity: n.unread ? 1 : .62 }}>
                     <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 12, background: alpha(color, .14), flexShrink: 0 }}><Icon name={k[2]} size={20} color={Colors.contrast(color, "#000000") >= 3 ? color : NX.text} /></span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "block", fontFamily: F_BODY, fontSize: 15, fontWeight: 800, color: NX.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{n.title}</span>
@@ -8938,7 +9981,7 @@ function NotificheScreen({ onBack, notifs, onReadAll, favTeam, favDriver, prefs,
                       <span style={{ fontFamily: F_BODY, fontSize: 12, fontWeight: 700, color: NX.muted, fontVariantNumeric: "tabular-nums" }}>{nxTime(n, now)}</span>
                       {n.unread ? <span data-nx-unread="" aria-label="Da leggere" style={{ width: 8, height: 8, borderRadius: "50%", background: NX.red }} /> : <span style={{ height: 8 }} />}
                     </span>
-                  </Row>
+                  </Row></SwipeAway>
                 );
               })}
             </div>
@@ -9003,31 +10046,37 @@ const APP_TOUR = [
 // 15/11: registro delle novità del Profilo (Edoardo: scheda compatta per un Changelog). Dati veri: i commit dell'app.
 // 15/11 (Edoardo): toccando una voce con go si va alla funzione: { tab | view, sel } apre la scheda e indica il pezzo,
 // { action } fa partire qualcosa (Novità, giro guidato, Enzo, Archivio, Premium). Le voci senza un posto non si toccano.
+// 30/12 (Edoardo): il logo B&T bianco (sfondo trasparente, 44x48) al posto della scritta "B&T" nel Mondiale.
+const BT_LOGO_W = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAwCAYAAABqkJjhAAAJiklEQVR42sVZa2wc1RX+zr2z60diO4mdOqQJJqQkQFFKi0qjqlGAFNFAJGjBrdrS5J9VRVRClRASrbRBolV+VG1pG6T0JVSEqiaKCqQgtQglDW5rgnkEiMnDTuw4jrEdP7L2endn5t6vP2bGO1nv+hUIV7re8c7snW/OPec73zkjiA2SSkTsmyc7771x1TVPKJHFEBHjm4m8mz89OZE90NS06mD8Wnyag6QGgK6Rsb0sMYwxHB8f/0d7e/taAEilUurTBiwAMDiReY2kcT3juZ6xnk/jesZ4Pi1J5vP57qOtretFBCSvKmgnDlZE2LJ7d11FIrEWgFKiAIEAEJEAl+dbL5lMNq3fsOEZkvcAMLMYQQGQ6P/9+/fPCqq5ubncKVu8MF5pe/vmCc/Lk6Tn0/qGjE/Pt/R8+pbkO++8c2fcla6qhSMrrGpcfl214ySNBUUKlpm6SATWWIhWWLFy5RYAh2a6wXtdXRvqKisbRSRP0mrHsSSt73mAD4R/AMcBREQASSRE4ENZa7UBlFjrGGNye/bseWtawHUODD1Gkr5v/GLrRtP1jE/SDg4OPVvKwlEsND/+eN3QZO4sSRqSNvz0LekbG65np46NLVxXagyPjr3kFFukoiK5HgAYd7zSQ9ITmb5SJ3YFP+W3vn5fY6XWKwDQGlAABTC2dnCM6JiFrSaEBQNYJhwljk7cooodukLpa4MflQh+ArTWJBwlY+MZc/Std/9eODMNMK7/3HXXVyWcSmNDHBLzPQgDUMG8DGDhMonZTbLZ7AdOnCF2pn63uLKqYl0A3lragneLKIhAa620IXCso3PX95ofaJ8pgSyrWbxZC2CstSJKh0FQCIfiACqzp5HlPc/vUXG/W7O2lplsbhiA0lolHEdpx1Ha0UprBe16HoZH0m8faXv/4Ts23vpk9KDFrgLA3tzcnKxZVPWN4BslV8IMEaW6+dwJJ4x8kpTHtm/P5Pc+t+3u27/0tYYltTckHFUPimOBiWwmd+78R33H775z01EAbhmwIKmUUubV4yc31yWTX7AWBKCuDDCV61k7mk53y0JTuIiYcolCROy58cwrqxdXbzUWBoBeePYFHQ3JTOZGD770wpdLpmeSutTct2+fjihrJi3SeuL0/TljrCFNOWosTkauZ4zv0/c8Y7xABkTTM8aYS+mJYxs3bqz62DJQKpVSIoKfPf2n5SO5fBdJ+mZugE054o2NgYsjrxVnuisau3bt4pOAevgHD+5ZWpG83lgYEWhyNv8ExjOu73pue3VSGUtUiYIm4WglMJYUwh0dHX724wQcuElHh1QkEjVxKprRP6212lFqdCzdtmb18jtCIZUI11Oxtd1yIksCRudlc46BqESAv7z44pp0Ln+BpPX8mV0iTPHsPt//q1CqapFSuyCYhoOkyAw6maSeTbBHQffWidPfCfWBmTnY6JPkqc6zPwwN5RSy22UGk2lqLeRUDUChqUk/vOkhfc01Sr3++uu+iGSjLZmJ0kTEhOf/NpTO7Gioqd7qm8CXSzwcQCrfgGPp8c4wIzOemUtZ0InMfWZo+DcrFi/axCAfV0DphAgULPKk6c9ls60dHR3PisiZckkjvoWnert3162/8W4lSpOEFN+dpOMomczmx/t6ujqjwJ1TxLTs3l13MZcfmo1aXNe9eO7cuZ2lKokS8lJdnMgcCQuBaVLV9WlIMj2eOdHc3Fx1WfDONg4cffeWjG+yxtC4Pv0YaUfT93x6EfC+vr6n4lVK6UwInO7v/1GgracDjvz34sjYK3ENPdtQAHBdY8Oaaq0qAUAJtAhU0dQicHwDayzMypUrf3Lqw1MPiYgtUx6RBC4MDv4nZ4xRAa/y8gsCgee6uQ/iWOYEeEl1xboob89C8irkV362aVUqtWNHZaijZbpyBloPt/f6xg6IFAAWc3c2kz0xb9bvHUv/OfC18mXR1PQDujLW8vjx41tKFqGF7XUmXPdY6MemqJC1rufbtvb2TQCwb98+PVcLS0VC31C2yihhZmstlQiW1tffWjbfhtB935Sq0OloiOt6w+1tbafD0n5OXST141/sra9MJFYBgKWdl251lFo+6w2ULgWEAGCMOfvII48Mich02iu33ta7vrpGK7UiruznKlXznk2jXMQB2NbSUgFB9dRmckpjMAg4txNBBaWK68KygBuW1a2r0rrSlulDlClZhID09fd3lFFuAgAPfvO7nxGRFZdzbAFXLp99b178C0AtWbRonZRiiDJyi4RxNGRoJN391+deOBxu5WXb/vkQ8LobVq+tdHRtWCbFzSEAkJmcnDdDqMpk8qYggdtygTNVqtBa42iIaygnOs/89Omnnxyz1qriNB11xhqW1m92REBaGyuWqZRS2ZzrXxwY6C7VJpgxbpKOs0EACmhBg6BPoKbV346GApQen/Rw7OTZJzZ/5YvPlynxBYC9raUlUVtVuS1EE398agUxxu/fv3//vAFj4NL4Ec5hZCZz6XP9Iy8f/Ncb98yelgWvdXbflTU0xtB6JVLy2KXxf0fae17M9Mwvf//Alnu33L6stmaZVkwCSEKgNERBK1jPYyY3OXj8VM+x7d++v3Mu3XeSWLui4dFKBWUsjMSq5iDjKeRdL5KUeraW7RU1vGfKSFHGO3yy896cMX5QNduSVUZPb++jC2nVOpEUnEuRGVq1pDVSpNJam9Te5xs2XLv61xVKaWNhSzCWsiSymczJT+1VQyqVUpE+Pj926UDYXi0lKa215EQmlzt06NCNM8XCJ/oiJ6KAM0PDvw36EcY3tmQNZ0jyUnridEtLS/V8dPAV+3LYDRIA2JlKLe4dGftjZNlSYOP+Ozw8dnChYJ2FNeeEkS939fbe11Bf/1RtVdWtxloLUXo2VnV9rzOmFs0nBpikKKXY9v77KxobGrYtran9fk111R0CIGj6zQx2qm3q5j78OF7KzCmVkzSLapdsbWps/AMCoCTB4lKeMS0iUf1OKlIwMTl5fqGA5xuhVkRw5PAbL0/k3R4APmkpRcqfRcKJoYbQWkku77kjg4M9807JCwEsIrTW6p3bHxzsufDRz8Md4kxgC60mCyWA5/nDR468PbhQwAuKuZA7ncHR9D9J0vWM5/lBL83zaaZ6vLE+r+sZj6QZHbvUGj3E1XCJKauIiN/6vzd3prP5CwlHOY4OFJ2joRxHFWb4XcJRDgDlut5ZALDW6qsRdNEW21AAdb3636M7brvppl1KUG0toJSCsbaw2dHrIYKiiYGR0YNX4g7/B/3ZKyclZfT4AAAAAElFTkSuQmCC";
+
 const CHANGELOG = [
-  { date: "15/11", title: "Modalità TV: schermo sempre acceso", tag: "Nuovo", go: { view: "profilo" } },
-  { date: "15/11", title: "Giro guidato anche dopo la registrazione" },
-  { date: "15/11", title: "Scelta dei piloti come su chess.com", tag: "Nuovo", go: { tab: "fanta", sel: "[data-fanta-drivers]" } },
-  { date: "15/11", title: "Foto più leggere nelle liste" },
-  { date: "15/11", title: "Domande di storia scritte dall'admin", go: { tab: "fanta", sel: "[data-prediction]" } },
-  { date: "15/11", title: "Novità raccontate da Dot ed Enzo", tag: "Nuovo", go: { action: "duo" } },
-  { date: "15/11", title: "Enzo, l'assistente svogliato", tag: "Nuovo", go: { action: "enzo" } },
-  { date: "15/11", title: "Giro guidato nuovo col pallino", go: { action: "tour" } },
-  { date: "15/11", title: "Riguarda la gara sulla mappa", tag: "Nuovo", go: { tab: "race", sel: "[data-race-archive]" } },
-  { date: "15/11", title: "Modalità senza rete", tag: "Nuovo" },
-  { date: "15/11", title: "Archivio storico dei GP", tag: "Nuovo", go: { action: "archive" } },
-  { date: "15/11", title: "ELO B&T e lega B&T per tutti", go: { tab: "fanta", sel: "[data-fanta-elo]" } },
-  { date: "15/11", title: "Salvati a piastrelle e foto più veloci", go: { tab: "home", sel: "[data-saved-chip]" } },
-  { date: "14/11", title: "Terminale del box (ADMIN)", tag: "Nuovo", go: { view: "profilo", sel: "[data-hack-open]" } },
-  { date: "14/11", title: "Avvio senza aspettare la rete" },
-  { date: "14/11", title: "Accesso più svelto" },
-  { date: "13/11", title: "Fanta: budget sul prezzo pagato", go: { tab: "fanta", sel: "[data-squad-area]" } },
-  { date: "13/11", title: "Notifiche del team", tag: "Nuovo", go: { tab: "home", sel: '[aria-label="Notifiche"]' } },
-  { date: "08/11", title: "Premium col nuovo design", go: { action: "premium" } },
-  { date: "08/11", title: "Previsioni del weekend automatiche", go: { tab: "fanta", sel: "[data-prediction]" } },
-  { date: "08/11", title: "Muretto dei tifosi sotto Safety Car" },
-  { date: "08/11", title: "Calcolatrice del Mondiale", go: { tab: "race", sel: "[data-calc-open]" } },
-  { date: "08/11", title: "Griglia di partenza con le penalità" },
-  { date: "08/11", title: "B&T Trophies a fine sessione", go: { view: "profilo", sel: "[data-trophies]" } },
+  { date: "30/12", title: "Notifiche: scorri a sinistra per eliminarle", tag: "Nuovo", go: { view: "notifiche" } },
+  { date: "30/12", title: "Barra in basso: trascina il pallino rosso per cambiare scheda", tag: "Nuovo", go: { tab: "home", sel: "[data-bottom-nav]" } },
+  { date: "30/12", title: "Bottoni più facili da toccare in tutta l'app" },
+  { date: "30/12", title: "Notizie: a destra le salvi, a sinistra le nascondi", tag: "Nuovo" },
+  { date: "30/12", title: "Rivedi nella scheda pilota: riguarda l'ultima gara" },
+  { date: "30/12", title: "Nuove classifiche nella Classifica B&T", tag: "Nuovo" },
+  { date: "30/12", title: "Ghost Lap: zoom con due dita e coi tasti + e -", tag: "Nuovo" },
+  { date: "30/12", title: "Classifica B&T nel Mondiale, a stagione finita", tag: "Nuovo" },
+  { date: "30/12", title: "Scarica i miei dati dal Profilo", tag: "Nuovo", go: { view: "profilo", sel: "[data-export-data]" } },
+  { date: "30/12", title: "Termini aggiornati in un banner, senza pagina intera" },
+  { date: "30/12", title: "Classifica finale nella scheda Leghe del Fanta" },
+  { date: "30/12", title: "Segnalazioni col motivo e avvisi della moderazione" },
+  { date: "30/12", title: "Recesso dal Premium", go: { action: "premium" } },
+  { date: "27/12", title: "Foto nuove dei piloti" },
+  { date: "27/12", title: "Lingua salvata nell'account" },
+  { date: "27/12", title: "Enzo pensa come una ricerca AI", tag: "Nuovo", go: { action: "enzo" } },
+  { date: "27/12", title: "Enzo risponde una parola alla volta" },
+  { date: "27/12", title: "Notizie: swipe per nasconderle, con Annulla" },
+  { date: "27/12", title: "Banner dei cookie con una scelta che funziona" },
+  { date: "27/12", title: "Elimina account con Annulla per 5 secondi" },
+  { date: "26/12", title: "Ghost Lap a tutto schermo con cinque corsie di dati", tag: "Nuovo" },
+  { date: "26/12", title: "Pit Stop giocabile col telefono girato" },
+  { date: "20/12", title: "Pit Stop Challenge senza scorrere" },
+  { date: "20/12", title: "Login, Notizie e articoli anche in inglese", tag: "Nuovo" },
+  { date: "19/12", title: "Il login è la prima schermata" },
+  { date: "19/12", title: "Voti veri per pilota e scuderia del giorno" },
+  { date: "19/12", title: "Aiuti Fanta personalizzabili dall'admin" },
 ];
 
 // 15/11 (Edoardo): bottone Novità in Home. Dot ed Enzo raccontano insieme le novità, come un mini giro guidato a parte,
@@ -9195,16 +10244,18 @@ function AdminHolidaysTab({ cfg, onSave, active }) {
   const chip = (on, label, attrs, onClick) => <button className="press" {...attrs} aria-pressed={on ? "true" : "false"} onClick={onClick} style={{ padding: "7px 10px", borderRadius: 10, background: on ? C.accent : "rgba(255,255,255,.05)", border: `1px solid ${on ? C.accent : C.border}`, fontFamily: F_HEAD, fontWeight: 800, fontSize: 11.5, color: "#fff" }}>{label}</button>;
   return (
     <div data-admin-holidays="" style={{ padding: "0 16px 20px" }}>
-      <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 12px" }}>Adesso: <b style={{ color: C.text }}>{active ? HOL[active].name : "nessun tema"}</b>. Di serie i temi seguono le date (Halloween 30 ott – 1 nov, Black Friday dal venerdì al lunedì dopo il quarto giovedì di novembre, Natale 1 – 26 dic, Befana 5 – 6 gen, Monza nel weekend del GP d'Italia). Con Black Friday, Natale, Befana e Monza c'è lo sconto del Premium se nel negozio c'è l'offerta con lo stesso nome. Gli utenti possono spegnerli dal Profilo.</p>
+      <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, lineHeight: 1.5, margin: "0 0 12px" }}>Adesso: <b style={{ color: C.text }}>{active ? HOL[active].name : "nessun tema"}</b>. Di serie i temi seguono le date (Halloween 30 ott – 1 nov, Black Friday dal venerdì al lunedì dopo il quarto giovedì di novembre, Natale 1 – 25 dic, Befana 5 – 6 gen, Monza nel weekend del GP d'Italia). Con Black Friday, Natale, Befana e Monza c'è lo sconto del Premium se nel negozio c'è l'offerta con lo stesso nome. Gli utenti possono spegnerli dal Profilo.</p>
       {BtHolidays.IDS.map(id => (
         <div key={id} data-admin-holiday={id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 0", borderTop: `1px solid ${C.divider}` }}>
           <HolidayMark id={id} size={20} />
           <span style={{ flex: 1, fontFamily: F_HEAD, fontWeight: 800, fontSize: 13.5, color: C.text }}>{HOL[id].name}</span>
-          {chip(!c.off.includes(id) && c.force !== id, "Date", { "data-hol-mode": "auto" }, () => set({ force: c.force === id ? null : c.force, off: c.off.filter(x => x !== id) }))}
-          {chip(c.force === id, "Sempre", { "data-hol-mode": "force" }, () => set({ force: id, off: c.off.filter(x => x !== id) }))}
-          {chip(c.off.includes(id), "Spento", { "data-hol-mode": "off" }, () => set({ force: c.force === id ? null : c.force, off: [...c.off.filter(x => x !== id), id] }))}
+          {chip(!c.off.includes(id) && c.force !== id, "Date", { "data-hol-mode": "auto" }, () => set({ force: c.force === id ? null : c.force, forceAt: c.forceAt, off: c.off.filter(x => x !== id) }))}
+          {chip(c.force === id, "Sempre", { "data-hol-mode": "force" }, () => set({ force: id, forceAt: nowMs(), off: c.off.filter(x => x !== id) }))}
+          {chip(c.off.includes(id), "Spento", { "data-hol-mode": "off" }, () => set({ force: c.force === id ? null : c.force, forceAt: c.forceAt, off: [...c.off.filter(x => x !== id), id] }))}
         </div>
       ))}
+      {/* 27/12: "Sempre" su Halloween, Natale o Befana scade da solo a fine festa (src/logic/holidays.js, forceLive). */}
+      {c.force && !BtHolidays.forceLive(c, nowMs()) && <p data-hol-expired={c.force} style={{ fontFamily: F_BODY, fontSize: 12, color: C.muted, lineHeight: 1.5, margin: "10px 0 0" }}>"Sempre" su {HOL[c.force].name} è scaduto con la fine della festa: valgono di nuovo le date. Tocca "Sempre" per riaccenderlo.</p>}
     </div>
   );
 }
@@ -9271,6 +10322,10 @@ function ImagePicker({ id, value, onChange, label = "Allega immagine", changeLab
   );
 }
 
+// 27/12 (Edoardo: "metti nel admin l'obbligo di scrivere minimo mille caratteri"): conta i caratteri veri del contenuto
+// (lettere accentate ed emoji valgono uno), senza gli spazi all'inizio e alla fine.
+const NEWS_MIN_CHARS = 1000;
+const newsChars = s => Array.from(String(s || "").trim()).length;
 function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
   const empty = { title: "", summary: "", cat: "NEWS", author: "Team B&T", image: "", body: "", published: true, premium: false, social: "" };
   const [f, setF] = useState(empty);
@@ -9307,6 +10362,8 @@ function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
   const publish = () => {
     if (!f.title.trim()) { setError("Scrivi almeno un titolo."); return; }
     if (!f.cat.trim()) { setError("Scegli o scrivi una categoria."); return; }
+    const n = newsChars(f.body);
+    if (f.published && n < NEWS_MIN_CHARS) { setError(`Per pubblicare servono almeno ${NEWS_MIN_CHARS} caratteri nel contenuto: ora sono ${n}. Puoi salvarla come bozza.`); return; }
     const body = f.body.trim() || f.summary.trim() || "Articolo pubblicato dalla redazione B&T.";
     const opts = pollOpts.map(o => o.trim()).filter(Boolean);
     if (pollOn && (!pollQ.trim() || opts.length < 2)) { setError("Per il sondaggio servono la domanda e almeno 2 risposte."); return; }
@@ -9353,7 +10410,9 @@ function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
           </div>
         )}
         <label style={aLabel} htmlFor="adText">CONTENUTO</label>
-        <textarea id="adText" value={f.body} onChange={e => set("body", e.target.value)} rows={5} placeholder="Scrivi l'articolo…" style={{ ...aInput, resize: "vertical", lineHeight: 1.5, marginBottom: 12 }} />
+        <textarea id="adText" value={f.body} onChange={e => set("body", e.target.value)} rows={5} placeholder="Scrivi l'articolo…" aria-describedby="adTextCount" style={{ ...aInput, resize: "vertical", lineHeight: 1.5, marginBottom: 6 }} />
+        {/* 27/12 (Edoardo): per pubblicare una notizia servono almeno 1000 caratteri; la bozza si salva anche più corta. */}
+        <p id="adTextCount" data-news-count={newsChars(f.body)} style={{ margin: "0 2px 12px", fontFamily: F_BODY, fontSize: 11.5, fontWeight: 700, color: newsChars(f.body) >= NEWS_MIN_CHARS ? C.green : C.muted }}>{newsChars(f.body)} / {NEWS_MIN_CHARS} caratteri{newsChars(f.body) >= NEWS_MIN_CHARS ? "" : " per pubblicare"}</p>
         {/* 7/11: un post ufficiale si mostra col widget di Instagram o di X (niente copie di foto o testi). */}
         <label style={aLabel} htmlFor="adSocial">POST UFFICIALE (FACOLTATIVO)</label>
         <input id="adSocial" value={f.social} onChange={e => set("social", e.target.value)} placeholder="Link di un post di Instagram o di X" inputMode="url" style={{ ...aInput, marginBottom: 12 }} />
@@ -9409,7 +10468,7 @@ function AdminNewsTab({ articles, setArticles, onPublish, onToast }) {
             </div>
             <div style={{ fontFamily: F_BODY, fontWeight: 600, fontSize: 12.5, color: C.text, lineHeight: 1.3 }}>{a.title}</div>
           </div>
-          <Toggle on={a.published !== false} onChange={v => { setArticles(list => list.map(x => x.id === a.id ? { ...x, published: v } : x)).then(ok => ok && onToast(v ? "Articolo pubblicato" : "Spostato in bozze")); }} label={"Pubblica " + a.title} />
+          <Toggle on={a.published !== false} onChange={v => { if (v && newsChars(a.body) < NEWS_MIN_CHARS) { onToast(`Per pubblicarla servono almeno ${NEWS_MIN_CHARS} caratteri nel contenuto: ora sono ${newsChars(a.body)}`); return; } setArticles(list => list.map(x => x.id === a.id ? { ...x, published: v } : x)).then(ok => ok && onToast(v ? "Articolo pubblicato" : "Spostato in bozze")); }} label={"Pubblica " + a.title} />
           <TrashBtn label={"Elimina " + a.title} onClick={() => remove(a)} />
         </div>
       ))}
@@ -10049,6 +11108,53 @@ function AdminNotifTab({ sent, onSend, onDelete }) {
   );
 }
 
+// 28/12 (Digital Services Act, art. 16 e 17): si segnala un messaggio scegliendo il motivo (anche "Contenuto illegale")
+// con una spiegazione facoltativa; il moderatore decide e chi ha scritto e chi ha segnalato lo vengono a sapere
+// nell'app (ModNoticeSheet), col motivo.
+const REPORT_WHY = [["offesa", "Insulti o offese"], ["odio", "Odio o discriminazione"], ["spam", "Spam o pubblicità"], ["privacy", "Dati personali di altri"], ["illegale", "Contenuto illegale"], ["altro", "Altro"]];
+const reportWhyLabel = id => (REPORT_WHY.find(x => x[0] === id) || [0, "Regole della chat"])[1];
+function ReportSheet({ m, onSend, onClose }) {
+  const [why, setWhy] = useState(""), [note, setNote] = useState("");
+  return (
+    <div data-report-sheet="" role="dialog" aria-modal="true" aria-labelledby="repTitle" onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "absolute", inset: 0, zIndex: 880, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "flex-end" }}>
+      <div className="scrollcol" style={{ width: "100%", maxHeight: "90%", boxSizing: "border-box", background: C.card, borderRadius: "22px 22px 0 0", padding: "18px 18px 22px" }}>
+        <h2 id="repTitle" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text, margin: "0 0 4px" }}>SEGNALA IL MESSAGGIO</h2>
+        <p style={{ fontFamily: F_BODY, fontSize: 12.5, color: C.muted, margin: "0 0 12px", overflowWrap: "anywhere" }}>Di {m.from}: “{String(m.text || "").slice(0, 120)}”</p>
+        <div role="radiogroup" aria-label="Perché lo segnali" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {REPORT_WHY.map(([id, l]) => <button key={id} type="button" className="press" role="radio" aria-checked={why === id} data-report-why={id} onClick={() => setWhy(id)} style={{ minHeight: 44, padding: "0 14px", borderRadius: 12, textAlign: "left", background: why === id ? alpha(C.accentInk, .18) : "rgba(255,255,255,.05)", border: `1.5px solid ${why === id ? C.accentInk : "transparent"}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text }}>{l}</button>)}
+        </div>
+        <label htmlFor="repNote" style={{ display: "block", fontFamily: F_BODY, fontSize: 12.5, fontWeight: 700, color: C.text, margin: "14px 0 6px" }}>{why === "illegale" ? "Perché è illegale? Più sei preciso, prima decidiamo" : "Vuoi aggiungere qualcosa? (facoltativo)"}</label>
+        <textarea id="repNote" data-report-note="" value={note} maxLength={300} rows={3} onChange={e => setNote(e.target.value)} style={{ width: "100%", boxSizing: "border-box", borderRadius: 12, padding: 10, background: "rgba(255,255,255,.06)", border: `1px solid ${C.border}`, color: C.text, fontFamily: F_BODY, fontSize: 16, resize: "none" }} />
+        <p style={{ fontFamily: F_BODY, fontSize: 11.5, color: C.dim, lineHeight: 1.5, margin: "8px 0 12px" }}>La segnalazione la controlla una persona del Team B&T e ti diciamo qui nell'app com'è finita. Chi ha scritto il messaggio non vede il tuo nome.</p>
+        <button type="button" className="press" data-report-send="" disabled={!why} onClick={() => onSend(why, note)} style={{ width: "100%", height: 48, borderRadius: 14, background: why ? C.accent : "rgba(255,255,255,.1)", fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: why ? "#fff" : C.dim }}>INVIA SEGNALAZIONE</button>
+        <button type="button" className="press" onClick={onClose} style={{ width: "100%", height: 44, marginTop: 6, fontFamily: F_BODY, fontWeight: 600, fontSize: 13, color: C.muted }}>Annulla</button>
+      </div>
+    </div>
+  );
+}
+const MOD_NOTICE = {
+  removed: ["Abbiamo tolto un tuo messaggio", "Andava contro le regole della chat (punto 7 dei Termini)."],
+  suspended: ["Non puoi più scrivere in chat", "Hai scritto messaggi contro le regole della chat (punto 7 dei Termini). Puoi ancora leggere la chat e usare il resto dell'app."],
+  "report-removed": ["Abbiamo tolto il messaggio che hai segnalato", "L'abbiamo controllato: andava contro le regole. Grazie della segnalazione."],
+  "report-kept": ["Il messaggio che hai segnalato resta", "L'abbiamo controllato e per noi non va contro le regole della chat. Se pensi che sia un reato puoi rivolgerti anche alla Polizia Postale."],
+};
+function ModNoticeSheet({ n, onClose }) {
+  const [title, body] = MOD_NOTICE[n.kind] || MOD_NOTICE.removed, mine = n.kind === "removed" || n.kind === "suspended";
+  const p = { fontFamily: F_BODY, fontSize: 13.5, color: C.text, lineHeight: 1.55, margin: "0 0 10px" };
+  return (
+    <div data-mod-notice={n.kind} role="dialog" aria-modal="true" aria-labelledby="modTitle" style={{ position: "absolute", inset: 0, zIndex: 875, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "flex-end" }}>
+      <div style={{ width: "100%", boxSizing: "border-box", background: C.card, borderRadius: "22px 22px 0 0", padding: "20px 18px 22px" }}>
+        <h2 id="modTitle" style={{ fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 17, color: C.text, margin: "0 0 10px" }}>{title}</h2>
+        <p style={p}>{body}</p>
+        {n.why && n.kind !== "report-kept" && <p style={p}>Motivo: <b>{reportWhyLabel(n.why)}</b></p>}
+        {n.txt && <p style={{ ...p, color: C.muted, overflowWrap: "anywhere" }}>Il messaggio: “{n.txt}”</p>}
+        <p style={{ ...p, fontSize: 12, color: C.dim }}>Lo ha deciso una persona del Team B&T il {new Date(n.t || Date.now()).toLocaleDateString("it-IT")}.{mine ? ` Se pensi che sia un errore scrivi a ${CONTACT_EMAIL}: lo ricontrolliamo.` : ""}</p>
+        <button type="button" className="press" data-mod-notice-ok="" onClick={onClose} style={{ width: "100%", height: 48, borderRadius: 14, background: C.accent, fontFamily: F_HEAD, fontWeight: 900, fontStyle: "italic", fontSize: 14, color: "#fff" }}>HO CAPITO</button>
+      </div>
+    </div>
+  );
+}
+
 // Moderazione chat (richiesta da Google Play per le app dove gli utenti si scrivono).
 function AdminChatTab({ chats, reports, banned, onDeleteMsg, onSuspend, onUnsuspend, onIgnore }) {
   const [room, setRoom] = useState(chats[0] ? chats[0].id : null);
@@ -10065,6 +11171,7 @@ function AdminChatTab({ chats, reports, banned, onDeleteMsg, onSuspend, onUnsusp
           <div key={r.id} style={aCard}>
             <div style={{ fontFamily: F_BODY, fontSize: 11, color: C.muted, marginBottom: 6 }}>{chat ? chat.name : r.chatId} · scritto da <b style={{ color: C.text }}>{r.author}</b></div>
             <div style={{ fontFamily: F_BODY, fontSize: 13.5, color: C.text, marginBottom: 6 }}>“{r.text}”</div>
+            {(r.why || r.note) && <div data-admin-report-why={r.why || ""} style={{ fontFamily: F_BODY, fontSize: 12, color: r.why === "illegale" ? C.accentInk : C.text, marginBottom: 6, overflowWrap: "anywhere" }}>Motivo: <b>{reportWhyLabel(r.why)}</b>{r.note ? ` · “${r.note}”` : ""}</div>}
             <div style={{ fontFamily: F_BODY, fontSize: 10.5, color: C.dim, marginBottom: 10 }}>Segnalato da {r.by}</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button className="press" onClick={() => onDeleteMsg(r.chatId, r.msgId)} style={small("red")}>ELIMINA MESSAGGIO</button>
@@ -10143,9 +11250,80 @@ const priceNum = s => { const m = /(\d+(?:[.,]\d{1,2})?)/.exec(String(s || "").r
 const moneyOf = (n, like) => { const cur = String(like || "€").replace(/[\d.,\s]/g, "") || "€"; return (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(".", ",")) + " " + cur; };
 // 8/11: il foglio del Premium (PremiumModal, SeasonGrid) è diventato la pagina src/premium/Premium.jsx (nuovo design).
 
+// 27/12 (design "Banner cookie che si trasforma", Edoardo: "per i termini e condizioni", sul sito e nell'app): al primo
+// avvio, finché non si sceglie. Il biscotto rotola dentro; "Accetta" gli dà tre morsi (briciole), poi il riquadro diventa
+// la pillola con la spunta ("Tutti i cookie" o "Solo necessari"), che dopo un attimo scende via; toccandola si riapre.
+// Nel design il riquadro cambiava larghezza e altezza: qui si rimpicciolisce (scale) mentre la pillola si stringe al suo
+// posto, solo transform e opacità. top: in cima (nella schermata di accesso, per non coprire i campi).
+// 30/12 (Edoardo): lo stesso biscotto per i Termini aggiornati (terms): chi li aveva già accettati non rivede tutta la
+// pagina ma questo riquadro: "Leggi" apre i Termini (il riquadro resta), "Accetta" li accetta (morsi e pillola).
+function CookieBanner({ top = false, onChoose, onGone, terms = false, onRead = null }) {
+  const [mode, setMode] = useState("open");   // open | pill | leave
+  const [bites, setBites] = useState(0);
+  const [choice, setChoice] = useState(null);
+  const tt = useRef([]);
+  useEffect(() => () => tt.current.forEach(clearTimeout), []);
+  const at = (ms, fn) => tt.current.push(setTimeout(fn, ms));
+  const RM = prefersReduced();
+  const toPill = v => { setChoice(v); setBites(0); setMode("pill"); at(RM ? 1800 : 2600, () => setMode("leave")); at(RM ? 1900 : 2900, onGone); };
+  const pick = v => {
+    if (mode !== "open" || bites) return;
+    if (terms && v === "ess") { if (onRead) onRead(); return; }
+    onChoose(v); fx.buzz("select");
+    if (v === "ess" || RM) { toPill(v); return; }
+    setBites(1); at(260, () => setBites(2)); at(520, () => setBites(3)); at(1050, () => toPill(v));
+  };
+  const reopen = () => { if (terms) return; tt.current.forEach(clearTimeout); tt.current = []; setBites(0); setMode("open"); };
+  const pillText = terms ? "Termini accettati" : choice === "all" ? tl("cookie.pillAll", "Tutti i cookie") : tl("cookie.pillEss", "Solo necessari");
+  const title = terms ? "Termini aggiornati" : tl("cookie.title", "Usiamo i cookie");
+  const bite = [[46, 10], [46, 10], [50, 26], [42, 44]][bites];
+  const btn = { minHeight: 44, borderRadius: 999, border: 0, fontFamily: F_BODY, fontWeight: 700, fontSize: 14 };
+  const pos = top ? { top: "calc(env(safe-area-inset-top, 0px) + 10px)" } : { bottom: "calc(env(safe-area-inset-bottom, 0px) + 28px)" };
+  return (
+    <div data-cookie-banner={terms ? undefined : mode} data-terms-banner={terms ? mode : undefined} className="cst-anim" style={{ position: "absolute", left: 0, right: 0, ...pos, zIndex: 1000, display: "flex", justifyContent: "center", padding: "0 12px", pointerEvents: "none", animation: mode === "leave" ? "ck-leave .3s ease-in both" : top ? "none" : "ck-up .45s cubic-bezier(.32,.72,0,1) both" }}>
+      <div style={{ position: "relative", width: "100%", maxWidth: 342, display: "flex", justifyContent: "center", alignItems: top ? "flex-start" : "flex-end" }}>
+        {(mode === "open" || !RM) && mode !== "leave" && (
+          <div role="dialog" aria-label={title} aria-hidden={mode !== "open" ? "true" : undefined} className="cst-anim"
+            style={{ position: mode === "open" ? "relative" : "absolute", [top ? "top" : "bottom"]: 0, width: "100%", boxSizing: "border-box", padding: 16, borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", transformOrigin: top ? "50% 0" : "50% 100%", pointerEvents: mode === "open" ? "auto" : "none", animation: mode === "pill" ? "ck-out .45s cubic-bezier(.32,.72,0,1) forwards" : "none" }}>
+            <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+              <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52" className="cst-anim" style={{ flex: "none", overflow: "visible", animation: "ck-roll .6s cubic-bezier(.22,1,.36,1) both" }}>
+                <defs><mask id="ck-bites"><rect width="52" height="52" fill="#fff" />
+                  <circle className={"ck-bite" + (bites >= 1 ? " on" : "")} cx="46" cy="10" r="9" fill="#000" />
+                  <circle className={"ck-bite" + (bites >= 2 ? " on" : "")} cx="50" cy="26" r="8" fill="#000" />
+                  <circle className={"ck-bite" + (bites >= 3 ? " on" : "")} cx="42" cy="44" r="9" fill="#000" />
+                </mask></defs>
+                <g mask="url(#ck-bites)">
+                  <circle cx="26" cy="26" r="24" fill="#E9A93A" /><circle cx="26" cy="26" r="24" fill="none" stroke="#C78522" strokeWidth="2" />
+                  {[[17, 16, 3], [31, 13, 2.4], [22, 29, 3.2], [35, 30, 2.6], [14, 36, 2.2], [28, 41, 2.6]].map(([x, y, r]) => <circle key={x + "-" + y} cx={x} cy={y} r={r} fill="#5a3412" />)}
+                </g>
+                {bites > 0 && <g key={bites}>{[[10, -12, 1.6], [16, -2, 1.2], [12, 10, 2], [4, -16, 1.2], [18, 14, 1.5]].map(([x, y, r], i) => <circle key={i} className="cst-anim" cx={bite[0]} cy={bite[1]} r={r} fill={i === 2 ? "#C78522" : "#E9A93A"} style={{ "--x": x + "px", "--y": y + "px", animation: "ck-crumb .7s ease-out forwards" }} />)}</g>}
+              </svg>
+              <div className="cst-anim" style={{ minWidth: 0, animation: "ck-in .35s .15s both" }}>
+                <div style={{ fontFamily: F_BODY, fontWeight: 700, fontSize: 15.5, color: C.text }}>{title}</div>
+                <div style={{ marginTop: 3, fontFamily: F_BODY, fontSize: 13, lineHeight: 1.4, color: C.muted }}>{terms ? "Abbiamo aggiornato Termini e Privacy: chi gestisce l'app, recesso dal Premium, segnalazioni in chat. Leggili e accettali per continuare a usare l'app come prima." : tl("cookie.body", "Quelli necessari ti tengono collegato e ricordano le tue scelte. Con Accetta permetti anche gli annunci personalizzati nell'app e le copertine dei video di YouTube.")}</div>
+              </div>
+            </div>
+            <div className="cst-anim" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginTop: 14, animation: "ck-in .35s .22s both" }}>
+              <button type="button" className="press" data-cookie-no="" data-terms-banner-read={terms ? "" : undefined} onClick={() => pick("ess")} style={{ ...btn, background: "rgba(255,255,255,.14)", color: "#fff" }}>{terms ? "Leggi" : tl("cookie.no", "No grazie")}</button>
+              <button type="button" className="press" data-cookie-yes="" data-terms-banner-yes={terms ? "" : undefined} onClick={() => pick("all")} style={{ ...btn, background: "#fff", color: "#000" }}>{tl("cookie.yes", "Accetta")}</button>
+            </div>
+          </div>
+        )}
+        {(mode === "pill" || mode === "leave") && (
+          <button type="button" className="press cst-anim" data-cookie-pill={choice} onClick={reopen} aria-label={terms ? pillText : pillText + ", " + tl("cookie.pillAria", "tocca per cambiare la scelta sui cookie")}
+            style={{ position: "relative", pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 20px", borderRadius: 22, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 14px 40px rgba(0,0,0,.55)", fontFamily: F_BODY, fontWeight: 700, fontSize: 14, color: C.text, whiteSpace: "nowrap", transformOrigin: top ? "50% 0" : "50% 100%", animation: "ck-pill .45s cubic-bezier(.32,.72,0,1) both" }}>
+            <svg className="cst-anim" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ animation: "ck-chk .4s .35s both" }}><path d="M5 12l5 5 9-10" /></svg>
+            <span className="cst-anim" style={{ animation: "ck-in .3s .25s both" }}>{pillText}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Termini e Condizioni come nell'app di oggi (TermsModal): al primo avvio, prima dell'accesso, il tasto resta spento
 // ("Scorri per continuare…") finché non si arriva in fondo; dal Profilo si rileggono e si chiudono con CHIUDI.
-function TermsSheet({ review, onAccept, onClose }) {
+function TermsSheet({ review, onAccept, onClose, cookies = null, onCookies = null }) {
   const [scrolled, setScrolled] = useState(!!review);
   const bodyRef = useRef(null);
   const atEnd = el => el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
@@ -10162,17 +11340,18 @@ function TermsSheet({ review, onAccept, onClose }) {
     return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", check); };
   }, []);
   const S = [
-    ["1. Accettazione dei Termini", `Utilizzando l'app ${APP_NAME} (“l'App”), l'utente accetta di essere vincolato ai presenti Termini e Condizioni. Se non si accettano questi termini, si prega di non utilizzare l'App.`],
-    ["2. Descrizione del Servizio", `${APP_NAME} è un'app di informazione e intrattenimento dedicata alla Formula 1. Offre notizie, classifiche, dati live delle gare tramite OpenF1 API, una sezione community (chat) e funzionalità Fanta F1.`],
-    ["3. Account Utente", "Per accedere a tutte le funzionalità è necessario creare un account. L'utente è responsabile della riservatezza delle proprie credenziali. Ogni attività effettuata dall'account è responsabilità dell'utente."],
-    ["4. Abbonamento Premium", PAYMENTS_ENABLED ? "L'abbonamento Premium (6 € a stagione, ogni stagione dopo 1 € in meno, fino a 1 €) sblocca funzionalità avanzate e rimuove la pubblicità. Nell'app si paga con Google Play, sul sito con Stripe. Il rinnovo è automatico e si può disdire in qualsiasi momento: nell'app da Google Play → Pagamenti e abbonamenti, sul sito dal link nella ricevuta di Stripe. Il Premium resta attivo fino alla fine del periodo già pagato; per i rimborsi valgono le regole di Google Play o di Stripe. \"Offrici un caffè\" è un'offerta libera: non sblocca niente." : "L'abbonamento Premium non è ancora disponibile. Quando verrà attivato, prezzi, rinnovo e modalità di disdetta saranno indicati in questa sezione e nella schermata di acquisto."],
-    ["5. Contenuti e Proprietà Intellettuale", "Tutti i contenuti pubblicati dal Team B&T (articoli, immagini, video) sono di proprietà del Team B&T. I dati di gara sono forniti da OpenF1 API. I loghi e i marchi di Formula 1, FIA e team sono di proprietà dei rispettivi titolari. Le foto di piloti e monoposto vengono da Wikimedia Commons con licenza libera e i crediti dell'autore (Profilo → Info su B&T). Se pensi che un contenuto dell'app violi un tuo diritto d'autore, scrivici a bt.formula1@gmail.com con il link o la descrizione del contenuto: lo controlliamo e, se serve, lo togliamo.", `${F1_DISCLAIMER} ${APP_NAME} non è associata nemmeno alla FIA, alle scuderie o ai piloti.`],
-    ["6. Condotta degli Utenti", "Nella chat community è vietato pubblicare contenuti offensivi, discriminatori, sessualmente espliciti, spam, materiale illegale, informazioni personali altrui o contenuti di altri (testi, foto, video) senza il loro permesso. Con il tasto ⋯ su ogni messaggio puoi segnalarlo o bloccare chi l'ha scritto: i messaggi segnalati vengono controllati dai moderatori e rimossi se violano queste regole. Le violazioni possono comportare la sospensione dalla chat o dell'account."],
-    ["7. Pubblicità", "Gli utenti non abbonati visualizzeranno annunci pubblicitari forniti tramite Google AdMob. Nell'Unione Europea ti chiediamo il consenso con il messaggio di Google e puoi cambiare le tue scelte in qualsiasi momento da Profilo → Preferenze privacy annunci."],
-    ["8. Privacy e Cookie", null],
-    ["9. Limitazione di Responsabilità", `${APP_NAME} non garantisce l'accuratezza assoluta dei dati live di gara. L'App è fornita “così com'è”. Non siamo responsabili per interruzioni del servizio, perdita di dati o danni derivanti dall'uso dell'App.`],
-    ["10. Modifiche ai Termini", "Ci riserviamo il diritto di modificare questi termini. Gli utenti saranno notificati tramite l'App. L'uso continuato dopo le modifiche costituisce accettazione dei nuovi termini."],
-    ["11. Legge Applicabile", `I presenti Termini sono regolati dalla legge italiana. Per qualsiasi controversia è competente il Foro di Milano. Per contatti: ${CONTACT_EMAIL}`],
+    ["1. Chi siamo", `${APP_NAME} è gestita da Edoardo Barettini, che risponde del servizio e dei tuoi dati. Per qualsiasi cosa scrivi a ${CONTACT_EMAIL}.`],
+    ["2. Accettazione dei Termini", `Usando ${APP_NAME} (“l'App”) accetti questi Termini e Condizioni. Se non sei d'accordo, non usarla: puoi eliminare l'account quando vuoi da Profilo → Elimina account.`],
+    ["3. Cosa offre l'App", `${APP_NAME} è un'app di informazione e intrattenimento sulla Formula 1: notizie scritte dal Team B&T, classifiche, dati delle sessioni (da OpenF1 e Jolpica, che ci hanno dato il permesso), chat tra tifosi, FantaF1 con premi solo virtuali (trofei e titoli, mai soldi o oggetti) e l'assistente Enzo. Quando non sa rispondere da solo, Enzo usa servizi di intelligenza artificiale e può sbagliare: controlla le informazioni importanti.`],
+    ["4. Account", "Per creare un account devi avere almeno 14 anni: per questo chiediamo la data di nascita. Alcune funzioni sono solo per i maggiorenni (per esempio Enzo con Google Gemini). Tieni riservata la password: quello che succede con il tuo account è sotto la tua responsabilità."],
+    ["5. Abbonamento Premium", PAYMENTS_ENABLED ? "Il Premium toglie la pubblicità e sblocca le funzioni Pro. Prova gratuita: 14 giorni, una volta per account, senza carta e senza addebiti: finisce da sola. Prezzi: Mensile 0,99 € al mese; Stagione 6 € la prima stagione, poi a ogni rinnovo 1 € in meno, fino a 1 €. Il prezzo esatto, con le tasse, è quello che vedi prima di confermare. Nell'app si paga con Google Play, sul sito con Stripe. Rinnovo: l'abbonamento si rinnova da solo alla fine di ogni periodo, al prezzo in vigore in quel momento, finché non lo disdici. Se il pagamento del rinnovo non va a buon fine, Google Play o Stripe riprovano per qualche giorno; se non riesce, il Premium si ferma. Disdetta: nell'app da Il tuo Premium → Gestisci abbonamento (cioè Google Play → Pagamenti e abbonamenti), sul sito dal link nella ricevuta di Stripe o scrivendoci; il Premium resta attivo fino alla fine del periodo già pagato. Recesso: hai 14 giorni dall'acquisto per recedere senza dire perché, da Il tuo Premium → Recedi dal contratto qui. Quando ti abboni chiedi che il Premium parta subito: se recedi entro i 14 giorni ti rimborsiamo il prezzo meno la parte dei giorni già usati, entro 14 giorni dal recesso e con lo stesso metodo di pagamento. Valgono anche i rimborsi di Google Play e di Stripe. \"Offrici un caffè\" è un pagamento volontario per sostenere l'app: non sblocca niente e non è una donazione a un ente; la ricevuta arriva da Google Play o da Stripe." : "L'abbonamento Premium non è ancora disponibile. Quando verrà attivato, prezzi, rinnovo, disdetta e recesso saranno indicati in questa sezione e nella schermata di acquisto."],
+    ["6. Contenuti e diritti", "Gli articoli, i testi, i disegni dei piloti e le grafiche dell'App sono del Team B&T. I ritratti dei piloti sono disegni nostri: non sono foto e non sono approvati dai piloti. Dati delle sessioni: OpenF1; risultati e classifiche: Jolpica; mappe: Mapbox; tracciati: f1-circuits di Tomislav Bacinger (licenza MIT); icone e caratteri con le loro licenze (Profilo → Info su B&T). I post di Instagram, X e YouTube si vedono dentro i loro riquadri ufficiali e restano dei loro autori. Se pensi che un contenuto dell'App violi un tuo diritto, scrivici a bt.formula1@gmail.com con il link o la descrizione: lo controlliamo e, se serve, lo togliamo.", `${F1_DISCLAIMER} ${APP_NAME} non è associata nemmeno alla FIA, alle scuderie o ai piloti.`],
+    ["7. Regole della chat e moderazione", "Nella chat è vietato pubblicare contenuti offensivi, discriminatori, sessualmente espliciti, spam, contenuti illegali, informazioni personali di altri o contenuti di altri (testi, foto, video) senza il loro permesso. Con il tasto ⋯ su ogni messaggio puoi segnalarlo, scegliendo il motivo (anche \"Contenuto illegale\") e aggiungendo una spiegazione, oppure bloccare chi l'ha scritto. Le segnalazioni le controllano le persone del Team B&T, non un programma; non leggiamo ogni messaggio, ma controlliamo quelli segnalati e quelli che vediamo. Se un messaggio va contro queste regole lo togliamo; chi le viola più volte o in modo grave non può più scrivere in chat. Diciamo nell'App a chi ha scritto il messaggio e a chi l'ha segnalato cosa abbiamo deciso e perché. Se non sei d'accordo con una decisione scrivici a bt.formula1@gmail.com: la ricontrolliamo. Per i reati puoi rivolgerti anche alla Polizia Postale."],
+    ["8. Pubblicità", "Chi non ha il Premium vede annunci di Google AdMob. Nell'Unione Europea ti chiediamo il consenso con il messaggio di Google e puoi cambiare le tue scelte quando vuoi da Profilo → Preferenze privacy annunci. Chi ha meno di 18 anni riceve solo annunci non personalizzati."],
+    ["9. Privacy e Cookie", null],
+    ["10. Responsabilità", `Facciamo il possibile perché ${APP_NAME} funzioni e i dati siano giusti, ma i dati delle gare arrivano da altri servizi e possono avere ritardi o errori: non usarli per scommesse o decisioni importanti. L'App può fermarsi per manutenzione o guasti. Non rispondiamo dei danni causati da servizi di altri o da usi diversi da quelli previsti. Restano sempre la nostra responsabilità per dolo o colpa grave e i diritti che la legge dà ai consumatori e che non si possono togliere.`],
+    ["11. Modifiche ai Termini", "Possiamo cambiare questi Termini per nuove funzioni o nuove regole. Le modifiche piccole valgono da quando le pubblichiamo. Per quelle importanti (prezzi, tuoi diritti, uso dei dati) ti avvisiamo nell'App prima che valgano e ti chiediamo di accettarle di nuovo; se non sei d'accordo puoi disdire il Premium ed eliminare l'account. Un prezzo nuovo vale dal rinnovo successivo all'avviso."],
+    ["12. Legge e giudice", `Questi Termini sono regolati dalla legge italiana. Se sei un consumatore, per le controversie è competente il giudice del luogo dove risiedi o hai il domicilio (art. 66-bis del Codice del consumo) e restano le tutele della legge del tuo Paese. Prima di andare dal giudice scrivici a ${CONTACT_EMAIL}: proviamo a risolvere insieme.`],
   ];
   const pStyle = { fontFamily: F_BODY, fontSize: 13, color: "#D8D8DA", lineHeight: 1.65, margin: "0 0 14px" };
   return (
@@ -10187,7 +11366,17 @@ function TermsSheet({ review, onAccept, onClose }) {
             <div key={h}>
               <h3 style={{ fontFamily: F_HEAD, fontWeight: 800, fontStyle: "italic", fontSize: 14, color: C.accentInk, margin: "4px 0 6px" }}>{h}</h3>
               {b !== null ? <p style={pStyle}>{b}</p> : (
-                <p style={pStyle}>Raccogliamo solo i dati necessari al funzionamento del servizio (email, nome, "Su di te" cioè data o anno di nascita, da quanti anni segui la F1 e che tifoso sei, messaggi in chat, segnalazioni, feedback con la tua email, preferenze) e li conserviamo su Firebase (Google). Per mandarti le notifiche sul telefono usiamo Firebase Cloud Messaging (Google), che dà al telefono un codice per riceverle: le spegni da Profilo → Personalizza l'app o dalle impostazioni del telefono. Le domande libere che fai a Enzo (quelle a cui non sa rispondere da solo) vengono mandate a servizi di intelligenza artificiale (Groq, Cloudflare, Google, OpenAI) senza il tuo nome né la tua email, e non le salviamo. Per alcune domande ("chi era...", "cos'è...") Enzo può cercare su Wikipedia in italiano: il soggetto della domanda viene mandato a Wikipedia (Wikimedia Foundation) senza il tuo nome né la tua email. Non vendiamo i dati a terzi. Puoi eliminare l'account e i tuoi dati in qualsiasi momento da Profilo → Elimina account. Tutti i dettagli sono nella <button className="press" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy" style={{ font: "inherit", color: C.accentInk, textDecoration: "underline", padding: 0 }}>Privacy Policy</button>.</p>
+                <p style={pStyle}>Raccogliamo solo i dati necessari al funzionamento del servizio (email, nome, "Su di te" cioè data o anno di nascita, da quanti anni segui la F1 e che tifoso sei, messaggi in chat, segnalazioni, feedback con la tua email, preferenze) e li conserviamo su Firebase (Google). Per mandarti le notifiche sul telefono usiamo Firebase Cloud Messaging (Google), che dà al telefono un codice per riceverle: le spegni da Profilo → Personalizza l'app o dalle impostazioni del telefono. Le domande libere che fai a Enzo (quelle a cui non sa rispondere da solo) vengono mandate a servizi di intelligenza artificiale (Groq, Cloudflare, Google Gemini solo per i maggiorenni, OpenAI) senza il tuo nome né la tua email, e non le salviamo, salvo quando voti una risposta col pollice. Per alcune domande ("chi era...", "cos'è...") Enzo può cercare su Wikipedia in italiano: il soggetto della domanda viene mandato a Wikipedia (Wikimedia Foundation) senza il tuo nome né la tua email. Non vendiamo i dati a terzi. Puoi eliminare l'account e i tuoi dati in qualsiasi momento da Profilo → Elimina account. Tutti i dettagli sono nella <button className="press" onClick={() => openUrl(PRIVACY_URL)} aria-label="Apri la Privacy Policy" style={{ font: "inherit", color: C.accentInk, textDecoration: "underline", padding: 0 }}>Privacy Policy</button>.</p>
+              )}
+              {b === null && (
+                // 27/12 (banner dei cookie): cosa resta sul telefono e quali parti di altri ci sono, con la scelta fatta.
+                <div data-privacy-cookies="">
+                  <p style={pStyle}>{tl("priv.cookies1", "Cookie e dati sul telefono. L'app non usa strumenti di statistica. Sul telefono (o nel browser, sul sito) salviamo solo quello che serve: l'accesso al tuo account (Firebase Authentication di Google), le tue preferenze e una copia dei contenuti per usarli anche senza rete. Questa parte resta sempre attiva.")}</p>
+                  <p style={pStyle}>{tl("priv.cookies2", "Con Accetta permetti anche due parti di altri: gli annunci personalizzati di Google AdMob (solo nell'app) e le copertine dei video di YouTube negli Highlights. Con No grazie gli annunci restano ma sono chiesti non personalizzati (per chi ha meno di 18 anni lo sono sempre) e le copertine di YouTube si caricano solo se tocchi Carica le copertine. I post di Instagram e X si caricano solo quando li tocchi.")}</p>
+                  <p style={pStyle}>{tl("priv.cookies3", "Altri servizi che l'app contatta quando usi quella parte: le mappe di Mapbox (solo quando apri una mappa), i dati delle sessioni di OpenF1, le classifiche di Jolpica, il carattere della Lettera a Babbo Natale da Google Fonts e Trackside di I Built Things (solo se lo apri). Sul sito i pagamenti si fanno sulla pagina di Stripe, con i cookie di Stripe.")}</p>
+                  <p data-cookie-choice={cookies ? cookies.v : "none"} style={{ ...pStyle, color: C.text }}>{cookies ? tl(cookies.v === "all" ? "priv.choiceAll" : "priv.choiceEss", cookies.v === "all" ? "La tua scelta: Accetta, dal {d}." : "La tua scelta: No grazie, dal {d}.", { d: new Date(cookies.at).toLocaleDateString(Lang.get() === "en" ? "en-GB" : "it-IT") }) : tl("priv.choiceNone", "Non hai ancora scelto sui cookie.")}</p>
+                  {onCookies && <button type="button" className="press" data-cookie-change="" onClick={onCookies} style={{ display: "inline-flex", alignItems: "center", minHeight: 44, padding: "0 16px", margin: "0 0 14px", borderRadius: 12, background: "rgba(255,255,255,.08)", border: `1px solid ${C.border}`, fontFamily: F_BODY, fontWeight: 700, fontSize: 13, color: C.text }}>{tl("priv.change", "Cambia la scelta sui cookie")}</button>}
+                </div>
               )}
               {b2 && <p style={pStyle}>{b2}</p>}
             </div>
@@ -11036,9 +12225,14 @@ function dpBorn(born, now) {
   const age = d.getUTCFullYear() - y - (d.getUTCMonth() < mo || (d.getUTCMonth() === mo && d.getUTCDate() < +m[1]) ? 1 : 0);
   return `${city} · ${+m[1]} ${DP_MONTHS[mo]} ${y} · ${age} anni`;
 }
-function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
+function DriverDetailModal({ driver, lastRace = null, races = [], onClose, onReplayLast = null }) {
   const [rk, setRk] = useState(0);
   const k = useDpCount(rk);
+  // 27/12 (Edoardo: "Rivedi nel profilo non fa rivedere la grafica"): Rivedi rifà le animazioni dove sei, senza tornare
+  // in cima alla scheda (prima la scheda nuova ripartiva dall'alto e la grafica sotto si rifaceva fuori vista).
+  const sheetRef = useRef(null), keepTop = useRef(0);
+  const replay = () => { keepTop.current = sheetRef.current ? sheetRef.current.scrollTop : 0; setRk(x => x + 1); };
+  useLayoutEffect(() => { if (rk && sheetRef.current) sheetRef.current.scrollTop = keepTop.current; }, [rk]);
   const row = lastRace && Array.isArray(lastRace.rows) ? lastRace.rows.find(r => r.id === driver.id) || null : null;
   const race = lastRace ? races.find(r => r.id === lastRace.raceId) || null : null;
   const Q = race ? (BtWeekend.quali || []).find(q => q.round === race.round) || null : null;
@@ -11073,14 +12267,14 @@ function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
   const podiumCol = ["#F5B83D", "#C9CDD3", "#CD7F32"], podiumName = ["d'oro", "d'argento", "di bronzo"];
   return (
     <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.75)", zIndex: 600, display: "flex", alignItems: "flex-end" }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div key={rk} data-driver-modal={driver.id} className="scrollcol dp-sheet" style={{ background: DP.sheet, borderRadius: "26px 26px 0 0", width: "100%", maxHeight: "calc(100% - 28px)", position: "relative", fontFamily: F_BODY, color: "#fff" }}>
+      <div key={rk} ref={sheetRef} data-driver-modal={driver.id} className="scrollcol dp-sheet" style={{ background: DP.sheet, borderRadius: "26px 26px 0 0", width: "100%", maxHeight: "calc(100% - 28px)", position: "relative", fontFamily: F_BODY, color: "#fff" }}>
         <div style={{ position: "relative", height: 236, overflow: "hidden", borderRadius: "26px 26px 0 0", background: `linear-gradient(135deg, ${shade(col, .24)} 0%, ${shade(col, .12)} 55%, ${DP.sheet} 100%)` }}>
           <div aria-hidden="true" style={{ position: "absolute", left: -30, top: 0, width: 140, height: "100%", background: col, opacity: .12, transform: "skewX(-24deg)" }} />
           <div className="dp-stripe" aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 60, height: "100%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent)" }} />
           {num != null && <div className="dp-num" data-dp-number={num} aria-hidden="true" style={{ position: "absolute", left: 14, top: 18, fontFamily: F_HEAD, fontStyle: "italic", fontWeight: 900, fontSize: 190, lineHeight: .8, letterSpacing: -8, color: "transparent", WebkitTextStroke: `2px ${alpha(ink, .55)}`, whiteSpace: "nowrap" }}>{num}</div>}
           {/* 19/12 (Edoardo): a destra, vicino al numero, il pilota stilizzato */}
-          <span className="dp-pop" data-geo-driver-big={driver.id} aria-hidden="true" style={{ position: "absolute", right: 6, bottom: 14, animationDelay: ".3s", filter: "drop-shadow(0 10px 18px rgba(0,0,0,.45))" }}>
-            <DriverFace d={driver} size={168} />
+          <span className="dp-pop" data-geo-driver-big={driver.id} aria-hidden="true" style={{ position: "absolute", right: hasPhoto(driver.id) ? 0 : 6, bottom: hasPhoto(driver.id) ? 0 : 14, animationDelay: ".3s", filter: "drop-shadow(0 10px 18px rgba(0,0,0,.45))" }}>
+            <DriverFace d={driver} size={222} bust />
           </span>
           <button className="press" aria-label="Chiudi" onClick={onClose} style={{ position: "absolute", right: 14, top: 14, width: 44, height: 44, borderRadius: "50%", border: "1px solid rgba(255,255,255,.16)", background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Icon name="close" size={15} sw={2.4} color="#fff" />
@@ -11193,7 +12387,7 @@ function DriverDetailModal({ driver, lastRace = null, races = [], onClose }) {
           )}
           <div {...up(.9)} style={{ ...up(.9).style, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <span style={{ fontSize: 11, lineHeight: 1.4, color: DP.faint, maxWidth: 230 }}>{STATS_NOTE}. Gara: risultato ufficiale. Qualifica: TracingInsights (FastF1).</span>
-            <button className="press" data-dp-replay="" onClick={() => setRk(x => x + 1)} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", borderRadius: 999, border: "1px solid #2b2b31", background: "transparent", color: "#c9c9cf", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, flexShrink: 0 }}>
+            <button className="press" data-dp-replay="" aria-label={onReplayLast ? "Rivedi l'ultima gara" : undefined} onClick={onReplayLast || replay} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 12px", borderRadius: 999, border: "1px solid #2b2b31", background: "transparent", color: "#c9c9cf", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, flexShrink: 0 }}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>Rivedi
             </button>
           </div>
@@ -11254,6 +12448,7 @@ const OAuth = createOAuth({ plugin: () => (isNativeApp() ? capPlugin("FirebaseAu
 const Account = createAccount({ cleanups: ACCOUNT_CLEANUPS, pass: F1Pass, social: OAuth, server: createDeleteServer() });   // 12/12 eliminazione dal server (api/delete-account.js)
 const EnzoAi = createEnzoAi({ idToken: () => Account.idToken() });   // 13/12: il gettone dell'accesso, mai nome o email
 const GpVotes = createGpVotes({ idToken: () => Account.idToken() });   // 19/12: pilota/scuderia del giorno e pagelle, voti veri
+const NewsTr = createNewsTranslate({ idToken: () => Account.idToken() });   // 20/12: il server traduce le notizie in inglese
 const EnzoWiki = createWiki({ store: local });   // 19/12: Wikipedia in italiano, cache sul telefono 7 giorni
 // Chat dei tifosi su Firebase (src/services/chat.js); eliminando l'account si tolgono i suoi messaggi e segnalazioni.
 const Chat = createChat({ now: nowMs });
@@ -11268,10 +12463,13 @@ ACCOUNT_CLEANUPS.push(u => FantaL.cleanupFor(u));   // 31/10: leghe FantaF1
 // Profilo pubblico (31/10 sera): tifo, casco e trofei di ognuno, visibili nel profilo veloce della chat.
 const Profiles = createProfiles({ store: local, now: nowMs });
 ACCOUNT_CLEANUPS.push(u => Profiles.cleanupFor(u));
-const TERMS_KEY = "bt-terms-accepted";   // Termini accettati: solo su questo telefono, {ts}, come oggi
+const TERMS_KEY = "bt-terms-accepted";   // Termini accettati: solo su questo telefono, {ts, v}, come oggi
+// 28/12: Termini nuovi (venditore, recesso, foro del consumatore, moderazione): chi aveva accettato i vecchi li rivede.
+const TERMS_VER = 2;
 // Richiesta di feedback come notifica nella campanella, al 5° accesso (solo su questo telefono, come oggi i Termini):
 // un accesso è un'apertura dell'app o un ritorno dopo almeno 30 minuti in secondo piano.
 const OPENS_KEY = "bt-opens", FEEDBACK_ASK_KEY = "bt-feedback-ask";
+const WD_KEY = "bt-premium-withdraw", MOD_SEEN_KEY = "bt-mod-notices-seen";   // 28/12: recesso dal Premium; avvisi della moderazione già visti
 const FEEDBACK_ASK_AFTER = 5, NEW_VISIT_AWAY_MS = 30 * 60 * 1000;
 // Conta un accesso; al 5° crea la richiesta di feedback (una volta sola). Restituisce la richiesta se è appena nata.
 const countVisit = () => {
@@ -11293,6 +12491,7 @@ const USER_INIT = {
   promo: { until: 0, used: [] },   // 21/11: codici promo usati e Funzioni Pro fino a (src/logic/promo.js)
   pubHide: {},   // 22/11: campi del profilo pubblico nascosti agli altri (follow, fan, team, driver: true = nascosto)
   autoLeagues: [],   // 14/11: leghe in cui l'app ti ha già messo da sola (una volta per account: la lega B&T)
+  lang: "auto",   // 27/12: lingua dell'app (src/logic/lang.js)
   look: { icon: "classica", boot: "pit" },   // 22/11: icona dell'app e animazione d'avvio
 };
 // 14/11 (Edoardo): "tutti gli utenti in automatico nella lega B&T". Codice della lega che esiste già.
@@ -11314,7 +12513,8 @@ const cleanPremium = v => {
 const LEGACY_PLAY_KEY = "bt-legacy-play", LEGACY_PLAY_MS = 7 * 864e5, PLAY_GRACE_MS = 3 * 864e5;
 const legacyPlayOk = (s, em, now) => !(s && s.em === em && Number.isFinite(s.at)) || now < s.at + LEGACY_PLAY_MS;
 // Dati dell'account che restano anche sul telefono: uscendo dall'account non tornano quelli di serie.
-const PHONE_KEYS =["theme", "sounds", "haptics", "look"];
+const NEWS_HIDDEN_KEY = "bt-news-hidden";   // 27/12: notizie nascoste sul telefono
+const PHONE_KEYS =["theme", "sounds", "haptics", "look", "lang"];
 const NOT_SAVED = "Non salvato: controlla la connessione e riprova.";
 // 13/12 (QA 4): notifica dell'admin in tempo scaduto (senza rete): Firestore la tiene e la scrive quando la rete torna.
 // Rimandarla non la raddoppia (AppData.appendNotif: stesso id) e la fa arrivare anche ai telefoni.
@@ -11899,6 +13099,39 @@ function DuelsCard({ duels, onPlay }) {
   );
 }
 
+// 30/12 (Edoardo: "aumenta in tutta l'app le hitbox"): un tocco che cade nel vuoto a meno di 12 px da un bottone
+// visibile vale per quel bottone. Solo se sotto il dito non c'è niente che reagisce al tocco (nessun bottone, link o
+// campo e nessun contenitore React con onClick: card, finestre), e solo per bottoni non coperti da altro.
+const TAP_SLOP = 12;
+const TAPPABLE = 'button, a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], input, select, textarea, label, summary, [contenteditable="true"]';
+const reactProps = n => { const k = Object.keys(n).find(x => x.startsWith("__reactProps$")); return k ? n[k] : null; };
+function hasTapHandler(n) {
+  for (let el = n; el && el !== document.body; el = el.parentElement) { const p = reactProps(el); if (p && (p.onClick || p.onPointerUp || p.onMouseUp)) return true; }
+  return false;
+}
+function nearTap(x, y) {
+  let best = null, bd = Infinity;
+  document.querySelectorAll('button:not([disabled]), a[href], [role="button"]:not([aria-disabled="true"])').forEach(el => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0, dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    const d = Math.hypot(dx, dy);
+    if (!d || d > TAP_SLOP || d >= bd) return;
+    const top = document.elementFromPoint(Math.min(Math.max(x, r.left + 1), r.right - 1), Math.min(Math.max(y, r.top + 1), r.bottom - 1));
+    if (top && (top === el || el.contains(top))) { best = el; bd = d; }
+  });
+  return best;
+}
+function onSlopClick(e) {
+  if (!e.isTrusted || e.defaultPrevented || e.button !== 0 || e.detail === 0) return;   // tastiera e .click() non contano
+  const t = e.target;
+  if (!t || !t.closest || t.closest(TAPPABLE) || hasTapHandler(t)) return;
+  const el = nearTap(e.clientX, e.clientY);
+  if (!el) return;
+  e.preventDefault(); e.stopPropagation();
+  el.click();
+}
+
 function App() {
   // Account: undefined finché Authentication non dice se c'è una sessione salvata, null = nessun account.
   const [account, setAccount] = useState(undefined);
@@ -11906,6 +13139,7 @@ function App() {
   const [signInVia, setSignInVia] = useState("password");
   const viaEmail = account && account.email;
   useEffect(() => { if (viaEmail) Account.signInMethod().then(v => setSignInVia(v || "password"), () => {}); }, [viaEmail]);
+  useEffect(installTapSlop, []);   // 30/12: tocchi a meno di 12 px da un bottone valgono per il bottone
   const authed = !!account;
   const [loginHold, setLoginHold] = useState(false);   // G24: la Shift Light dell'accesso finisce prima di entrare
   useEffect(() => {
@@ -11955,9 +13189,15 @@ function App() {
   // segnalarlo ed eliminarlo (moderazione).
   const [chatMsgs, setChatMsgs] = useState({});
   const chats = CHAT_ROOMS.map(r => ({ ...r, messages: chatMsgs[r.id] || [] }));
-  const [termsAccepted, setTermsAccepted] = useState(() => !!local.get(TERMS_KEY));   // al primo avvio no: Termini prima di tutto
+  const [termsAccepted, setTermsAccepted] = useState(() => !!local.get(TERMS_KEY));
+  // 30/12: chi aveva accettato una versione vecchia non rivede la pagina intera ma il biscotto "Termini aggiornati".
+  const [termsBanner, setTermsBanner] = useState(() => { const t = local.get(TERMS_KEY); return !!t && (Number(t.v) || 1) < TERMS_VER; });   // al primo avvio no: Termini prima di tutto
   const [termsOpen, setTermsOpen] = useState(false);         // rilettura dal profilo
-  const acceptTerms = () => { local.set(TERMS_KEY, { ts: Date.now() }); setTermsAccepted(true); setTermsOpen(false); };
+  // 27/12: banner dei cookie (CookieBanner) al primo avvio finché non si sceglie; "Cambia la scelta sui cookie" lo riapre.
+  const cookieNow = useConsent();
+  const [cookieBanner, setCookieBanner] = useState(() => !Consent.get());
+  const chooseCookies = v => Consent.set({ v, at: nowMs() });
+  const acceptTerms = () => { local.set(TERMS_KEY, { ts: Date.now(), v: TERMS_VER }); setTermsAccepted(true); setTermsOpen(false); };
   const [splash, setSplash] = useState(true);                // avvio: logo e "Caricamento…"
   const [sharedReady, setSharedReady] = useState(false);     // prima lettura dei contenuti di Firebase finita (anche senza rete)
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -11970,6 +13210,8 @@ function App() {
     return r;
   });
   const [reports, setReports] = useState([]);   // segnalazioni per il moderatore (shared/bt-chat-reports)
+  const [reportFor, setReportFor] = useState(null);   // 28/12: il messaggio che si sta segnalando (ReportSheet)
+  const [modNotes, setModNotes] = useState([]);   // 28/12: avvisi della moderazione per me, non ancora visti
   const [banned, setBanned] = useState([]);     // utenti sospesi dalla chat (shared/bt-chat-banned)
   const [blocked, setBlocked] = useState(() => Chat.blocked());   // utenti che ho bloccato (solo su questo telefono)
   const [saved, setSaved] = useState(USER_INIT.saved);       // articoli salvati tra i preferiti (id)
@@ -12078,6 +13320,15 @@ function App() {
   const [archiveRound, setArchiveRound] = useState(null);   // 22/11: gara del 2026 da aprire nell'archivio (notifica della gara)
   // 22/11: tocco su una notifica dei risultati. Qualifica: pagina Race, alla griglia di partenza. Sprint: pagina Race.
   // Gara: il Replay di quella gara (archivio, Premium; se i dati della gara non ci sono ancora, l'elenco delle gare).
+  // 30/12 (Edoardo): "Rivedi" nella scheda pilota fa riguardare l'ultima gara (Replay dell'archivio, Premium).
+  const replayLastRace = () => {
+    const r = races.find(x => lastRace && x.id === lastRace.raceId) || races.filter(x => x.status === "CONCLUSA").pop() || null;
+    setSelectedDriver(null);
+    fx.play("tick");
+    if (!isPremium) { setPremiumOpen(true); return; }
+    setArchiveRound(r && r.round ? r.round : null);
+    setView("archivio");
+  };
   const openResult = a => {
     const [, kind, round] = String(a).split(":");
     const n = resNotifsRef.current.find(x => x.action === a);
@@ -12150,7 +13401,11 @@ function App() {
   const [adventDone, setAdventDone] = useState(() => { const v = local.get("bt-advent-2026"); return Array.isArray(v) && new Set(v.filter(n => Number.isInteger(n) && n >= 1 && n <= 24)).size === 24; });
   const [trophyNotice, setTrophyNotice] = useState(null);         // avviso "Trofeo sbloccato"
   const trophyTimer = useRef(null);
-  const [hidden, setHidden] = useState(USER_INIT.hidden);
+  // 27/12: le notizie nascoste restano anche sul telefono (bt-news-hidden), per l'ospite come per chi ha un account.
+  const [hidden, setHidden] = useState(() => { const v = local.get(NEWS_HIDDEN_KEY); return Array.isArray(v) ? v.filter(x => typeof x === "string" || Number.isFinite(x)).slice(-200) : USER_INIT.hidden; });
+  useEffect(() => { local.set(NEWS_HIDDEN_KEY, hidden); }, [hidden]);
+  const [binFx, setBinFx] = useState(null);   // 27/12: cestino delle notizie (NewsBinFx)
+  const binT = useRef([]);
   const [themeOpen, setThemeOpen] = useState(false);
   const [helmetOpen, setHelmetOpen] = useState(false);
   const [picker, setPicker] = useState(null); // 'team' | 'driver'
@@ -12493,8 +13748,9 @@ function App() {
   const userEmailRef = useRef(null);
   const userReady = useRef(false);   // dati dell'account letti: da qui in poi le modifiche si salvano
   const userSnap = useRef({});       // ultimo valore letto o salvato di ogni dato (JSON): si manda solo quello che cambia
+  const langPref = useSyncExternalStore(Lang.subscribePref, Lang.pref, Lang.pref);   // 27/12: la lingua segue l'account
   const userVals = { saved, favTeam, favDriver, notifPrefs, votes, squad, squadBase, freeTransfers, predAnswers, sillyPreds, stratPreds, pitBest, wxGuess, ratings, dotd, notifSeenAt,
-    theme, sounds, haptics, helmet, hidden, trophies, premium, squadLog, leagues: leagueCodes, holidays: holidaysOn, swipe, autoLeagues, promo: promoMine, pubHide, look };
+    theme, sounds, haptics, helmet, hidden, trophies, premium, squadLog, leagues: leagueCodes, holidays: holidaysOn, swipe, autoLeagues, promo: promoMine, pubHide, look, lang: langPref };
   const userValsRef = useRef(userVals);
   userValsRef.current = userVals;
   const userSet = { pubHide: v => setPubHide(v && typeof v === "object" && !Array.isArray(v) ? v : {}), saved: setSaved, favTeam: setFavTeam, favDriver: setFavDriver, notifPrefs: setNotifPrefs, votes: setVotes, squad: setSquad, squadBase: setSquadBase,
@@ -12507,7 +13763,7 @@ function App() {
     trophies: v => setTrophies(cleanTrophies(v)), premium: v => setPremium(cleanPremium(v)),
     squadLog: v => setSquadLog(FantaSeason.cleanLog(v).slice(-80)), leagues: v => setLeagueCodes(Array.isArray(v) ? v.filter(c => /^BT-[A-Z0-9]{4,6}$/.test(c)).slice(0, 10) : []),
     autoLeagues: v => setAutoLeagues(Array.isArray(v) ? v.filter(c => /^BT-[A-Z0-9]{4,6}$/.test(c)).slice(0, 10) : []),
-    promo: v => setPromoMine(BtPromo.cleanUserPromo(v)), look: v => setLook(cleanLook(v)) };
+    promo: v => setPromoMine(BtPromo.cleanUserPromo(v)), look: v => setLook(cleanLook(v)), lang: v => Lang.adopt(v) };
   // Dati dell'account arrivati (per quale email): finché non arrivano, il colore dell'app resta quello del telefono.
   const [userLoaded, setUserLoaded] = useState(null);
   // 13/11 (accesso lento): seed = app2 del profilo che l'accesso ha appena letto; con quello non si rilegge users/<email>.
@@ -12515,6 +13771,7 @@ function App() {
     if (userEmailRef.current !== em) return;   // intanto si è usciti, o è entrato un altro account
     const cur = userValsRef.current;
     AppData.USER_KEYS.forEach(k => { if (data[k] !== undefined) userSet[k](data[k]); });
+    if (data.lang === undefined) Lang.adopt(Lang.pref());   // account senza lingua: vale quella di questo telefono (e si salva)
     // Un dato del telefono (il colore scelto da ospite) che l'account non ha ancora si salva anche nell'account.
     userSnap.current = Object.fromEntries(AppData.USER_KEYS.map(k => [k, JSON.stringify(data[k] !== undefined ? data[k] : PHONE_KEYS.includes(k) ? USER_INIT[k] : cur[k])]));
     // 31/10: la vecchia squadra di serie (mai scelta dall'utente) torna vuota; si salva nell'account (diversa dalla foto).
@@ -12664,7 +13921,7 @@ function App() {
   // 8/11: i risultati veri servono anche alle previsioni automatiche (e ai loro punti): si leggono all'avvio (in cache 3 ore)
   // e di nuovo entrando nel FantaF1.
   const [roundsTried, setRoundsTried] = useState(!JOLPICA_ON);
-  useEffect(() => { if (JOLPICA_ON) FantaL.results().then(r => { setFantaRounds(r); setRoundsTried(true); }, () => setRoundsTried(true)); }, [tab === "fanta"]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (JOLPICA_ON) FantaL.results().then(r => { setFantaRounds(r); setRoundsTried(true); }, () => setRoundsTried(true)); }, [tab === "fanta" || (tab === "race" && seasonOver(races, nowMs(), raceStartMs))]);   // eslint-disable-line react-hooks/exhaustive-deps   (30/12: Classifica B&T in RACE)
   // Colori dell'app (G01-G02): si applicano qui, prima di disegnare le pagine. Finché Authentication non ha risposto o
   // i dati dell'account non sono arrivati vale il colore usato l'ultima volta su questo telefono.
   const themePending = account === undefined || (!!userEmail && userLoaded !== userEmail);
@@ -13047,13 +14304,16 @@ function App() {
     .map(n => ({ id: n.id, action: `res:${n.kind}:${n.round}`, icon: RES_LOOK[n.kind][0], bg: RES_LOOK[n.kind][1], stroke: "#fff", title: n.title, body: n.body, date: n.date,
       time: Compat.relTime(n.date, nowMs()), unread: Date.parse(n.date) > (notifSeenAt || 0) && !resRead.includes(n.id) }));
   resNotifsRef.current = resNotifs;
+  // 30/12 (Edoardo): notifiche eliminate con lo swipe a sinistra (come le notizie nascoste), salvate sul telefono.
+  const [notifGone, setNotifGone] = useState(() => { try { const a = JSON.parse(localStorage.getItem(NOTIF_GONE_KEY) || "[]"); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; } });
+  useEffect(() => { try { localStorage.setItem(NOTIF_GONE_KEY, JSON.stringify(notifGone.slice(-300))); } catch (e) { /* niente */ } }, [notifGone]);
   const notifs = [
     ...resNotifs,
     ...(feedbackAsk && !feedbackAsk.done ? [{ id: "feedback-ask", action: "feedback", icon: "chat", bg: C.accent, stroke: "#fff", title: "Dicci cosa ne pensi dell'app",
       body: "Bastano 30 secondi: tocca qui per mandarci un feedback.", time: Compat.relTime(new Date(feedbackAsk.at).toISOString(), Date.now()), unread: !feedbackAsk.read }] : []),
     ...localNotifs,
     ...Compat.notifsFromStore(notifsRaw, notifSeenAt, nowMs()).map(n => ({ icon: "bell", bg: C.accent, stroke: "#fff", ...n })),
-  ];
+  ].filter(n => !notifGone.includes(String(n.id)));
   // 7/11: notifica nuova (arrivata dopo l'apertura dell'app) → goccia in alto (DropNotice), una alla volta.
   const appOpenedAt = useRef(nowMs());
   const dropSeenIds = useRef(new Set());
@@ -13087,7 +14347,7 @@ function App() {
     // 5/12 (design "Salva con la pistola dei box"): l'avviso ha "Annulla"
     showToast(was ? "Tolto dai preferiti" : "Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => was ? (s.includes(id) ? s : [id, ...s]) : s.filter(x => x !== id)) });
   };
-  // Swipe sulle notizie (G11): a destra si salva (senza togliere chi è già salvata), a sinistra si nasconde.
+  // Swipe sulle notizie (G11; 30/12 invertito): a destra si salva (senza togliere chi è già salvata), a sinistra si nasconde.
   const saveFromSwipe = (id) => {
     if (guest) { needLogin(SAVE_NEEDS_ACCOUNT); return; }
     if (userDataWait()) return;
@@ -13095,11 +14355,34 @@ function App() {
     setSaved(s => [id, ...s]);
     showToast("Salvato tra i preferiti", { label: "Annulla", run: () => setSaved(s => s.filter(x => x !== id)) });
   };
-  const hideArticle = (id) => {
-    if (userDataWait()) return;
-    setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
-    showToast("Notizia nascosta");
+  // 27/12 (design "Notizie: scorri per nascondere"; dal 30/12 swipe a sinistra). La riga si accartoccia (SwipeRow), a 520 ms sparisce
+  // e la pallina cade nel cestino, a 1150 ms il cestino diventa "Notizia nascosta · Annulla", che resta fino a 5,5 s.
+  // box: il riquadro della riga (per far partire la pallina da lì). false = non nascosta (dati dell'account in arrivo).
+  // 30/12: lo stesso cestino per le notifiche eliminate (kind "notif").
+  const hideArticle = (id, box, kind = "news") => {
+    if (kind === "news" && userDataWait()) return false;
+    binT.current.forEach(clearTimeout); binT.current = [];
+    const at = (ms, fn) => binT.current.push(setTimeout(fn, ms));
+    const add = kind === "notif" ? () => setNotifGone(g => (g.includes(String(id)) ? g : [...g, String(id)])) : () => setHidden(h => (h.includes(id) ? h : [...h, id].slice(-200)));
+    setToast(null);
+    if (prefersReduced() || !box) { add(); setBinFx({ id, kind, phase: "undo" }); at(5000, () => setBinFx(null)); return true; }
+    const root = document.querySelector("[data-app-root]") || document.body, r = root.getBoundingClientRect();
+    const cy = box.top + box.height / 2 - r.top, binCy = r.height - binBottom - 30;
+    setBinFx({ id, kind, phase: "crumple", cy, dy: binCy - cy });
+    at(520, () => { add(); setBinFx(f => f && { ...f, phase: "drop" }); });
+    at(1150, () => setBinFx(f => f && { ...f, phase: "undo" }));
+    at(5500, () => setBinFx(null));
+    return true;
   };
+  const unhideLast = () => {
+    const f = binFx; if (!f) return;
+    binT.current.forEach(clearTimeout); binT.current = [];
+    const back = () => { if (f.kind === "notif") setNotifGone(g => g.filter(x => x !== String(f.id))); else setHidden(h => h.filter(x => x !== f.id)); setBinFx(null); };
+    if (prefersReduced() || f.cy == null) { back(); return; }
+    setBinFx({ ...f, phase: "rise" });
+    binT.current.push(setTimeout(back, 450));
+  };
+  useEffect(() => () => binT.current.forEach(clearTimeout), []);
   const openSaved = () => { if (guest) { needLogin(SAVE_NEEDS_ACCOUNT); return; } setTagFilter(null); setSavedOnly(true); setTab("home"); setView("tab"); };
 
   // Pubblica (o salva in bozza) una notizia in shared/bt-news. Restituisce true se è salvata: solo allora il modulo
@@ -13574,10 +14857,15 @@ function App() {
     else if (k.t === "question") goTab("fanta");
   };
   // Moderazione chat, come nell'app di oggi.
-  const reportMessage = (chatId, m) => {
-    if (!chatMe()) return;
-    withProfile(() => { const u = Account.current(); return Chat.report(chatId, m, { name: u.name, aid: u.aid }).then(() => showToast(CHAT_MSG.reported), () => showToast(CHAT_MSG["report-failed"])); });
+  const reportMessage = (chatId, m) => { if (chatMe()) setReportFor({ chatId, m }); };
+  const sendReport = (why, note) => {
+    const r = reportFor;
+    setReportFor(null);
+    if (!r) return;
+    withProfile(() => { const u = Account.current(); return Chat.report(r.chatId, r.m, { name: u.name, aid: u.aid }, { why, note }).then(() => showToast(CHAT_MSG.reported), () => showToast(CHAT_MSG["report-failed"])); });
   };
+  // 28/12: gli avvisi della moderazione (Chat.notify, li scrive l'admin) a chi ha scritto e a chi ha segnalato.
+  const modNotify = items => { Chat.notify(items).catch(() => showToast("Avviso della moderazione non inviato: riprova")); };
   const blockUser = (m) => {
     Chat.block(m);
     const bl = Chat.blocked();
@@ -13586,17 +14874,32 @@ function App() {
     showToast(`Non vedrai più i messaggi di ${m.from}. Puoi sbloccarlo dal Profilo.`);
   };
   const unblockUser = (entry) => { Chat.unblock(entry); setBlocked(Chat.blocked()); setChatTick(n => n + 1); };
+  useEffect(() => {
+    if (!account || !account.email) return undefined;
+    let off = false;
+    const t = setTimeout(() => {
+      const u = Account.current(), aid = u && u.aid;
+      if (!aid) return;
+      Chat.myNotices(aid).then(list => { if (off) return; const seen = local.get(MOD_SEEN_KEY) || []; setModNotes(list.filter(n => !seen.includes(n.id)).sort((a, b) => (a.t || 0) - (b.t || 0))); }, () => {});
+    }, 4000);
+    return () => { off = true; clearTimeout(t); };
+  }, [account ? account.email : ""]);
   const reloadModeration = () => { Chat.loadReports().then(setReports, () => {}); Chat.loadBanned().then(setBanned, () => {}); };
   const deleteChatMsg = (chatId, msgId) => Chat.deleteMessage(chatId, msgId).then(() => {
+    const msg = (chatMsgs[chatId] || []).find(m => m.id === msgId), reps = reports.filter(r => r.msgId === msgId), r0 = reps[0] || {};
+    modNotify([{ aid: (msg && msg.aid) || r0.aid, kind: "removed", why: (reps.find(r => r.why) || {}).why || "", txt: (msg && msg.text) || r0.text || "" }, ...reps.map(r => ({ aid: r.byAid, kind: "report-removed", txt: r.text }))]);
     setChatMsgs(x => ({ ...x, [chatId]: (x[chatId] || []).filter(m => m.id !== msgId) }));
     setReports(rs => rs.filter(r => r.msgId !== msgId));
     showToast("Messaggio eliminato");
   }, () => showToast(NOT_SAVED));
-  const suspendUser = (who) => Chat.suspend(who).then(() => { reloadModeration(); showToast(`${who.name} non può più scrivere in chat`); }, e => showToast(e && e.code === "no-aid" ? CHAT_MSG["no-aid"] : NOT_SAVED));
+  const suspendUser = (who) => Chat.suspend(who).then(() => { modNotify([{ aid: who.aid, kind: "suspended" }]); reloadModeration(); showToast(`${who.name} non può più scrivere in chat`); }, e => showToast(e && e.code === "no-aid" ? CHAT_MSG["no-aid"] : NOT_SAVED));
   const unsuspendUser = (entry) => Chat.unsuspend(entry).then(reloadModeration, () => showToast(NOT_SAVED));
-  const ignoreReport = (id) => Chat.ignoreReport(id).then(() => setReports(rs => rs.filter(r => r.id !== id)), () => showToast(NOT_SAVED));
+  const ignoreReport = (id) => Chat.ignoreReport(id).then(() => { const r = reports.find(x => x.id === id); if (r) modNotify([{ aid: r.byAid, kind: "report-kept", txt: r.text }]); setReports(rs => rs.filter(x => x.id !== id)); }, () => showToast(NOT_SAVED));
   // Elimina account (richiesto da Google Play): profilo, dati personali, account Authentication e dati del telefono
   // (src/services/account.js). Con la password sbagliata o senza rete lancia l'errore: lo mostra la finestra di conferma.
+  // 27/12 (design "Pagina che finisce nel cestino"): prima confirmDelete (password o Google/GitHub, non cancella niente),
+  // poi la pagina finisce nel cestino e deleteAccount parte solo dopo i 5 secondi con Annulla (src/profilo/Profilo.jsx).
+  const confirmDelete = pw => Account.confirmDelete(pw);
   const deleteAccount = async pw => {
     const em = account ? account.email : null;
     await AppData.flushUserData().catch(() => {});
@@ -13604,7 +14907,7 @@ function App() {
     // durante una nuova conferma dell'accesso): ricreerebbe users/<email> mentre si cancella. Il blocco lo toglie
     // resetUser, oppure subito qui sotto se l'eliminazione non riesce.
     if (em) await AppData.freezeUserData(em);
-    try { await Account.deleteAccount(pw); }
+    try { await Account.deleteAccount(pw, { confirmed: true }); }   // 27/12: la conferma l'ha già fatta confirmDelete
     catch (e) { if (em) AppData.unfreezeUserData(em); throw e; }
     setChatMsgs({}); setChatTick(n => n + 1);   // i suoi messaggi li ha già tolti la pulizia della chat: si rilegge
     resetUser();
@@ -13708,6 +15011,35 @@ function App() {
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       return "web";
     } catch (e) { showToast("Ricevuta non salvata: riprova"); return null; }
+  };
+  // 28/12 (art. 54-bis Codice del consumo): "Recedi dal contratto qui" nel Premium. Il recesso va all'admin come un
+  // feedback (kind "recesso"); la conferma con data e ora resta su questo telefono (WD_KEY) e si vede nel Premium.
+  const doWithdraw = () => {
+    const rec = premium.receipt || {};
+    return Feedback.sendWithdraw({ email: account ? account.email : "", source: premSource || "", plan: premium.plan || "", orderId: rec.orderId || "", price: rec.price || "", since: rec.at || null })
+      .then(fb => { const w = { at: fb.t, id: fb.id }; local.set(WD_KEY, w); return w; });
+  };
+  // 30/12 (GDPR art. 15 e 20): "Scarica i miei dati" in Profilo: un file JSON col profilo e i dati di gioco
+  // (users/<email>) e le preferenze di questo telefono. Messaggi in chat e feedback si chiedono per email.
+  const exportMyData = () => {
+    Account.exportData().then(doc => {
+      const prefs = {};
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^bt_/.test(k) && !/token|pass|auth|fcm/i.test(k)) prefs[k.slice(3)] = localStorage.getItem(k); } } catch (e) { /* niente */ }
+      const text = JSON.stringify({ app: APP_NAME, creato: new Date(nowMs()).toISOString(), nota: "Per i tuoi messaggi in chat e i feedback scrivi a " + CONTACT_EMAIL + ".", account: doc, preferenze_sul_telefono: prefs }, null, 2);
+      const name = "sector4-miei-dati.json";
+      const FS = capPlugin("Filesystem"), SH = capPlugin("Share");
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && FS && FS.writeFile) {
+        FS.writeFile({ path: name, data: text, directory: "CACHE", encoding: "utf8" }).then(
+          r => { if (SH && SH.share) SH.share({ title: "I miei dati", url: r.uri, dialogTitle: "Salva o invia i tuoi dati" }).catch(() => {}); },
+          () => showToast("File non salvato: riprova"));
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast("I tuoi dati sono nel file " + name);
+    }, () => showToast("Dati non scaricati: controlla la connessione e riprova"));
   };
   const saveReceiptPdf = rec => { shareReceipt(rec, { title: "Ricevuta B&T Premium", dialogTitle: "Salva o invia la ricevuta" }); };
   const helpReceipt = rec => {
@@ -13882,7 +15214,10 @@ function App() {
     <div id="phone-shell">
       <div className="shell-in">
         {content}
-        {!termsAccepted && <TermsSheet onAccept={acceptTerms} />}
+        {!termsAccepted && <TermsSheet onAccept={acceptTerms} cookies={cookieNow} />}
+        {cookieBanner && termsAccepted && !splash && <CookieBanner top={(!authed || loginHold) && !guest} onChoose={chooseCookies} onGone={() => setCookieBanner(false)} />}
+        {termsBanner && termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} />}
+        {termsBanner && termsAccepted && !cookieBanner && !splash && !termsOpen && <CookieBanner terms top={(!authed || loginHold) && !guest} onRead={() => setTermsOpen(true)} onChoose={acceptTerms} onGone={() => setTermsBanner(false)} />}
       </div>
       {splash && <SplashScreen holiday={holiday} ready={(sharedReady || bootCache.complete) && account !== undefined} onDone={() => setSplash(false)} />}
     </div>
@@ -13919,7 +15254,27 @@ function App() {
     return () => { alive = false; clearInterval(iv); };
   }, [ytHL]);
   // 8/11 c'erano anche le notizie scritte dall'app coi risultati; 22/11 (Edoardo: "non come news") sono notifiche (resNotifs).
-  const newsAll = articles;
+  // 20/12 (Edoardo: "traduci inizialmente in auto per le Notizie"): con l'app in inglese le notizie si leggono tradotte (le traduce
+  // il server, api/news-translate.js, e le mette in shared/bt-news-en). L'admin continua a vedere e modificare l'italiano (articles).
+  const lang = useLang();
+  const [newsEn, setNewsEn] = useState({});
+  const newsAll = useMemo(() => (lang === "en" ? NewsI18n.apply(articles, newsEn, { now: nowMs(), relTime: (iso, now) => Compat.relTime(iso, now, "en") }) : articles), [lang, articles, newsEn]);
+  useEffect(() => { try { document.documentElement.lang = lang; } catch (e) { /* senza pagina */ } }, [lang]);
+  const loadNewsEn = () => AppData.loadShared(nowMs(), { kinds: ["newsEn"] }).then(r => { if (r && r.fresh && r.fresh.includes("newsEn")) setNewsEn(r.values.newsEn); return r; }, () => null);
+  useEffect(() => { if (lang === "en") loadNewsEn(); }, [lang]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Chi ha l'accesso e vede notizie senza traduzione la chiede al server (al massimo 3 notizie a volta, 4 giri a sessione);
+  // senza esito (ospite, tetto del giorno, nessun fornitore) basta così fino al prossimo avvio.
+  const trTries = useRef(0);
+  const trMissing = useMemo(() => (lang === "en" && account && !guest ? NewsI18n.missing(articles, newsEn).length : 0), [lang, account, guest, articles, newsEn]);
+  useEffect(() => {
+    if (!trMissing || trTries.current >= 4) return undefined;
+    let dead = false;
+    const timer = setTimeout(() => {
+      trTries.current += 1;
+      NewsTr.request().then(r => { if (dead) return null; if (r && r.ok && r.done > 0) return loadNewsEn(); trTries.current = 99; return null; });
+    }, 1500);
+    return () => { dead = true; clearTimeout(timer); };
+  }, [trMissing]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 8/11: prezzi FantaF1 che cambiano da soli dopo ogni GP coi punti veri del weekend (src/logic/fanta-prices.js).
   const latestRaceRound = fantaRounds.reduce((m, r) => (r && r.race && Array.isArray(r.race.order) && r.race.order.length ? Math.max(m, r.round) : m), 0) || null;
   const shownFantaStats = Number.isInteger(fantaStats.asOf) ? FantaPrices.autoPrices(fantaStats, fantaRounds, { asOf: fantaStats.asOf, teamOf: FantaSeason.TEAM_OF }) : fantaStats;
@@ -14649,7 +16004,7 @@ function App() {
     return shell(
       <>
         <LoginScreen key={loginMode} initialMode={loginMode} auth={Account} onHold={setLoginHold} reason={loginReason} onBack={closeLogin}
-          onDone={r => { setGuest(false); setLoginOpen(false); setLoginReason(null); setLoginMode("login"); showToast(r && r.created ? "Account creato" : "Accesso effettuato"); tourAfterSignup(r); }} />
+          onDone={r => { setGuest(false); setLoginOpen(false); setLoginReason(null); setLoginMode("login"); showToast(r && r.created ? tl("login.toastCreated", "Account creato") : tl("login.toastDone", "Accesso effettuato")); tourAfterSignup(r); }} />
         {toast && <div className="toast">{toastBody(toast)}</div>}
       </>
     );
@@ -14764,6 +16119,9 @@ function App() {
   // 6/12 (Edoardo, design "Fine stagione"): stagione finita (3 ore dopo il via dell'ultima gara) coi dati veri: classifica
   // finale (Jolpica), vittorie, podi e pole del campione dai risultati dei weekend, la tua stagione dall'account.
   const osOver = seasonOver(races, nowMs(), raceStartMs);
+  // 30/12: Fanta Oscar per 2 settimane dalla fine della stagione, poi niente. Classifica B&T in RACE a stagione finita.
+  const seasonSlot = Seasonal.resolveSeasonalSlot(nowMs(), { seasonEnd: Seasonal.seasonEndMs(races, raceStartMs), ...Seasonal.SEASONAL, override: Seasonal.devSlotOverride() });
+  const deltaProps = fantaRounds.length && races.length ? { rounds: fantaRounds, season: new Date(raceStartMs(races[0])).getFullYear(), teamOf: FantaSeason.TEAM_OF, tiers: DeltaP.tiersFromStandings(shownStandings && shownStandings.teams), nameOf: id => (driverById(id) || {}).full || null, teamName: id => (teamById(id) || {}).name || id, shortOf: id => (driverById(id) || {}).name || null } : null;
   const fsData = osOver ? fsMemo([races.length, JSON.stringify((shownStandings && shownStandings.drivers || []).slice(0, 3)), (shownStandings && shownStandings.teams || []).length, favDriver, account ? account.aid : "", Object.keys(trophies || {}).length, Object.keys(predAnswers || {}).length].join("|"), () => {
     const guests = (shownStandings && shownStandings.guests) || {};
     const who = id => driverById(id) || guests[id] || null;
@@ -14847,7 +16205,7 @@ function App() {
   else if (view === "admin" && adminUnlocked && Account.isAdmin()) body = <AdminScreen promo={promoDoc} onPromoLoad={() => refreshShared(["promo"])} onPromo={u => commitShared("promo", u)} onMigrateLegacy={() => Account.idToken().then(t => Billing.migrateLegacy(t))} saleCfg={saleCfg} onSale={v => commitShared("sale", () => v).then(ok => { if (ok) showToast(v.on ? "Sconto acceso per tutti" : "Sconto spento"); return ok; })}termCodes={termCodes} onTermCodes={v => commitShared("termCodes", () => v).then(ok => { if (ok) showToast("Codici del terminale salvati"); })} histAuto={histQs.filter(q => q.raceId === (weekendRace(races) || {}).id)} hiddenQs={hiddenQs} onHideQ={(id, hide) => commitShared("flags", latest => { const cur = latest && Array.isArray(latest.hiddenQs) ? latest.hiddenQs : []; return { ...latest, hiddenQs: hide ? [...cur.filter(x => x !== id), id] : cur.filter(x => x !== id) }; }).then(ok => { if (ok) showToast(hide ? "Domanda tolta dal FantaF1 per tutti" : "Domanda rimessa nel FantaF1"); })} flags={flags} onFlags={v => commitShared("flags", () => v).then(ok => { if (ok) showToast(v.pitSwipe ? "Pit Swipe acceso per tutti" : "Pit Swipe spento per tutti"); })} takes={takes} onTakes={v => commitShared("takes", () => v).then(ok => { if (ok) showToast("Opinioni salvate"); })} holidayCfg={holidayCfg} holiday={holiday} onHolidays={v => commitShared("holidays", () => v).then(ok => { if (ok) showToast("Temi delle feste salvati"); })} photos={commonsPhotos} setPhotos={adminSet.commonsPhotos} silly={sillyOfficial} onSilly={officialSeat} highlights={highlights} setHighlights={adminSet.highlights} fantaTips={fantaTips} setFantaTips={adminSet.fantatips} tipsAuto={fantaTipsAuto} tipsRace={fantaRace} tipsDrivers={fantaTipDrivers} onBack={viewBack.admin} onPublish={publishArticle} articles={articles} setArticles={adminSet.articles} fantaStats={shownFantaStats} fantaLatestRound={latestRaceRound} setFantaStats={adminSet.fantaStats} standings={standings} setStandings={adminSet.standings} races={races} setRaces={adminSet.races} extraRaces={racesDoc.extra} setExtraRaces={adminSet.extraRaces} ig={ig} setIg={adminSet.ig} sentNotifs={sentNotifs} onSendNotif={sendNotif} onDeleteNotif={deleteNotif} onToast={showToast} tab={adminTab} setTab={setAdminTab} chats={chats} reports={reports} banned={banned} onDeleteMsg={deleteChatMsg} onSuspend={suspendUser} onUnsuspend={unsuspendUser} onIgnoreReport={ignoreReport} liveProps={liveProps} polls={allPolls} votes={votes} onPollAnswer={setPollAnswer} predictions={predictions} setPredictions={adminSet.predictions} predAnswers={predAnswers} />;
   else if (view === "chatThread" && activeChat) body = <ChatThreadScreen since={chatSince(activeChat && activeChat.id)} chat={activeChat} onBack={viewBack.chatThread} onSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : sendMessage} isPremium={isPremium} blocked={blocked} onReport={guest ? () => needLogin("Per segnalare un messaggio serve un account.") : reportMessage} onBlock={blockUser} onReact={guest ? () => needLogin("Per reagire ai messaggi serve un account.") : reactMessage} trophyList={trophyList} myWon={trophies} pendingLink={pendingLink} onPendingUsed={() => setPendingLink(null)} onOpenLink={openLink} liveRace={races.find(r => r.status === "LIVE") || null} />;
   else if (view === "archivio") body = <Suspense fallback={<LazyWait />}><ArchiveScreen archive={Archive} weekend={BtWeekend} calendar={races} initRound={archiveRound} onBack={() => { setArchiveRound(null); viewBack.archivio(); }} /></Suspense>;
-  else if (view === "oscar" && osOver && fsData && leagueRows.some(l => l.code === oscarCode)) body = <Suspense fallback={<LazyWait full />}><FantaOscarScreen year={fsData.year} league={leagueRows.find(l => l.code === oscarCode)} rounds={fantaRounds} lockOf={fantaLockOf} meAid={account ? account.aid : null} igHandle={ig && ig.handle} onClose={() => setView("tab")} onChat={shareToChat} onToast={showToast} /></Suspense>;
+  else if (view === "oscar" && osOver && seasonSlot === "oscar" && fsData && leagueRows.some(l => l.code === oscarCode)) body = <Suspense fallback={<LazyWait full />}><FantaOscarScreen year={fsData.year} league={leagueRows.find(l => l.code === oscarCode)} rounds={fantaRounds} lockOf={fantaLockOf} meAid={account ? account.aid : null} igHandle={ig && ig.handle} onClose={() => setView("tab")} onChat={shareToChat} onToast={showToast} /></Suspense>;
   else if (view === "stagione" && fsData) body = <Suspense fallback={<LazyWait />}><FineStagioneScreen key={fsPage} data={fsData} page={fsPage} onClose={viewBack.stagione} onWrapped={wrapOk ? () => openWrapped("tab") : null} onGarage={() => { setView("tab"); setTab("garage"); }} onShare={fsData.champ ? () => { const c = fsData.champ, text = `${c.name} è campione del mondo di Formula 1 ${fsData.year}` + (c.margin > 0 && c.secondName ? `, ${c.margin} punti davanti a ${c.secondName}` : "") + ". Su Sector 4: " + SHARE_URL; if (nativeShareKind()) shareNative({ title: "Campione del mondo " + fsData.year, text }, "Condividi"); else showToast(copyText(text) ? "Copiato: incollalo dove vuoi" : "Non riesco a copiarlo"); } : null} /></Suspense>;
   else if (view === "wrapped" && wrapData) body = <Suspense fallback={<LazyWait />}><WrappedScreen w={wrapData} onClose={viewBack.wrapped} onBuzz={() => fx.buzz("light")} backRef={wrapBack} /></Suspense>;
   else if (view === "pole" && poleData) body = <Suspense fallback={<LazyWait />}><PoleScreen data={poleData} grid={poleGrid} title={poleRace ? poleRace.name : ""} intro={poleIntro} onBack={viewBack.pole} onShare={sharePole} onIntroEnd={() => setPoleIntro(false)} /></Suspense>;
@@ -14863,7 +16221,7 @@ function App() {
     mode={swipe.mode || "taste"} onMode={m => { if (!guest && !userDataWait()) setSwipe(s => ({ ...s, mode: m })); }} rain={psRain} onEgg={psEgg} streak={{ n: (swipe.streak || {}).n || 0 }}
     endInfo={psEndInfo} onRemind={!guest && !remAsked && capPlugin("LocalNotifications") ? remindAsk : null} onSaved={() => { setSavedOnly(true); setView("tab"); goTab("home"); }} onShare={psShare} onDuel={!guest ? sendDuel : null} />;
   else if (view === "chats") body = <ChatsView chats={chats} onOpen={openChat} blocked={blocked} onBack={viewBack.chats} unreadOf={(id, ms) => Chat.unread(id, ms)} />;
-  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen onWrapped={wrapOk ? () => openWrapped("profilo") : null} wrappedLabel={wrapEd ? (wrapEd.ed === "st" ? `Il tuo Wrapped ${wrapEd.year}` : "Il tuo Wrapped d'estate") : null} delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
+  else if (view === "profilo") body = <Suspense fallback={<LazyWait />}><ProfiloScreen onExport={exportMyData} onWrapped={wrapOk ? () => openWrapped("profilo") : null} wrappedLabel={wrapEd ? (wrapEd.ed === "st" ? `Il tuo Wrapped ${wrapEd.year}` : "Il tuo Wrapped d'estate") : null} delVia={signInVia} onPcLink={() => { setPcMsg(null); setPcView(pcLink ? "remote" : "intro"); }} pcLinked={!!pcLink} onPromo={() => setPromoOpen(true)}promoUntil={promoMine.until} tv={tvMode} onTv={v => { setTvMode(v); local.set("bt-tv", v); fx.play("tick"); showToast(v ? "Modalità TV: lo schermo resta acceso finché l'app è aperta" : "Modalità TV spenta"); }} onChangelog={changelogGo} onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} ig={ig} onOpenIg={() => openInstagram(ig && ig.handle)} aboutMe={aboutMe} onSaveAboutMe={a => Account.updateAbout(a).catch(e => showToast(e && (e.code === "too-young" || e.code === "not-loaded") ? messageOf(e) : NOT_SAVED))} account={account} onSaveName={n => Account.updateName(n)} isAdmin={Account.isAdmin()} trial={trialActive ? trial : null} trialUsed={!!trial} onBack={viewBack.profilo} onNotifiche={() => setView("notifiche")} onPremium={() => setPremiumOpen(true)} onAdmin={() => guest ? needLogin("Accedi per usare il pannello admin.") : setView(adminUnlocked ? "admin" : "hack")} onHack={() => { setView("hack"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} onLogout={logout} isPremium={isPaid} onAbout={() => setInfoModal({ title: "Info su B&T", body: ABOUT_TEXT, credits: true })} onFeedback={() => setFeedbackOpen(true)} onHelp={() => setInfoModal({ title: "Assistenza", body: HELP_TEXT })} favTeam={favTeam} favDriver={favDriver} onPickTeam={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("team")} onPickDriver={() => guest ? needLogin("Per scegliere scuderia e pilota del cuore serve un account.") : setPicker("driver")} guest={guest} onLogin={() => needLogin(null)} onTerms={() => setTermsOpen(true)} blocked={blocked} onUnblock={unblockUser} onDeleteAccount={deleteAccount} onConfirmDelete={confirmDelete} savedCount={saved.length} onOpenSaved={openSaved} onTheme={() => setThemeOpen(true)} helmet={helmet} onHelmet={() => setHelmetOpen(true)} pubHide={pubHide} onPubHide={v => { if (!userDataWait()) setPubHide(v); }} onGoNotifiche={() => setView("notifiche")} trophies={trophies} trophyProg={trophyProg} trophyList={trophyList}
     onAdPrivacy={Ads.privacyRequired() ? () => Ads.openPrivacy().catch(() => showToast("Le preferenze sulla privacy degli annunci non sono disponibili in questo momento.")) : null}
     sounds={sounds} haptics={haptics} onSounds={v => { if (userDataWait()) return; setSounds(v); fx.setSounds(v); if (v) fx.play("tick"); }} onHaptics={v => { if (userDataWait()) return; setHaptics(v); fx.setHaptics(v); if (v) fx.buzz("light"); }}
     holidays={holidaysOn} onHolidays={v => { if (userDataWait()) return; setHolidaysOn(v); local.set("bt-holidays-on", v); fx.play("tick"); }}
@@ -14874,7 +16232,7 @@ function App() {
   else if (view === "notifiche") body = !netOn
     // 22/11 (Edoardo): senza rete nella pagina Notifiche solo la schermata SENZA RETE
     ? <OfflineScreen news={newsAll} saved={saved} standings={standings} races={races} pitBest={pitBest} onPitResult={t => { if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} onOpenArticle={openArticle} onRetry={() => retryNet()} tryState={offTry} onClose={viewBack.notifiche} />
-    : <NotificheScreen guest={guest} reminders={notifPrefs.reminders !== false} onReminders={guest ? null : v => { if (userDataWait()) return; if (v) remAskRef.current = true; setNotifPrefs(x => ({ ...x, reminders: v })); fx.play("tick"); }}
+    : <NotificheScreen onDelete={guest ? null : hideArticle} guest={guest} reminders={notifPrefs.reminders !== false} onReminders={guest ? null : v => { if (userDataWait()) return; if (v) remAskRef.current = true; setNotifPrefs(x => ({ ...x, reminders: v })); fx.play("tick"); }}
     news={newsOn} onNews={guest ? null : v => {
       if (userDataWait()) return;
       setNotifPrefs(x => ({ ...x, news: v })); fx.play("tick");
@@ -14897,14 +16255,14 @@ function App() {
       </>} ig={ig} highlights={highlights} ytHighlights={ytHighlights} onOpenIg={() => openInstagram(ig && ig.handle)} articles={newsAll} tagFilter={tagFilter} onTag={filterByTag} onClearTag={() => setTagFilter(null)} onOpenArticle={openArticle} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} onLiveTrack={() => setLiveTrackOpen(true)} onGoFanta={() => goTab("fanta")}  saved={saved} onToggleSave={toggleSave} savedOnly={savedOnly} setSavedOnly={setSavedOnly} onOpenCircuit={openCircuit} homePoll={homePoll} homeVote={votes.home || null} onVote={castVote}
       hidden={hidden} onHide={hideArticle} onUnhideAll={() => { if (!userDataWait()) setHidden([]); }} onSwipeSave={saveFromSwipe}
       onRefresh={() => refreshShared(["news", "highlights", "ig", "homePoll"]).catch(() => {})} />;
-    else if (tab === "race") body = <RaceScreen pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={() => setView("ghost")} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
+    else if (tab === "race") body = <RaceScreen seasonDone={osOver} btRank={osOver ? deltaProps : null} pregara={pregara} seasonEnd={fsData && fsData.drivers.length >= 3 ? { d: fsData, onOpen: () => openFs("classifiche") } : null} onSeasonMap={raceWeekendOn ? null : () => setMapSheet({ mode: "stagione" })} onOpenArchive={raceWeekendOn ? null : openArchive} champion={champion} proOk={isPremium} proHint={proHintOf} onProAd={Ads.canReward() ? () => watchAdPro() : null} proBusy={adBusy} onStandingsEnd={isPaid ? null : Ads.standingsEnd} favDriver={favDriver} dotdVote={live ? votesNow.dotd[live.raceId] : null} onDotdVote={(k, id) => live && voteDotd(live.raceId, k, id)} ratings={votesNow.ratings} onRate={rateDriver} onOpenChats={() => setView("chats")} onOpenGhost={id => { setGhostInit(typeof id === "string" ? { s: id } : null); setView("ghost"); }} races={races} standings={shownStandings} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onSelectDriver={setSelectedDriver} live={live} liveSt={liveSt} onExpandMap={() => setLiveTrackOpen(true)} onTelemetry={(carId, lapNo, sector) => proGate("telemetry", () => setTelemetry({ carId, lapNo, sector }))} onOpenCircuit={openCircuit} wxGuess={wxGuess} wxResult={wxResult} onGuessWeather={guessWeather} onLapTimes={id => proGate("laps", () => setLapList(id))} onSecondScreen={() => setSsOpen(true)} lastRace={lastRace} of1={of1} onOf1Refresh={() => of1TickRef.current && of1TickRef.current(true)} of1Sessions={of1Sessions}
       onOf1Pick={key => { of1PickRef.current = key === of1Sessions.latest ? null : key; setOf1Sessions(x => ({ ...x, shown: key })); if (of1TickRef.current) of1TickRef.current(true); }}
       sessionNote={of1Live && of1Live.raw && !of1Live.raw.laps.length && of1Live.raw.session_result.length ? "I tempi giro per giro non sono ancora su OpenF1 (arrivano qualche ora dopo la fine): intanto la classifica con il miglior giro di ognuno." : null} replay={replayCtl}
       pitWall={pitWall} pitPlays={pitPlays} onPitSave={savePit} onSharePit={(label, box, red, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: "Muretto dei tifosi", su: label, ln: [box && box.total ? `${box.right} scelte giuste su ${box.total} a Box o fuori` : null, red && red.diff != null ? `Rossa di ${red.mins} min: sbagliato di ${red.diff}` : null].filter(Boolean) })} trophies={trophiesOff ? null : gpTrophies} onHideTrophies={() => { setTrophiesOn(false); showToast("B&T Trophies nascosti: li riaccendi da Profilo, Personalizza l'app"); }} startGrid={startGrid && startGrid.key === gridKey ? startGrid.rows : null} pole={poleData} poleGrid={poleGrid} onPoleIntro={() => openPole(true)} onReplayAt={replayAt} onShareTrophy={(it, raceName, circuitId) => shareToChat({ t: "race", id: circuitId || undefined, ti: `B&T Trophy: ${it.name}`, su: `${it.who} · ${it.stat}`, ln: [it.text] })} />;
     else if (tab === "garage") body = <Suspense fallback={<LazyWait />}><GarageScreen openGame={garageGame} onGameOpened={() => setGarageGame(null)} races={races} pitBest={pitBest} onPitResult={t => {
       if (activeDuel && myAid) { const id = activeDuel; setActiveDuel(null); Duels.reply({ id, aid: myAid, time: t }).then(item => { setDuelsArr(a => [...a, item]); showToast("Sfida giocata: risultato in Home"); }, () => showToast("Risposta alla sfida non inviata")); }
       if (!userDataWait()) { setPitBest(b => b == null || t < b ? t : b); psBump("pit"); } }} sillyPreds={sillyPreds} onPredict={predictSeat} sillyOfficial={sillyOfficial} live={live} stratPreds={stratPreds} league={(leagues || [])[0] || null} onStrat={(id, st) => { if (!userDataWait()) setStratPreds(x => ({ ...x, [id]: { stints: st, at: nowMs() } })); }} bluffTags={bluffNow} onBluffRefresh={loadBluffTags} /></Suspense>;
-    else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen tips={fantaTipsShown} focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} /></Suspense>;
+    else if (tab === "fanta") body = <Suspense fallback={<LazyWait />}><FantaScreen tips={fantaTipsShown} focusLeague={fantaFocus} onInvite={l => nfcInviteFrom(leagues.find(x => x.code === l.code) || l)} onJoinTap={v => nfcOpen(v)} standings={shownStandings} squad={squad} setSquad={setSquad} base={squadBase} freeTransfers={freeTransfers} budget={FANTA_BUDGET} listing={fantaStats} stats={shownFantaStats} race={fantaRace} lock={teamLockInfo} weekends={fantaLive} isPremium={isPremium} onPremium={() => setPremiumOpen(true)} onToast={showToast} bonus={bonus} leagues={leagueRows} elo={fantaElo} seasonPts={fantaSeason.total} realWeek={fantaRace ? fantaSeason.rounds.find(r => r.round === fantaRace.round) || null : null} meAid={account ? account.aid : null} onCreateLeague={createLeague} onJoinLeague={joinLeague} onLeaveLeague={leaveLeague} onRenameLeague={renameLeague} needAccount={needAccount} predictions={predictionsOpen} predAnswers={predAnswers} predLockOf={predLockOf} onAnswerPrediction={answerPrediction} raceNameOf={round => { const r = races.find(x => x.round === round); return r ? r.name : ""; }} oscar={osOver && fsData ? { year: fsData.year, rounds: fantaRounds, lockOf: fantaLockOf } : null} onOscar={code => { setOscarCode(code); setView("oscar"); }} seasonSlot={seasonSlot} /></Suspense>;
     return body;
   }
 
@@ -14921,6 +16279,7 @@ function App() {
   };
   const showTopHeader = view === "tab" && !offMode;
   const showBottomNav = view === "tab" && !offMode;
+  const binBottom = showBottomNav && adH > 0 ? 104 + adH + AD_GAP : 104;   // 27/12: il cestino delle notizie, dove stanno gli avvisi
   // 13/12: menù della pressione lunga sulle schede. Ogni riga è una scorciatoia a una cosa che la pagina ha già: o apre
   // la stessa pagina dell'App (stessi controlli di Premium e di accesso), o tocca lo stesso bottone che c'è nella
   // scheda (stessi blocchi di prima), aspettando che la scheda sia montata.
@@ -14963,7 +16322,7 @@ function App() {
     if (id === "fanta") {
       const t = (rid, label, icon, k) => R(rid, label, icon, () => menuGo("fanta", [{ sel: `[data-fanta-tab="${k}"]` }]));
       const rows = [t("squadra", "La mia squadra", "helmet", "squadra"), t("pron", "Pronostici", "poll", "pron"), t("leghe", "Leghe", "group", "leghe")];
-      if (osOver && fsData && leagues.length) rows.push(R("oscar", "Fanta Oscar", "star", () => menuGo("fanta", [{ sel: '[data-fanta-tab="leghe"]' }, { sel: "[data-oscar-entry]" }])));
+      if (osOver && seasonSlot === "oscar" && fsData && leagues.length) rows.push(R("oscar", "Fanta Oscar", "star", () => menuGo("fanta", [{ sel: '[data-fanta-tab="leghe"]' }, { sel: "[data-oscar-entry]" }])));
       rows.push(enzo(() => enzoOpen(!guest && squad && [...(squad.drivers || []), ...(squad.teams || [])].some(Boolean) ? { attach: "squad" } : null)));
       rows.push(R("nuova-lega", "Nuova lega", null, () => menuGo("fanta", [{ sel: '[data-fanta-tab="leghe"]' }, { sel: "[data-league-new]" }]), { plus: true, lock: !isPremium }));
       return { title: "Fanta", rows };
@@ -14995,7 +16354,7 @@ function App() {
   };
 
   return shell(
-      <div data-bg={pageBg || undefined} data-retro={unlocks.includes("retro") ? "" : undefined} data-pro={isPremium ? "on" : "off"} style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative", background: pageBg && PAGE_BG[pageBg] ? PAGE_BG[pageBg] : undefined, transition: "background .3s" }}>
+      <div data-app-root="" data-bg={pageBg || undefined} data-retro={unlocks.includes("retro") ? "" : undefined} data-pro={isPremium ? "on" : "off"} style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative", background: pageBg && PAGE_BG[pageBg] ? PAGE_BG[pageBg] : undefined, transition: "background .3s" }}>
         {showTopHeader && <TopHeader onLaunch={ok => { if (ok) { setLaunchFx(nowMs()); setTimeout(() => setLaunchFx(0), 800); psEgg("launch"); } else showToast("Anti-stallo: tieni premuto il logo per 3 secondi"); }} trialDays={trialActive ? trialDaysLeft(trial) : 0} isPremium={isPaid} unread={unreadCount} onPremium={() => setPremiumOpen(true)} onBell={() => setView("notifiche")} onProfile={() => { setView("profilo"); if (account && Account.refreshAdmin) Account.refreshAdmin().catch(() => {}); }} helmet={helmet} onTrack={isDemoLive(live) || !!sessionNow(realLiveRace, nowMs())} onLogoEgg={() => setEggFound(true)} holiday={holiday} />}
         {showTopHeader && offline && <div role="status" data-offline="" style={{ margin: "-6px 16px 10px", padding: "8px 12px", borderRadius: 10, background: "rgba(231,179,76,.12)", border: "1px solid rgba(231,179,76,.35)", fontFamily: F_BODY, fontSize: 12, color: C.text, lineHeight: 1.4, flexShrink: 0 }}>{OFFLINE_LINE} <button type="button" className="press" data-offline-open="" onClick={() => { setOffPick(true); setOffTry("idle"); fx.play("tick"); }} style={{ padding: "6px 0", minHeight: 32, background: "none", border: "none", fontFamily: F_BODY, fontWeight: 700, fontSize: 12, color: C.gold, textDecoration: "underline" }}>Cosa puoi fare senza rete</button></div>}
         <div ref={swipeBoxRef} data-tab-swipe={showBottomNav ? "" : undefined} className={launchFx ? "ps-launch-zoom" : undefined} style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}
@@ -15038,9 +16397,9 @@ function App() {
         {premiumOpen && <PremiumFlow now={nowMs()} isPaid={isPaid} source={premSource} trial={trial} trialUsed={!!trial} prices={premPrices} plan={plan} setPlan={setPlan}
           payVia={Billing.where() || "play"} sale={premSale} onTrial={doTrial} onSubscribe={doSubscribe} onAdPro={Ads.canReward() ? () => watchAdPro() : null} adBusy={adBusy} adPro={adPro}
           trophyHave={premTrophies.have} trophyNeed={premTrophies.need} trophyMissing={premTrophies.missing} trophyCount={premTrophies.won} nextRace={premNext.race} racesLeft={premNext.left}
-          receipt={premium.receipt || null} memberPlan={premium.plan || null} onSavePdf={saveReceiptPdf} onHelp={helpReceipt} supportEmail={CONTACT_EMAIL} onManage={Billing.where() === "play" ? () => Billing.manage() : null}
+          receipt={premium.receipt || null} memberPlan={premium.plan || null} onSavePdf={saveReceiptPdf} onWithdraw={account && (premSource === "play" || premSource === "stripe") ? doWithdraw : null} withdrawn={local.get(WD_KEY) || null} onHelp={helpReceipt} supportEmail={CONTACT_EMAIL} onManage={Billing.where() === "play" ? () => Billing.manage() : null}
           onCoffee={Billing.where() ? buyCoffee : null} coffeePrice={playPrices.coffee || null} onGoRace={() => { closePremium(); goTab("race"); }} onClose={closePremium} />}
-        {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} />}
+        {selectedDriver && <DriverDetailModal driver={selectedDriver} lastRace={lastRace} races={races} onClose={() => setSelectedDriver(null)} onReplayLast={replayLastRace} />}
         {liveTrackOpen && <LiveMapView race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} onClose={() => setLiveTrackOpen(false)} />}
         {ssOpen && <Suspense fallback={<LazyWait full />}><SecondScreen chat={chats.find(c => c.id === "generale")} blocked={blocked} onChatSend={guest ? () => needLogin("Per scrivere in chat serve un account.") : t => sendMessage("generale", t)} race={live ? races.find(r => r.id === live.raceId) : weekendRace(races)} live={live} st={liveSt} standings={shownStandings} layout={ssLayout} setLayout={setSsLayout} prefs={ssPrefs} setPrefs={setSsPrefs} vote={live ? votesNow.dotd[live.raceId] || {} : {}} onVote={(k, id) => live && voteDotd(live.raceId, k, id)} notice={notice} onCloseNotice={nextNotice} onClose={() => setSsOpen(false)} /></Suspense>}
         {ssOpen && !proHas("ss") && <SsFrost busy={adBusy} hint={proHintOf("ss")} trialFree={!trial} onAd={Ads.canReward() ? () => watchAdPro() : null} onPremium={() => { setSsOpen(false); setPremiumOpen(true); }} onClose={() => setSsOpen(false)} />}
@@ -15070,9 +16429,14 @@ function App() {
         {flash && <FlashSpot key={flash.n} sel={flash.sel} accent={C.accent} onDone={() => setFlash(null)} />}
         {duoOn && <DuoGuide steps={NOVITA_DUO} accent={C.accent} useBack={useBack} onGo={tourGo} onDone={duoDone} />}
         {tourOn && (guest || !!account) && <AppGuide steps={APP_TOUR} where={view + ":" + tab} useBack={useBack} onGo={tourGo} onDone={tourDone} onRegister={guest ? () => { tourDone(); setLoginReason(null); setLoginMode("register"); setLoginOpen(true); } : null} />}
-        {termsAccepted && termsOpen && <TermsSheet review onClose={() => setTermsOpen(false)} />}
+        {reportFor && <ReportSheet m={reportFor.m} onSend={sendReport} onClose={() => setReportFor(null)} />}
+        {modNotes.length > 0 && !reportFor && termsAccepted && <ModNoticeSheet n={modNotes[0]} onClose={() => setModNotes(ns => { const [n, ...rest] = ns; if (n) local.set(MOD_SEEN_KEY, [...(local.get(MOD_SEEN_KEY) || []), n.id].slice(-200)); return rest; })} />}
+        {termsAccepted && termsOpen && !termsBanner && <TermsSheet review onClose={() => setTermsOpen(false)} cookies={cookieNow} onCookies={() => setCookieBanner(true)} />}
         {feedbackOpen && <FeedbackModal isAdmin={!!account && Account.isAdmin()} email={account ? account.email : ""} kind0={feedbackOpen === "ask" ? "complimento" : "idea"} onClose={() => setFeedbackOpen(false)} onSend={sendFeedback} />}
         {toast && <div className="toast" role="status" style={showBottomNav && adH > 0 ? { bottom: 104 + adH + AD_GAP } : undefined}>{toastBody(toast)}</div>}
+        {/* 27/12: spina della rete (senza rete e quando torna), dove compaiono gli avvisi; non si tocca */}
+        <NetPlug bottom={showBottomNav ? 104 + (adH > 0 ? adH + AD_GAP : 0) : "calc(24px + env(safe-area-inset-bottom, 0px))"} />
+        {binFx && <NewsBinFx fx={binFx} bottom={binBottom} onUndo={unhideLast} />}
         {notice && !ssOpen && <LiveNotice n={notice} onClose={nextNotice} />}
         {trophyNotice && <TrophyNotice n={trophyNotice} />}
         {dropN && view !== "notifiche" && <DropNotice key={dropN.id} n={dropN} onClose={() => setDropN(null)} onOpen={() => { setDropN(null); setView("notifiche"); }} />}

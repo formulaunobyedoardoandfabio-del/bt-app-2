@@ -3,7 +3,7 @@
 const assert = require('assert');
 const { setupWindow } = require('./node-window');
 const F = require('../../src/services/firebase');
-const { createAccount, MESSAGES, messageOf, pwStrength } = require('../../src/services/account');
+const { createAccount, MESSAGES, messageOf, pwStrength, pwScore, strongPw } = require('../../src/services/account');
 
 let pass = 0, fail = 0;
 const tests = [];
@@ -100,6 +100,10 @@ t('registrazione: About you salvato, niente pw, password robusta (8 caratteri, l
   assert.strictEqual(MESSAGES.weak, 'La password deve avere almeno 8 caratteri, con lettere e numeri');
   for (const pw of ['abcdefgh', '12345678', 'abc1234']) await assert.rejects(A.register({ name: 'F', email: 'w@b.it', pw, pw2: pw, about: {}, adult: true }), e => e.code === 'weak', pw);
   assert.deepStrictEqual(['', 'abc', 'abcdefgh', 'abcdef12', 'Abcdef12!x'].map(pwStrength), [0, 1, 1, 2, 3]);
+  // 27/12: le 4 barre (pwScore): 0 meno di 8 caratteri, 1 senza lettere e numeri, 2 la regola, 3 e 4 con gli extra
+  const SC = ['', 'abc1234', 'abcdefgh', '12345678', 'abcdef12', 'Abcdef12', 'abcdef12!', 'abcdefgh1234', 'Abcdef12!x', 'Abcdefgh1234', 'Abcdefgh123!'];
+  assert.deepStrictEqual(SC.map(pwScore), [0, 0, 1, 1, 2, 3, 3, 3, 4, 4, 4]);
+  SC.forEach(pw => assert.strictEqual(pwScore(pw) >= 2, strongPw(pw), 'le barre seguono la regola vera: ' + pw));
   assert.strictEqual(MESSAGES.exists, 'Email già registrata');
   assert.strictEqual(MESSAGES.mismatch, 'Le password non coincidono');
 });

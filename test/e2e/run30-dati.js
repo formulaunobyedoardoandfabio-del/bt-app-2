@@ -1,6 +1,6 @@
 // Task 6: notizie, gare, classifiche, notifiche e preferenze salvate su Firebase nei formati di oggi.
 // Uso: node test/build-test.js && node test/e2e/run30-dati.js [filtro]
-const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run } = require('./helpers');
+const { open, w, text, tapText, tapSel, goTab, login, openAdmin, assert, run, longBody, fillBody, MY_PROFILE } = require('./helpers');
 
 const WELCOME = "Vi presentiamo l'app B&T!!";
 const NOT_SAVED = 'Non salvato: controlla la connessione e riprova.';
@@ -9,11 +9,12 @@ const toast = p => p.evaluate(() => { const t = document.querySelector('.toast')
 const value = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.value : null; }, sel);
 // Riaprendo l'app la sessione resta (Firebase Authentication, Task 7): non serve rifare l'accesso.
 async function reloadApp(p) { await p.reload(); await w(p, 1000); }
+const TWO_PARAGRAPHS = 'Primo paragrafo.\n\nSecondo paragrafo.';
 async function publish(p, title) {
   await openAdmin(p, 'NEWS');
   await p.fill('#adTitle', title);
   await p.fill('#adSub', 'Giro perfetto sotto le luci di Marina Bay');
-  await p.fill('#adText', 'Primo paragrafo.\n\nSecondo paragrafo.');
+  await fillBody(p, TWO_PARAGRAPHS);
   await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
 }
 
@@ -28,7 +29,7 @@ run({
     assert(/Leclerc in pole a Singapore/.test(home), 'dopo PUBBLICA la notizia non è in Home');
     const n = news[0];
     assert(n.title === 'Leclerc in pole a Singapore' && n.summary === 'Giro perfetto sotto le luci di Marina Bay' && n.category === 'NEWS' && n.author === 'Team B&T', 'campi di oggi: ' + JSON.stringify(n).slice(0, 300));
-    assert(n.content === 'Primo paragrafo.\n\nSecondo paragrafo.' && n.published === true && typeof n.id === 'string' && n.image === '', 'contenuto, pubblicato, id e foto: ' + JSON.stringify(n).slice(0, 300));
+    assert(n.content === longBody(TWO_PARAGRAPHS) && n.published === true && typeof n.id === 'string' && n.image === '', 'contenuto, pubblicato, id e foto: ' + JSON.stringify(n).slice(0, 300));
     assert(!isNaN(Date.parse(n.date)), 'data della notizia: ' + n.date);
     assert(news.some(x => x.title === WELCOME), 'la notizia di benvenuto deve restare in bt-news');
     assert(/Leclerc in pole a Singapore/.test(after) && after.includes(WELCOME), 'dopo aver ricaricato la notizia non c\'è più');
@@ -62,7 +63,7 @@ run({
     await login(p);
     const back = await p.evaluate(t => !!document.querySelector(`[aria-label="Togli dai preferiti: ${t}"]`), WELCOME);
     await tapSel(p, '[aria-label="Profilo"]'); await w(p);
-    await tapText(p, 'Profilo pubblico'); await w(p, 400);   // 14/11: dall'8/11 i preferiti stanno in "Profilo pubblico"
+    await tapSel(p, MY_PROFILE); await w(p, 400);   // 14/11: dall'8/11 i preferiti stanno in "Profilo pubblico"
     const prof = await text(p); await ctx.close();
     assert(user && user.app2 && Array.isArray(user.app2.saved) && user.app2.saved.length === 1, 'users/a@b.it.app2: ' + JSON.stringify(user && user.app2));
     assert(user.name === 'Tester', 'l\'account ha perso i suoi campi: ' + JSON.stringify(user));
@@ -76,6 +77,7 @@ run({
     await openAdmin(p, 'NEWS');
     await p.evaluate(() => { window.firebase.__fake.failWrites = true; });
     await p.fill('#adTitle', 'Notizia che non parte');
+    await fillBody(p, 'Testo della notizia.');
     await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 500);
     const msg = await toast(p);
     const kept = await value(p, '#adTitle');

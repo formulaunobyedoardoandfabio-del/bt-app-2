@@ -11,6 +11,32 @@ Progetto: `docs/superpowers/specs/2026-10-11-tappa3-grafica-design.md` (G01-G31,
 Piano (20 task): `docs/superpowers/plans/2026-10-17-tappa3-grafica.md`.
 
 ## State
+- 30/12 notte (dopo le 19): (1) notifiche eliminabili con swipe a sinistra come le notizie nascoste: componente
+  SwipeAway sopra NotificheScreen, id salvati sul telefono in localStorage "bt-notif-gone" (max 300), stesso cestino
+  NewsBinFx con "Notifica eliminata · Annulla" (hideArticle ora ha kind "news"/"notif"); (2) BottomNav: il pallino
+  della scheda attiva si trascina (dopo 12 px, --nav-drag) e al rilascio cambia scheda, senza aprire il menù;
+  (3) tocco più facile: TAP_SLOP 12 px globale (installTapSlop, un clic nel vuoto a meno di 12 px da un bottone vale
+  per il bottone) e .press che si schiaccia di più (scale .95, ritorno a molla). Prova nuova run175-gesti 3/0
+  (pallino, tocco vicino, notifiche + Annulla + riavvio); run66 aggiornato alla direzione nuova dello swipe delle
+  notizie (sinistra nasconde, destra salva) 8/0. Novità con 3 voci nuove. Verificato anche: run136 5/0, run121 2/0,
+  run99 6/0, run56 3/0, run168 10/0, run62 3/0, run114 3/0, run159 4/0, run169 6/0, run173 3/0, unit lang 10/0.
+  NOTA: test/unit/weekend.test.js "Messico FP2" fallisce già prima di questo lavoro: l'aggiornamento automatico dei
+  dati (public/data/f1/weekend.json, "Dati F1 aggiornati da TracingInsights") non ha più la sessione FP2 di mx-1962.
+  Da sistemare a parte (fixture fissa per la prova), non toccato.
+- 30/12 sera (dopo il logo): fatte e pubblicate anche Qualifiche, Overtake Masters, Last Lap Heroes, Giant Killers,
+  Underdog, Rain Masters, Tire Whisperers, Sandwich (al posto di Coppie perfette); dati gara per gara da
+  /api/race-stats (api/_lib/race-stats.js, Jolpica + OpenF1, cache 30 giorni; dopo ogni pubblicazione si riscalda con
+  tools/warm-race-stats.sh). Manca solo Pit Stop Kings. Swipe delle notizie invertito, "Rivedi" della scheda pilota
+  apre il replay dell'ultima gara già in riproduzione.
+- 30/12 sera: logo B&T bianco (BT_LOGO_W, base64 44x48, 18 px a schermo, ombra sottile per i temi chiari) al posto
+  della scritta "B&T" nella scelta Mondiale (aria-label "Classifica B&T"); run173 3/0 controlla il logo.
+  Fatte dopo: Classifica della costanza e Coppie perfette (D.consistency, D.partnership; riquadri data-dp-cons e
+  data-dp-pairs sotto il grafico), con prova unitaria e run173. NON fatte (budget): qualifiche, Overtake/Rain Masters,
+  Underdog, Pit Stop Kings, Last Lap Heroes, Tire Whisperers, Giant Killers. Prima di farle: verificare
+  quali dati veri OpenF1/FastF1 danno per ciascuna (pioggia, stint, pit, posizioni giro per giro).
+- 30/12 pomeriggio: Novità del Profilo (CHANGELOG in App.jsx) rifatte con le funzioni dal 19/12 al 30/12, tolte le
+  vecchie di novembre. run121 usa le voci nuove (Scarica i miei dati, Recesso dal Premium). Verificato: run121 2/0,
+  run116 4/0, run101 2/0, check e sem puliti. Il copione di Dot ed Enzo (bottone Novità in Home) non è stato toccato.
 - Done: Task 1-19 (commit 4fd7f86 … Task 19): colori e rosso LED, suoni e vibrazioni, icone Tabler e testi,
   avvio Pit Exit Launch, partenza abortita e cordoli, filtri a gomma e Pit Lane, swipe sulle notizie, barra ERS e
   Team Radio, tira giù per aggiornare, casco del profilo, contachilometri e manettino, Centro Notifiche e interruttori
@@ -2456,11 +2482,146 @@ Verified: `node test/unit/reminders-daily.test.js && node test/unit/push-api.tes
 - Da configurare: niente. `tools/disegni2jsx.py` genera ancora le vecchie schede se rieseguito: non rilanciarlo.
 - Verified: `node test/build-test.js && JOBS=2 bash test/logs/run-some.sh run89-accesso run157-enzo run155-completa-iscrizione run13 run85-duolingo run102-premium run142-google-github run31-account`
 
+## 20/12: Login/Registrazione, pagina articolo e Notizie anche in inglese (lingua dal telefono)
+Richiesta di Edoardo: "traduci inizialmente in auto per le Notizie e per la schermata Login SignUp". Tutto il resto dell'app resta in italiano di proposito (prossimo passo, se lo chiede: Home, Profilo, Fanta... un pezzo alla volta).
+- Lingua: `src/logic/lang.js` (`Lang`, `tl("chiave", "testo italiano", { segnaposto })`, `useLang()` in App.jsx). Scelta: `bt-lang-pref` = "it" | "en" (salvata dal tasto IT/EN del Login); senza scelta vale la lingua del telefono: basta una lingua italiana nell'elenco per l'italiano, altre lingue → inglese, senza elenco → italiano. `html lang` segue.
+- Testi inglesi: `src/logic/i18n-en.js` (`STR` per chiave, `TEXT` per i motivi sopra il Login, `CATS` GARA→RACE e ANALISI→ANALYSIS, mesi, giorni). Il testo italiano resta nel codice vicino alla chiave. `test/unit/lang.test.js` fallisce se un `tl("chiave"…)` dell'app o un messaggio di `account.js` o un `needLogin("…")` non ha l'inglese. Chiavi composte a mano: `fan.<id>`, `acc.<codice>`, `pw.weak|good|strong`.
+- Login: tutta `LoginScreen` (+ campi della data di nascita, manettino "anni da tifoso", scelta del tifoso, forza password, occhio, partenza abortita) e i messaggi degli account (`ACCOUNT_MSG`/`messageOf` tradotti con `errText`). Manettino e scelta del tifoso sono in inglese solo nel Login (`i18n` prop): il Profilo li usa ancora in italiano. Tasto IT/EN: fisso in alto a destra nella vista di partenza, nella prima riga nei moduli (così non copre i campi quando scorri). Cambiando lingua il Login non perde quello che hai scritto.
+- Pagina dell'articolo (`ArticleScreen`) e etichette delle schede notizia (GARA→RACE): in inglese. Il glossario (italiano) non si sottolinea sul testo tradotto.
+- Notizie: l'app legge `shared/bt-news-en` (contenuto lazy `newsEn` di appdata, `{ items: { <id>: { h, title, excerpt, body } }, at }`, nessuna regola Firestore nuova: `shared/*` si legge già). `h` = impronta FNV-1a del testo italiano (`src/logic/news-i18n.js`, `hashOf`): se l'admin cambia la notizia la traduzione vecchia non si vede più e si rifà. `newsAll` = `NewsI18n.apply(articles, newsEn)` con l'app in inglese (anche il tempo: "2 h ago"); `articles` (originale) lo usa solo il Pannello Admin, che resta in italiano.
+- Traduzione: `api/news-translate.js` (POST col gettone dell'accesso). Il server legge da solo `shared/bt-news`, traduce le notizie pubblicate più nuove senza traduzione (3 a chiamata, la più nuova per prima, mai testo dal telefono) e le salva dopo ognuna in `shared/bt-news-en`. Usa SOLO Groq e Cloudflare (le stesse chiavi di Enzo: niente Gemini per l'età, niente OpenAI per i costi). Controllo della risposta: tre blocchi `###TITLE/SUMMARY/BODY`, lunghezza ragionevole, non rimasta italiana, niente rifiuti; se non va, prova il modello/fornitore dopo; mai salvata una traduzione sbagliata. Limiti: 30 chiamate/giorno per account, 150 notizie/giorno (variabile `NEWS_TR_DAILY_MAX`, 0 = spento). Un'app in inglese con l'accesso chiede la traduzione 1,5 s dopo aver visto notizie senza traduzione (al massimo 4 giri a sessione; fermo al primo "niente fatto"); gli ospiti leggono solo quello che c'è già.
+- Edoardo non deve configurare niente: le chiavi Groq e Cloudflare (con `CLOUDFLARE_ACCOUNT_ID`) sono già su Vercel per Enzo. Se mancano, le Notizie restano in italiano (il server risponde "none"; da admin in app si vede `diag`).
+- Limiti noti: notizie oltre 8000 caratteri o oltre le 40 più nuove restano in italiano; la prima notizia di benvenuto di serie (`D_NEWS`, finché l'admin non salva `bt-news`) non si traduce; le notifiche dei risultati e la Home restano in italiano; segnaposto "Almeno 6 caratteri" nella registrazione (le regole vere chiedono 8 con lettere e numeri, `account.js`): problema già presente, non toccato.
+- Prove: `test/unit/lang.test.js` (9), `test/unit/news-translate-api.test.js` (19: logica, server con fornitori e Firestore finti, servizio dell'app, appdata), `test/e2e/run162-lingua-login-notizie.js` (11). `test/e2e/helpers.js`: ogni contesto parte con `bt-lang-pref = "it"` (il browser delle prove è "en-US"), ma non dopo un ricarico con il localStorage perso (BTKEEP), altrimenti la sessione si perdeva (prima versione rompeva revisione-b, run107, run109, run111, run66).
+- Prova completa (JOBS=2 test/all.sh): rosse solo prove già rosse sulla base b4ace36 (verificate lì: run105-accesso-svelto, run118-giro-tocchi, run148-lettera; note: run9, run11, run33, run80, weekend.test, run103, run134, run146, run50, run76, run79, run97, smoke).
+- Verified: `node test/build-test.js && node test/unit/lang.test.js && node test/unit/news-translate-api.test.js && JOBS=2 bash test/logs/run-some.sh run162-lingua-login-notizie run89-accesso run155-completa-iscrizione run31-account run142-google-github revisione-b run107-fluidita`
 
-## Sector 4 Agent Lab gratuito (25/12)
-- Aggiunto `tools/sector4-agent-lab.js`: genera 100 personas simulate in 4 gruppi da 25, valutazione euristica da segnali statici, inventario dei test e rapporto Markdown in `test/logs/sector4-agent-lab-report.md` (cartella ignorata da Git).
-- Opzioni: nessuna (solo analisi statica), `--unit` (test unitari in sequenza), `--browser` (build pagina locale + piccolo gruppo E2E Playwright in sequenza, solo se TypeScript/Playwright/Chromium sono già installati).
-- Aggiunta guida `docs/sector4-agent-lab/README.md`.
-- Nessuna dipendenza aggiunta, nessuna API AI, nessuna chiamata di rete nel runner, nessun emulatore, nessuna build Android. Le personas sono simulate e non sostituiscono utenti umani.
-- Disattivato il trigger push del workflow Android e impostato il job su `if: false`, così il branch non avvia build/emulatori. Non lanciare manualmente workflow.
-- Verifica locale non eseguita in questa sessione: l'ambiente GitHub remoto è stato usato solo per aggiornare il branch. Nessun workflow di test è stato avviato intenzionalmente.
+## 20/12: Pit Stop Challenge in una schermata, senza scorrere
+Richiesta di Edoardo: "nella sezione Pit Stop Challenge non devi scorrere fino in fondo e poi tornare su per iniziare e vedere il risultato". Sul telefono il gioco scorreva ancora (la macchina aveva `minHeight: 230`, la colonna era `scrollcol` e il risultato entrava sopra la macchina spingendola giù di 115 px).
+- `PitStopGame` (src/App.jsx) rifatto in tre righe che non scorrono mai (radice `height: 100%`, `overflow: hidden`, niente `scrollcol`): intestazione compatta (indietro 44x44, "PIT STOP CHALLENGE", "Obiettivo: sotto i 2,0 s", tasto "Come si gioca" 44x44 `data-pit-help`); riga dei comandi `data-pit-controls` (3 luci con `data-on` e un puntino bianco quando sono accese, cronometro, tasto `data-pit-start` `data-primary` che dice lo stato: INIZIA / ASPETTA IL VIA / VIA! / RIPROVA); pista `data-pit-stage` che prende lo spazio che resta.
+- La macchina si misura solo dalla pista (`ResizeObserver`), mai dalla fase: non si sposta né cambia misura tra semaforo, via, fine e RIPROVA. Se la pista è più larga che alta la macchina si disegna in orizzontale (muso a destra, `data-pit-orient="h"`), altrimenti verticale come prima (`"v"`); i cartellini "1 · SVITA" restano dritti. Ruote sempre almeno 44x44 px.
+- Risultato (`data-pit-result`, `data-pit-time`, `data-pit-best` come prima) è un riquadro sopra la macchina (che si scurisce a 0,35), con dissolvenza di 200 ms (opacity e transform, classe `.pit-fade` in App.css, ferma con "Rimuovi animazioni"). Il paragrafo delle regole sotto la macchina non c'è più: in READY un suggerimento sopra la macchina ("Tocca ogni ruota 4 volte: ..."), che non prende i tocchi; le regole intere nel foglio "Come si gioca" (finestra modale: X 44x44, Esc, tocco fuori e tasto indietro del telefono con `useBack`; spento durante semaforo e via).
+- Testi del Pit Stop con `tl("pit.…")` e l'inglese in `src/logic/i18n-en.js` (43 chiavi): con il telefono in inglese START / WAIT FOR GO / GO! / RETRY, "2.08 seconds", decimali col punto. Lettore dello schermo: regione `data-pit-live` ("Aspetta il via", "Via!", "Finito: 2,08 secondi, OTTIMO PIT STOP") e il nome di ogni ruota col prossimo passo.
+- Logica del gioco (`BtLogic.pit*`), tempi del semaforo, suoni, record e `GameHeader` (usato dagli altri giochi) non cambiano.
+- Misurato (run163): a 360x480 il gioco ha 326 px e ci sta tutto (intestazione 46, comandi 62, pista 336x196, macchina orizzontale 323x196, ruote 77x52); nessuno scorrimento in nessuna fase su 7 misure del contratto, 20 misure della griglia 320/360/390/412 x 480/540/640/740/844 e senza rete.
+- Rischio noto, non toccato: dopo la prima partita i toast "Trofeo sbloccato" (in alto) e "Missione completata" (in basso) coprono per circa 3 s l'intestazione o il fondo del risultato. Da provare sul telefono con i caratteri di sistema grandi.
+- Prova nuova: `test/e2e/run163-pit-senza-scorrere.js` (8 casi: matrice, senza rete, RIPROVA e partenza anticipata, regole, inglese, animazioni ridotte, griglia, accessibilità; foto in `$SHOTS`, di serie `/tmp/pge/pit`). Nessuna prova esistente cambiata.
+- Edoardo non deve configurare niente.
+- Verified: `node test/build-test.js && node test/e2e/run163-pit-senza-scorrere.js && JOBS=2 bash test/logs/run-some.sh run20 run85-duolingo run113-offline run94-garage-griglia run53-avvio run55-filtri run65-race && node test/unit/lang.test.js && node test/unit/logic.test.js`
+
+## 26/12: Pit Stop, correzioni dopo la revisione (suggerimento, cartellini, telefono girato)
+Revisione del 20/12 (2 revisori su 5 "no"): sui telefoni alti 600-710 px e senza rete a 360x480 il riquadro nero "Tocca ogni ruota 4 volte" copriva metà dei cartellini "1 · SVITA" delle ruote dietro.
+- Suggerimento: in verticale sta al centro della fascia libera tra le due file di ruote (52 % dell'altezza, la fascia va dal 41 al 63 %), in orizzontale al centro come prima. I passi sono legati da spazi fissi (`\u00A0` prima e dopo ogni "·", in italiano e in inglese): la riga va a capo solo dopo i due punti, mai una riga che comincia o finisce con "·". Testo da 11 px sulle macchine strette (sotto 210 px), largo al massimo la macchina meno 8 px. Misurato su 240 misure verticali IT e EN: mai sopra una ruota o un cartellino, almeno 11 px di distanza.
+- Cartellini: dentro la loro ruota (`maxWidth: 100%`); sulle ruote strette (sotto 76 px) testo da 10 px che va a capo intero ("2 ·" / "REMOVE" in inglese), mai tagliato né fuori dalla macchina. La ruota ha il margine interno solo sopra e sotto; la gomma disegnata resta della stessa misura.
+- Telefono girato (640x360, 740x360): prima la pista era alta 76 px (ruote 30x20, risultato più alto della pista e sotto la barra). Adesso, solo quando lo spazio della pista è sotto i 180 px (`PIT_MIN_STAGE`), la pista resta alta 180 px e il gioco scorre: ruote 71x48, risultato dentro la pista, RIPROVA scoperto, ogni riga del risultato si raggiunge scorrendo. In verticale (da 480 px di altezza in su) non scorre mai, come prima. Aprendo "Come si gioca" il gioco torna in cima.
+- La macchina c'è già nel primo fotogramma (prima misura in `useLayoutEffect`). Il foglio "Come si gioca" entra davvero in dissolvenza (prima la classe c'era ma partiva già al suo posto). A partita finita le ruote escono dal Tab e dal lettore dello schermo (`tabIndex -1`, `aria-hidden`) e il fuoco passa a RIPROVA se era su una ruota; tornano normali con RIPROVA.
+- run163: 10 casi (prima 8). Nuovi controlli in (a), (b), (g): suggerimento contro ogni cartellino e ruota (area 0), cartellini dentro la ruota e la macchina, testo intero e >= 10 px, righe senza "·" al bordo. (b) anche senza rete a 320x480 e in inglese; (g) anche 360x620, 360x680, 320x600, 390x700; (i) nuovo: le stesse prove in inglese a tutte le misure e i cartellini di ogni passo sulle ruote strette; (j) nuovo: telefono girato. Contro il commit vecchio 5172764 (costruito in un clone) (b) e (j) falliscono.
+- Edoardo non deve configurare niente. Da provare sul telefono: girarlo di lato nel Pit Stop (in orizzontale per vedere le ruote di sotto bisogna scorrere un po').
+- Verified: `node test/build-test.js && node test/e2e/run163-pit-senza-scorrere.js && JOBS=2 bash test/logs/run-some.sh run20 run85-duolingo run113-offline run94-garage-griglia run53-avvio run55-filtri run65-race && node test/unit/lang.test.js && node test/unit/logic.test.js`
+
+## 26/12: Pit Stop, rifiniture
+- Ruote strette: cartellino su due righe senza "·"; regole con spazi fissi attorno ai "·"; in inglese "wait for GO".
+- Regole aperte: INIZIA spento, intestazione/comandi/pista `inert` (messo a mano: la pagina delle prove usa React 19, l'app 18), il gioco non scorre e poi torna dov'era.
+- Verified: `node test/build-test.js && node test/e2e/run163-pit-senza-scorrere.js && node test/unit/lang.test.js && node test/unit/logic.test.js` (10 casi verdi).
+
+## 26/12: Ghost Lap a tutto schermo (Sprint 2, in parte)
+- 26/12 ca3c8ca: regola inglese del Pit Stop allineata (before GO).
+- Base dello Sprint 2 (`$S2_BASE`): ca3c8ca. Contratto: `/home/claude/pge-workspace/sprint_2_contract_ratified.md` (G1-G34).
+- Fatto (2616d2f): vista `GhostFull` (App.jsx, prima di `GHOST_SESSIONS`) in un portale su `document.body`: 5 corsie di dati veri
+  (velocità, distacco, gas, freno, marcia) con un solo cursore, giro/S1-S3/zoom/spostamento, minimappa trascinabile, bottoni delle
+  curve da 44 px (in verticale da 640 px di altezza), rotazione +90° (`bt-ghost-rotate`), X/Esc/indietro (`useBack`), il cursore torna
+  alla pagina. Misure dalla finestra (niente misure dopo il primo disegno). Marcia e freno a gradini (`BtGhost.stepAt`) anche nella
+  pagina e nei contagiri; canali mancanti senza errori né zeri né frasi false (`BtGhost.has`, `cornerDuel` con `na`). Scheda della
+  Race e piastrella del Garage aprono la loro sessione. Prove: 4 casi nuovi in ghost.test.js, run164 casi (a) (c) (f) (i) (m).
+- Da fare (prossima sessione): run164 casi (b) (d) (e) (g) (h) (j) (k) (l) (n); tutti i testi già esistenti del Ghost Lap con `tl()`
+  e l'inglese (D2.8: pagina, replay, contagiri, numeri per lingua, titolo/sorgente in inglese, etichetta del tasto indietro, ShareChatBtn);
+  oggi l'inglese c'è solo nella vista nuova. Seguito (decisione Q-B): i chip della pagina (sessioni, piloti, curve, replay, indietro 36 px)
+  restano sotto i 44 px.
+- Verified: `node test/build-test.js && node test/e2e/run164-ghost-schermo-intero.js && node test/unit/ghost.test.js && JOBS=2 bash test/logs/run-some.sh run21 run22 run130-contagiri run74-chat-link run69-richieste run70-sistemazioni`
+- 26/12: Ghost Lap tutto in inglese (pagina, duello, replay, quadranti, vista a tutto schermo), numeri secondo la lingua; italiano invariato.
+- 26/12: la sigla pilota GAS (Gasly) non è una parola italiana: la prova inglese (run164 caso j, da scrivere) deve escluderla.
+- 26/12: run164 completa (14 casi). Dalle prove: corsie più alte a 360x540, freno 40 px, minimappa 46 px, metri sempre col punto
+  delle migliaia ("1.201 m", prima "1201 m"), focus di ritorno anche col tasto indietro, scritta nera sul chip acceso, cursore più
+  leggero col telefono lento, chiavi `ghost.*` col trattino basso. Seguito: chip della pagina sotto i 44 px; a 480 px di altezza le
+  tacche di gas e marcia si toccano. Verified: `node test/e2e/run164-ghost-schermo-intero.js` → `14 passati, 0 falliti`.
+- 26/12 sera (correzioni A dopo la revisione): in orizzontale e ruotata ogni corsia ha la sua riga d'intestazione sopra il grafico
+  (prima copriva le frenate di RUS a T1-T3), velocità più alta (grafico 86 px a 740x360, 122 px a 915x412); lettura e titolo su una
+  riga anche ruotata a 320x480; comandi spenti grigi; fasce del freno piene (Audi 3,13:1); asse della pagina "+0,88"; corsie e
+  minimappa con role slider; "MARCIA · 1-8", "Braking zone B1", "THROTTLE". Verified: run164 casi a-k, m, n (il caso l è del job B).
+- 26/12 notte (correzioni B, 98f748a): vista più leggera col telefono lento (cursore e finestra in due depositi, grafici scritti da
+  un effetto con gli stessi elementi di prima: dump identico in 8 stati), focus mai su body ed Esc sempre, doppio tocco sulla X
+  preso da un velo di 350 ms; run164 (c)/(d) confronta ogni vertice e fascia coi dati veri. Verified: run164 14 casi uno per uno;
+  caso (l) a CPU x4 finestra p95 55-79 ms (prima 99-100), cursore 34-50; il margine 65/40 non regge sempre (macchina condivisa).
+- 27/12 (animazioni a molla, designbookmark): motore unico `src/logic/motion.js` (molle come il "Motion" dei disegni, 2·√k con "Rimuovi animazioni", un solo rAF acceso solo se qualcosa si muove) + `useMotion` in App.jsx. Registrazione: 4 barre + parola (Troppo corta, Debole, Discreta, Buona, Forte) da `pwScore` (regola vera: 8 caratteri, lettere e numeri), segnaposto corretto, occhio animato con tasto da 44 px. Rete: `NetPlug` (spina staccata "Senza rete", si infila quando torna, "Di nuovo online", via dopo 2,5 s, pointer-events none).
+  Nessuna pagina "La nostra storia" (era solo una riga di IG_WHY, costante non usata dal 4eb4d4a): Read along non fatto. Nessuna schermata "Cambia password" (solo l'email di Firebase). `lang.test.js` ora conta anche le chiavi col trattino basso.
+  Verified: `node test/unit/motion.test.js` 9/0, `node test/e2e/run167-animazioni-molle.js` 8/0; run162, run20, run53, run113, run163, run31, run61, run136, run142 verdi; run69 e run76 nei casi della password.
+- 27/12 (Enzo e titolo, designbookmark): `StreamReply` e `ReadAlong` in `src/ui/effetti.jsx` sulle molle di motion.js. L'ultima risposta di Enzo arriva una parola alla volta (molle 300 22 / 340 26, 0,07 s, tutta entro circa 2,5 s; fumetto già della misura finale, cresce solo lo sfondo con scale 260 26), i vecchi messaggi e "Rimuovi animazioni" testo normale; TypeText resta nel giro, DuoGuide e calcolo. Titolo dell'articolo letto una volta dalla pillola (520 40 / 210 26, 600 48, 300 30; due tappi e un centro con scaleX), con "Rimuovi animazioni" niente pillola. Verified: run170 4/0 (senza la modifica i casi Enzo e titolo falliscono), run157 15/0, run116, run117, run158, run162, run57, lang, motion verdi; run167 "le barre partono" instabile anche senza la modifica (macchina carica).
+- 27/12: per pubblicare una notizia servono almeno 1000 caratteri (la bozza si salva anche corta); Natale finisce il 25/12 e "Sempre" su una festa a date scade da solo; "Rivedi" nella scheda pilota non torna più in cima (prova run169).
+- 27/12 (design del canvas, ce0a4a8 cd7df79 39d98d4): Elimina account con la pagina che finisce nel cestino e 5 s di "Annulla" prima della vera eliminazione (run168 prova che il server non viene chiamato prima, dopo Annulla, Indietro o app in background); Notizie: swipe a destra nasconde (Annulla, "Mostra le notizie nascoste", id in localStorage `bt-news-hidden`), il salvataggio col pit gun ora è swipe a sinistra; banner dei cookie vero su sito e app: "No grazie" chiede annunci AdMob non personalizzati e carica le miniature YouTube solo al tocco; in Privacy e Cookie "Cambia la scelta sui cookie". Verified: run168 10/0, run31 12/0, run56 3/0, run8 9/0, run10 8/0, run142 5/0.
+- 27/12 sera (sito fermo dal 20/12): Vercel gratis accetta al massimo 12 funzioni in api/; con api/gp-vote.js (19/12) e api/news-translate.js (20/12) erano 13 e 14, e ogni pubblicazione falliva in un minuto (l'ultima riuscita era 1a7435f). gp-vote, news-translate e meteo ora stanno in api/_lib/ e passano da api/servizi.js; vercel.json riscrive gli indirizzi di sempre (/api/gp-vote, /api/news-translate, /api/meteo), quindi app e sito non cambiano. Verified: `node test/unit/servizi.test.js` 5/0 (fallisce con 14 funzioni), gp-vote-api 18/0, news-translate-api 19/0, meteo 7/0; build locale col comando di vercel.json riuscita.
+- 27/12 notte (foto, lingua, Enzo, titolo): ritratti 3D dei piloti fatti da Edoardo in `public/piloti` (`<id>.webp` volto 256 px, `<id>-busto.webp` per la scheda), scontornati; passano tutti da `DriverFace` (App.jsx), che torna al disegno (`DriverDrawing`) se la foto manca: oggi Ocon (nello zip c'era due volte Bortoleto) e i piloti fuori griglia. La foto Haas è assegnata a Bearman (da confermare). Lingua nell'account (`app2.lang`): quella scelta nel Login vince all'accesso e si salva (`Lang.set(l,{pick:true})` + `Lang.adopt`), si cambia da Profilo → Profilo (prima "Profilo pubblico"; nelle prove `MY_PROFILE`). Pensieri di Enzo come la ricerca AI di Google: pillola con la luce che gira, puntini, passo vero, cerchietti delle fonti usate, poi riga piccola che apre i passi; prima frase di Wikipedia/AI evidenziata (`mark` di `StreamReply`). Campo di Enzo `SpringInput` (disegni "Springy input" e "Ghost suggestion": stesse molle, niente sfocatura né pillola verde finale, che coprirebbe la chat) con le domande di `src/logic/enzo-suggest.js` (la prova controlla che Enzo le capisca tutte). Pillola del titolo: il centro largo 1 px veniva arrotondato a schermo 1,25 e lasciava un taglio; ora 100 px.
+  Verified: `node test/e2e/run171-foto-lingua-enzo.js` 6/0 (la prova della pillola fallisce col codice vecchio), run157 15/0, run170, run117, run158, run162, run67, run78, run16, revisione-b, run30, run31, run60, run10, run112, run136, run137 verdi; unità 112 su 113. Rossi già presenti nella versione pubblicata: weekend.test.js (FP2 del Messico) e run50-colori (2 casi, tondo del profilo).
+- 28/12 (rifatto il 30/12: il primo commit, mai pubblicato, è andato perso col contenitore) controllo legale: Termini riscritti in 12 punti e versione 2 (`TERMS_VER`, chi aveva accettato i vecchi li rivede; fake-firebase e helpers.js salvano `{ ts: 1, v: 2 }`), privacy di Sector 4 in `public/privacy.html` (PRIVACY_URL) e `public/elimina-account.html`, `ReportSheet` col motivo e la spiegazione (note fino a 300, regola in docs/firestore.rules da incollare in Firebase), avvisi della moderazione `shared/bt-chat-notices` (Chat.notify/myNotices, 180 giorni) mostrati da `ModNoticeSheet`, recesso dal Premium (Feedback.sendWithdraw, kind "recesso"), caffè su Stripe con submit_type "pay". Pacchetto ancora com.bt.formula1: Google vuole pacchetto E nome nuovi, si cambia quando Edoardo sceglie il nome.
+  Verified: unit chat 22/0, feedback 11/0, payments-api 13/0, compat, lang, servizi; e2e run172-legale 5/0, run33 22/0, run72 9/0, run8 9/0, run32 9/0, run102 3/0.
+- 30/12 (Edoardo): "Classifica B&T" (Delta Points): per gara punti(arrivo) - punti(partenza) con la scala F1, sommati per pilota, coi risultati veri di Jolpica (fantaRounds). Calcoli puri in `src/logic/delta-points.js` (typedef JSDoc al posto di TypeScript: il progetto è JS), grafico a barre divergente in `src/fanta/DeltaPoints.jsx` (filtro per fascia dalla classifica costruttori, "Conta i ritiri", riquadro al passaggio o al tocco, spiegazione apribile). Slot del Fanta Oscar a tempo in `src/config/seasonalModules.js` (`resolveSeasonalSlot`): pre = stagione in corso, Classifica B&T in cima a FANTA; oscar = 14 giorni dalla fine dell'ultima gara (+3 h); delta_return = 14 giorni dopo, Classifica B&T al posto del tasto Oscar; expired = niente. Anche la pagina e la voce di menu del Fanta Oscar seguono lo slot. Forzatura solo in sviluppo: ?slot= o localStorage "bt-slot". I numeri di prova (+55 ... -98) stanno solo in test/unit/delta-points.test.js.
+  Verified: `node test/unit/delta-points.test.js` 6/0; `node test/e2e/run173-classifica-bt.js` 4/0; run153 3/0.
+- 30/12 (checklist dei video su legge, sicurezza e accessibilità): "Scarica i miei dati" in Profilo (GDPR art. 15 e 20: Account.exportData legge users/<email> senza pw/password; file sector4-miei-dati.json con le preferenze bt_* del telefono, senza token; su Android Filesystem+Share, sul web download). Loghi delle scuderie spenti anche nel codice (SHOW_TEAM_LOGOS: false; Codemagic li spegneva solo per il Play Store). Controllati: nessuna chiave segreta nel codice o nella storia di git (solo la chiave web di Firebase, pubblica per natura, e una finta nei test), .env in .gitignore, nessun conto alla rovescia finto né badge di sicurezza, nessuna <img> senza alt in App.jsx. Non fatto apposta: scala tipografica unica (in App.jsx ci sono 39 dimensioni di testo diverse) e glass/ambient light: è un lavoro a parte, da fare con le schermate davanti.
+  Verified: run172-legale 6/0, run67-foto 6/0, run10 8/0, run173 4/0; unit account 48/0, commons 7/0.
+- 30/12 (Edoardo, dopo la pubblicazione): chi aveva accettato i Termini vecchi non rivede la pagina intera ma il biscotto "Termini aggiornati" (CookieBanner con terms: "Leggi" apre i Termini in lettura, anche sopra l'accesso; "Accetta" salva { v: TERMS_VER } con morsi e pillola "Termini accettati"); la pagina intera resta solo al primo avvio. Classifica finale della lega (con Oscar e Classifica B&T dello slot) spostata dalla cima della pagina FANTA alla scheda Leghe, senza le sue pillole (la lega si sceglie con quelle della scheda).
+  Verified: run172-legale 7/0, run33 22/0, run168 10/0, run153 3/0, run173 4/0.
+- 30/12 (Edoardo): Classifica B&T spostata dal Fanta a RACE → Mondiale, terza scelta "B&T" accanto a Piloti e Costruttori, solo a stagione finita (osOver; RaceScreen btRank); DeltaPoints ora ha lo stile suo (classe .dp, colori da C via theme). I risultati (FantaL.results) si caricano anche aprendo RACE a stagione finita. src/config/seasonalModules.js resta solo per il Fanta Oscar: pre, oscar (14 giorni), expired.
+  Verified: unit delta-points 6/0; e2e run173-classifica-bt 3/0, run153 3/0, run15 18/0 (2 saltati come prima).
+- 30/12 (Edoardo): Ghost Lap, zoom della telemetria (grafici velocità e distacco) con due dita sul grafico o coi tasti − e + sopra il riquadro (1×-8×, zk/zc in GhostLap; il tratto visibile è [lo, lo + span], linee tagliate con clipPath, curve e cursore solo dentro il tratto). Non fatto: lo stesso nella diretta della gara.
+  Verified: run174-ghost-zoom 2/0, run164 14/0, run130 3/0, run21 5/0, unit lang 10/0.
+
+- 30/12 16:40: Classifica B&T a schede (DeltaPoints.jsx): la principale resta intera (numero di posizione, nomi più larghi),
+  sotto due schede AltCard (costanza oro, coppie turchese) coi primi 3 e "Vedi tutti" (data-dp-more) che apre la lista
+  intera. Logo B&T centrato nella capsula. Poi scheda rossa "Classifica delle qualifiche" (D.qualifying, dai dati
+  quali di Jolpica: media, pole, Q3, almeno 3). Pit Stop Kings NON fatta: servono i pit di OpenF1 per ogni gara.
+- 30/12 16:55: Classifica B&T parte coi primi 3 e gli ultimi 3 ("…" in mezzo), tasto data-dp-full per vederla intera.
+  Coppie perfette sostituita dalla Classifica sandwich (D.sandwich: punti di chi arriva tra i due compagni, ritiro =
+  dopo l'ultimo classificato; D.partnership resta col suo test). Prove: unit 9/0, run173 3/0. Non pubblicato.
+  In attesa: analisi di fattibilità di Overtake Masters, Last Lap Heroes, Tire Whisperers, Rain Masters, Giant Killers,
+  Underdog (documento di Edoardo del 30/12): nessun codice finché non approva le correzioni.
+- 30/12 17:00: Giant Killers (D.giantKillers: mondiale costruttori ricalcolato dai risultati gara+sprint PRIMA di ogni
+  gara, countback a pari punti, +2 per posizione di differenza max +8, compagni esclusi, 1ª gara saltata) e Underdog
+  (D.underdog: griglia media della scuderia - arrivo; ritiro escluso; pit lane = ultimo in griglia). Unit 11/0, run173 3/0.
+  REGOLE APPROVATE da Edoardo (30/12) per le 4 ancora da fare, servono dati nuovi (calcolo sul server via api/servizi.js,
+  salvato su Firestore dopo ogni gara, niente nuove funzioni Vercel):
+  * Overtake Masters: "posizioni recuperate" (non "sorpassi"), Jolpica laps + pitstops; +2 guadagnata, -1 persa; il via
+    (griglia -> fine 1° giro) CONTA? Edoardo ha detto "fai come hai detto": da riconfermare, proposta = contarlo.
+  * Last Lap Heroes: posizione alla fine del penultimo giro vs posizione al traguardo dai dati giro per giro (non il
+    risultato ufficiale, così le penalità dopo la gara non contano); +5/-2; gara interrotta = 0 (riconoscibile solo con
+    OpenF1 dal 2023).
+  * Rain Masters: gara bagnata se più di metà piloti ha usato INTERMEDIATE/WET per almeno il 25% dei giri (OpenF1 stints,
+    dal 2023); punti 25-18-15-12-10-8-6-4-2-1; nessuna gara bagnata = "non disponibile".
+  * Tire Whisperers: OpenF1 laps+stints+race_control (dal 2023); stint di almeno 8 giri, esclusi giro di uscita e di
+    rientro, SC/VSC/rossa; media primi 3 vs ultimi 3 giri validi; nessuna correzione della benzina inventata (scriverlo in
+    app: il degrado può risultare negativo).
+- 30/12 17:20: Mondiale a stagione finita: niente barra Mondiale/Meteo (RaceScreen seasonDone=osOver), podio piloti con
+  il busto (ChampFigure, foto -busto.webp) senza cerchio, righe piloti con la fascia a sinistra (data-champ-band) nel
+  colore del pilota come le card (shade .8/.55, riflesso bianco, sfumatura nera da sotto e da destra) e il volto (46 px),
+  frecce delle posizioni nascoste a campionato finito (in stagione restano: run62). Prove: run173, run62, run16, run159,
+  run169 verdi. Screenshot a mano: node .skipper/shot-mondiale.js (non committato).
+- 30/12 17:50: le 4 classifiche giro per giro (regole approvate da Edoardo, il via conta). Calcolo in
+  src/logic/race-stats.js (raceStats per gara + overtakeMasters, lastLapHeroes, rainMasters, tireWhisperers); server
+  api/_lib/race-stats.js via api/servizi.js (?fn=race-stats, rewrite /api/race-stats in vercel.json, sempre 12 funzioni):
+  Jolpica risultati+laps+pitstops, OpenF1 (dal 2023) stints+laps+race_control; cache Vercel 30 giorni se completa.
+  Telefono: src/services/race-stats.js (una gara alla volta, complete salvate in localStorage bt-race-stats-<anno>).
+  Scelte: posizioni recuperate contate avversario per avversario (escluse quelle con chi si ferma ai box o si ritira,
+  e i giri del proprio pit e quello dopo); ultimo giro dai dati giro per giro; gomme escluse nelle gare bagnate.
+  Prove: test/unit/race-stats.test.js (Australia e Cina 2025 vere in test/fixtures/race-stats), run173 (4 schede).
+  Nota: da questa macchina Node riceve 403 dal proxy verso Jolpica; il servizio è provato con la rete finta.
+- 30/12 18:10: /api/race-stats dal vivo dava 502: Cloudflare di Jolpica rifiuta (403) lo User-Agent "node" di serie.
+  Ora le chiamate si presentano come "Sector4/1.0"; 403/429 si riprovano (2-4-8 s), pagine di Jolpica ogni 500 ms.
+  Provato in locale contro Jolpica e OpenF1 veri (Cina 2025: 200, completo, 15 s).
+- 30/12 18:25: il telefono riprova le gare che non arrivano (20 s di attesa dopo un errore, fino a 3 giri): Jolpica
+  ogni tanto rifiuta per qualche secondo anche col nostro nome. Dal vivo: 2026 gare 1-3 → 200 complete.
+- 30/12 18:50: dal vivo tutte le 23 gare 2026 di /api/race-stats → 200 complete (attese 5-10-20 s quando Jolpica
+  rifiuta; una gara a freddo 15-55 s), poi dalla cache in 0,13 s. 2026: 1 gara bagnata, 0 interrotte.
+  ATTENZIONE: ogni pubblicazione su tappa-3 svuota la cache di Vercel. Dopo pubblicare: bash tools/warm-race-stats.sh
+  (circa 15 minuti). I telefoni intanto riprovano da soli e tengono le gare già scaricate.
+- 30/12 19:05: Notizie, swipe invertito: a destra si salva (corsia d'oro a sinistra), a sinistra si nasconde (cestino a
+  destra); run56 e run168 aggiornate. "Rivedi" nella scheda pilota → replayLastRace: chiude la scheda e apre il Replay
+  dell'ultima gara (archivio con initRound, Premium; senza Premium la finestra Premium) che parte già da solo
+  (Archivio.jsx autoPlay, solo aperto da Rivedi o dalla notifica; tasti play con aria-pressed). run169, run99 verdi.

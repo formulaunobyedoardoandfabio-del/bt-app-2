@@ -5,6 +5,7 @@
 // Uso: bash rtest/build.sh && node rtest/run17.js [filtro]      (PAGE=real.html per React vero)
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
 require('./helpers');   // 5/12 (Login nuovo): apre "Continua con email" prima di riempire i campi dell'accesso
+const { fillBody } = require('./helpers');
 // Le notizie, le previsioni, i video e il calendario d'esempio della 2.0 ora stanno su Firebase (Task 6): il Firebase
 // finto parte con quei documenti, così le prove li ritrovano.
 const SEED_20 = require('../fixtures/seed-2.0.json');
@@ -391,7 +392,7 @@ const tests = {
     const ages = (await attrs(p, '[data-news-item]', 'data-age')).map(Number);
     await openAdmin(p, 'NEWS');
     await p.fill('#adTitle', 'Ultim\'ora: la notizia più nuova'); await w(p, 100);
-    await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
+    await fillBody(p, 'Testo della notizia.'); await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
     const f1 = await inner(p, '[data-featured]');
     const firstList = await p.evaluate(() => { const e = document.querySelector('[data-news-item]'); return e ? e.getAttribute('data-news-item') : null; });
     await ctx.close();
@@ -405,7 +406,7 @@ const tests = {
     const { ctx, p, errs } = await open(b); await login(p); await openAdmin(p, 'NEWS');
     const publish = async (title, file) => {
       await p.fill('#adTitle', title); await p.setInputFiles('#adImg', __dirname + '/fixtures/' + file); await w(p, 900);
-      await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
+      await fillBody(p, 'Testo della notizia.'); await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 600);
     };
     const shape = sel => p.evaluate(sel => {
       const e = document.querySelector(sel); if (!e) return null;

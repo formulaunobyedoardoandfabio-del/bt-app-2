@@ -12,7 +12,7 @@ const CHAT_MSG = {
   // 13/12 (QA 4): invio in tempo scaduto (senza rete). Firestore tiene la scrittura e la manda quando la rete torna: il
   // messaggio può arrivare lo stesso. Rimandarlo non lo raddoppia (failedSends: stesso messaggio, arrayUnion).
   queued: "Senza rete: il messaggio parte appena torna la connessione. Se non lo vedi, rimandalo.",
-  reported: "Segnalazione inviata: la controlleremo al più presto. Grazie!",
+  reported: "Segnalazione inviata: la controlliamo e ti diciamo com'è finita. Grazie!",
   "report-failed": "Segnalazione non inviata: controlla la connessione e riprova.",
   empty: "Nessun messaggio: scrivi tu il primo!",
   "no-aid": "Non riesco a identificare con certezza chi ha scritto questo messaggio (è vecchio, senza l'ID dell'autore): sospendilo da un suo messaggio più recente.",
@@ -26,6 +26,8 @@ const MAX_TXT = 500;
 // 25/10: il profilo veloce (p: tifo, casco, trofei) va col messaggio solo quando cambia, o dopo una settimana, per
 // stanza: chi lo guarda prende l'ultimo messaggio dell'autore che ce l'ha. Ricordato sul telefono (bt-chat-p-<stanza>).
 const PROFILE_KEY = k => "bt-chat-p-" + k, PROFILE_REFRESH_MS = 7 * 86400000;
+// 28/12: avvisi della moderazione a chi ha scritto e a chi ha segnalato (DSA art. 17), tenuti 180 giorni.
+const NOTICES_KEY = "bt-chat-notices", NOTICE_DAYS = 180;
 const REPORTS_KEY = "bt-chat-reports", BANNED_KEY = "bt-chat-banned", BLOCKED_KEY = "bt-blocked", LEGACY_KEY = "bt-chat", MIGRATED_KEY = "bt-chat-migrated";
 const ROOM_IDS = Object.keys(C.CHAT_DB_KEY);
 const mkErr = code => Object.assign(new Error(CHAT_MSG[code] || code), { code });
@@ -106,11 +108,22 @@ function createChat({ sg = FB.sg, sgStrict = FB.sgStrict, ss = FB.ss, sharedAppe
   }
 
   // ── Moderazione ─────────────────────────────────────────────────────
-  async function report(roomId, msg, me) {
+  async function report(roomId, msg, me, opts = {}) {
     const reps = await read(REPORTS_KEY);
     if (reps.some(r => r.msgId === msg.id && r.byAid === (me.aid || ""))) return;
-    try { await sharedAppend(REPORTS_KEY, C.reportToStore(roomId, msg, me, now())); } catch (e) { throw mkErr("report-failed"); }
+    try { await sharedAppend(REPORTS_KEY, C.reportToStore(roomId, msg, me, now(), opts)); } catch (e) { throw mkErr("report-failed"); }
   }
+  // Avvisi (li scrive l'admin): items = [{ aid, kind: "removed" | "suspended" | "report-removed" | "report-kept", why, txt }].
+  // Quelli più vecchi di NOTICE_DAYS giorni si tolgono. Senza aid non si sa a chi mandarlo: si salta.
+  async function notify(items) {
+    const keep = now() - NOTICE_DAYS * 86400000, old = await read(NOTICES_KEY);
+    if (old.some(n => !n || (n.t || 0) < keep)) await sharedRemoveWhere(NOTICES_KEY, n => !n || (n.t || 0) < keep);
+    for (const n of items || []) {
+      if (!n || !n.aid) continue;
+      await sharedAppend(NOTICES_KEY, { id: C.uid(), aid: String(n.aid), kind: n.kind, why: String(n.why || "").slice(0, 20), txt: String(n.txt || "").slice(0, 120), t: now() });
+    }
+  }
+  const myNotices = async aid => (aid ? (await read(NOTICES_KEY)).filter(n => !!n && n.aid === aid) : []);
   const loadReports = async () => (await read(REPORTS_KEY)).map(C.reportFromStore).sort((a, b) => b.t - a.t);
   const loadBanned = async () => read(BANNED_KEY);
   async function deleteMessage(roomId, msgId) {
@@ -175,7 +188,7 @@ function createChat({ sg = FB.sg, sgStrict = FB.sgStrict, ss = FB.ss, sharedAppe
     await sharedRemoveWhere(REPORTS_KEY, r => !!r && (r.byAid === aid || r.aid === aid || (!r.aid && !!user.name && r.author === user.name)));
   }
 
-  return { loadRoom, send, announce, react, report, loadReports, loadBanned, deleteMessage, suspend, unsuspend, ignoreReport, block, unblock, blocked, unread, markSeen, migrateLegacy, cleanupFor };
+  return { notify, myNotices, loadRoom, send, announce, react, report, loadReports, loadBanned, deleteMessage, suspend, unsuspend, ignoreReport, block, unblock, blocked, unread, markSeen, migrateLegacy, cleanupFor };
 }
 
 // 14/11 (ottimizzazione): ogni quanto rileggere la chat. Senza novità si aspetta una volta e mezza il giro prima (fino a

@@ -82,6 +82,51 @@ const tests = {
     assert(REAL.specs['mc-1929'].brembo.index >= 1);
     const mo = REAL.history['it-1922']; assert(mo.length && mo.every(m => m.text_it && m.url && m.turn), 'momenti di Monza');
   },
+  // 26/12 (Sprint 2, telemetria a tutto schermo): confini dei settori, marcia e freno a gradini, canali mancanti.
+  'confini dei settori: su tutti i 32 giri veri il tempo arriva a S1 e S1+S2 entro 0,05 s'() {
+    const fs = require('fs'), dir = path.join(__dirname, '..', '..', 'public', 'data', 'f1');
+    const live = fs.readdirSync(dir).filter(f => /^ghost-.*\.json$/.test(f)).map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+    const laps = [REAL.baku2026q, REAL.sepang2026q, ...live].flatMap(s => Object.values(s.laps));
+    assert.strictEqual(laps.length, 32, 'giri: ' + laps.length);
+    for (const L of laps) {
+      const [b1, b2] = G.sectorBounds(L), len = G.end(L);
+      assert(b1 > 0 && b1 < b2 && b2 < len, 'ordine: ' + b1 + ' ' + b2);
+      assert(Math.abs(G.at(L, 't', b1) - L.sectors[0]) <= 0.05 && Math.abs(G.at(L, 't', b2) - L.sectors[0] - L.sectors[1]) <= 0.05);
+    }
+    const [r1, r2] = G.sectorBounds(REAL.baku2026q.laps.RUS);
+    assert(Math.abs(r1 - 2035) < 3 && Math.abs(r2 - 4044) < 3, 'Baku RUS: ' + r1 + ' ' + r2);
+    assert.strictEqual(G.sectorBounds({ d: [0, 1], t: [0, 1] }), null);
+  },
+  'marcia e freno a gradini: a ogni campione il suo valore, tra due campioni l\'ultimo vero (mai una 5ª inventata)'() {
+    for (const S of [REAL.baku2026q, REAL.sepang2026q]) for (const L of Object.values(S.laps)) for (const k of ['g', 'brk']) {
+      const vals = new Set(L[k]);
+      for (let i = 0; i < L.d.length; i++) {
+        let j = i; while (j + 1 < L.d.length && L.d[j + 1] === L.d[i]) j++;   // d ripetuto: vale l'ultimo
+        assert.strictEqual(G.stepAt(L, k, L.d[i]), L[k][j]);
+        if (i + 1 < L.d.length) assert(vals.has(G.stepAt(L, k, (L.d[i] + L.d[i + 1]) / 2)));
+      }
+      assert.strictEqual(G.stepAt(L, k, -5), L[k][0]);
+    }
+    const R = REAL.baku2026q.laps.RUS;
+    assert.strictEqual(G.stepAt(R, 'g', 2488), 6);
+    assert.notStrictEqual(Math.round(G.at(R, 'g', 2488)), 6, 'il vecchio modo (interpolare) dava un\'altra marcia');
+  },
+  'canali mancanti: niente eccezioni, risultati null e nessuna frase su freno o gas'() {
+    const S = REAL.baku2026q, full = S.laps.RUS, strip = (L, ks) => { const o = { ...L }; ks.forEach(k => delete o[k]); return o; };
+    const A = strip(full, ['brk', 'g']), B = strip(S.laps.LEC, ['brk', 'g', 'thr']);
+    assert.strictEqual(G.at(A, 'brk', 500), null); assert.strictEqual(G.stepAt(A, 'g', 500), null); assert.strictEqual(G.stepAt(B, 'thr', 500), null);
+    assert.strictEqual(G.brakePoint(A, 0, 1000), null);
+    const du = G.cornerDuel(A, B, S.corners[0]);
+    assert(du.brake.na && du.brake.a == null && du.brake.later == null && du.vBrake.a == null);
+    assert(du.full.na && du.full.b == null && du.full.first == null);
+    assert(typeof du.gained.s === 'number' && du.vMin.a > 0);
+    assert(!G.cornerDuel(full, S.laps.LEC, S.corners[0]).brake.na);
+  },
+  'finestra: indici dei campioni dentro [d0, d1] più uno per parte'() {
+    const L = REAL.baku2026q.laps.RUS, [i0, i1] = G.windowIdx(L, 1000, 1400);
+    assert(L.d[i0] < 1000 && L.d[i0 + 1] >= 1000 && L.d[i1] > 1400 && L.d[i1 - 1] <= 1400);
+    const [j0, j1] = G.windowIdx(L, 0, G.end(L)); assert(j0 === 0 && j1 === L.d.length - 1);
+  },
 };
 
 let pass = 0, fail = 0;

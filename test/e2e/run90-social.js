@@ -2,7 +2,7 @@
 // widget. Link incollato dall'admin nella notizia, striscia "DAI PROFILI UFFICIALI" in Home da public/data/social.json.
 // Prima del tocco niente si carica da Instagram o X (privacy). Instagram e X qui sono finti (routes).
 // Uso: node test/build-test.js && node test/e2e/run90-social.js [filtro]
-const { open, w, text, has, tapText, tapSel, login, openAdmin, assert, run } = require('./helpers');
+const { open, w, text, has, tapText, tapSel, login, openAdmin, assert, run, fillBody } = require('./helpers');
 
 const IG = 'https://www.instagram.com/p/DAbc123xyz/';
 const FEED = { v: 1, updated: '2026-10-07T09:00:00Z', posts: [
@@ -24,7 +24,7 @@ async function publish(p, title, social) {
   await openAdmin(p, 'NEWS');
   await p.fill('#adTitle', title);
   await p.fill('#adSub', 'Il post ufficiale nella notizia');
-  await p.fill('#adText', 'Primo paragrafo.');
+  await fillBody(p, 'Primo paragrafo.');
   await p.fill('#adSocial', social);
   await tapText(p, 'PUBBLICA', { exact: true }); await w(p, 700);
 }

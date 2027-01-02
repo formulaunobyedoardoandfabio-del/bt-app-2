@@ -54,6 +54,16 @@ const pwStrength = pw => {
   if (!strongPw(s)) return 1;
   return (s.length >= 12 || /[^a-z0-9]/i.test(s)) && /[a-z]/.test(s) && /[A-Z]/.test(s) ? 3 : 2;
 };
+// 27/12 (4 barre animate della registrazione): 0..4 dalla stessa regola (strongPw). 0 Troppo corta (meno di 8
+// caratteri), 1 Debole (8 o più ma senza lettere e numeri), 2 Discreta (la regola e basta), 3 Buona (più un extra),
+// 4 Forte (due extra o più tra: maiuscole e minuscole, un simbolo, 12 caratteri o più).
+const pwScore = pw => {
+  const s = String(pw || "");
+  if (s.length < 8) return 0;
+  if (!strongPw(s)) return 1;
+  const extra = [/[a-z]/.test(s) && /[A-Z]/.test(s), /[^a-z0-9]/i.test(s), s.length >= 12].filter(Boolean).length;
+  return Math.min(4, 2 + extra);
+};
 const LAST_KEY = "bt-last-account", LOGOUT_KEY = "bt-logout-pending";
 const PASS_NONE = "bt-f1pass-none", PASS_DROP = "bt-f1pass-drop";   // 25/11 F1 Pass (keepPass più sotto)
 // 14/11 (avvio lento): profilo dell'ultima volta sul telefono (nome, "su di te", Premium di una volta; mai i dati
@@ -296,6 +306,16 @@ function createAccount({
   // questo telefono si toglie. "Esci" ed "Elimina account" lo tolgono sempre; se non c'è rete si riprova all'avvio
   // (PASS_DROP) e intanto l'app non rientra da sola (PASS_NONE).
   const passOk = () => !!(pass && pass.available && pass.available());
+  // 30/12 (GDPR art. 15 e 20): "Scarica i miei dati": il profilo com'è su Firebase (users/<email>), senza password vecchie.
+  async function exportData() {
+    const u = current;
+    if (!u || !u.email) throw mkErr("guest");
+    let doc;
+    try { doc = await dbGet("users", u.email); } catch (e) { throw mkErr("offline"); }
+    const out = { ...(doc || {}) };
+    ["pw", "password", "pass"].forEach(k => { delete out[k]; });
+    return out;
+  }
   // 12/12: rilegge il profilo già caricato (users/<email>): dopo un acquisto con Google Play il Premium lo scrive il server
   // (api/play-verify.js). Senza rete resta quello di prima.
   async function reload() {
@@ -527,7 +547,11 @@ function createAccount({
   // tutto, Stripe compreso, e l'account di Authentication per ultimo); se il server non c'è, l'app fa da sé come prima:
   // pulizie dei Task 8 e 9, resets/<email>, users/<email>, l'account Authentication. Se un passo fallisce prima del
   // profilo, il profilo resta. Alla fine i dati del telefono.
-  async function deleteAccount(pw) {
+  // 27/12 (design "Pagina che finisce nel cestino"): la conferma (password, o Google/GitHub) si fa subito, al tocco su
+  // Elimina, e non cancella niente; l'eliminazione vera parte solo dopo i 5 secondi con Annulla (deleteAccount con
+  // { confirmed: true }, entro 4 minuti dalla conferma dello stesso account: poi Firebase la chiederebbe di nuovo).
+  let delOk = null;   // { em, at } dell'ultima conferma riuscita
+  async function delPrep(pw) {
     const u = current;
     if (!u) throw mkErr("not-found");
     const auth = await needAuth();
@@ -545,7 +569,19 @@ function createAccount({
         try { await fbUser.reauthenticateWithCredential(credential(u.email, pw)); } catch (e) { throw authErr(e); }
       }
     };
+    return { u, auth, fbUser, viaSocial, confirm };
+  }
+  async function confirmDelete(pw) {
+    const { u, confirm } = await delPrep(pw);
+    delOk = null;
     await confirm();
+    delOk = { em: u.email, at: Date.now() };
+  }
+  async function deleteAccount(pw, opts) {
+    const { u, auth, fbUser, viaSocial, confirm } = await delPrep(pw);
+    const fresh = !!(opts && opts.confirmed) && !!delOk && delOk.em === u.email && Date.now() - delOk.at < 4 * 60000;
+    delOk = null;
+    if (!fresh) await confirm();
     let tok = null;
     if (server) { try { tok = fbUser.getIdToken ? await fbUser.getIdToken() : null; } catch (e) { tok = null; } }
     const done = tok ? await server.remove(tok) : null;
@@ -655,8 +691,8 @@ function createAccount({
   }
 
   return {
-    login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount),
-    start, retry, reload, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
+    login: op(login), register: op(register), resetPassword: op(resetPassword), logout: op(logout), deleteAccount: op(deleteAccount), confirmDelete: op(confirmDelete),
+    start, retry, reload, exportData, updateName, updateAbout, keepPass, passAvailable: passOk, idToken, createdAt,
     loginWith: op(loginWith), completeSocial: op(completeSocial), cancelSocial: op(cancelSocial), signInMethod,
     socialAvailable: () => !!(social && social.available && social.available()),
     current: () => current,
@@ -673,4 +709,4 @@ function createAccount({
   };
 }
 
-module.exports = { MIN_AGE, MESSAGES, messageOf, normEmail, createAccount, createDeleteServer, DELETE_API, pwStrength, strongPw };
+module.exports = { MIN_AGE, MESSAGES, messageOf, normEmail, createAccount, createDeleteServer, DELETE_API, pwStrength, pwScore, strongPw };
