@@ -2,7 +2,7 @@
 
 // Indicatori statici: la presenza nel sorgente non prova il funzionamento a runtime.
 function scan(files) {
-  const all=files.map(f=>({path:f.path.replace(/\/g,'/'),content:String(f.content||'')}));
+  const all=files.map(f=>({path:f.path,content:String(f.content||'')}));
   const app=all.filter(f=>/^(src|api|public)\//i.test(f.path));
   const tests=all.filter(f=>/^test\//i.test(f.path));
   const appText=app.map(f=>f.content).join('\n');
