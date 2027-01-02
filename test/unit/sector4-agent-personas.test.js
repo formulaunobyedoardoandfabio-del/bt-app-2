@@ -13,7 +13,10 @@ const personas = buildPersonas(signals);
 assert.strictEqual(personas.length, 100, 'devono esistere 100 personas');
 assert.strictEqual(new Set(personas.map(persona => persona.id)).size, 100, 'gli ID devono essere unici');
 for (const group of ['UI/UX', 'F1', 'Funzionalità', 'Utenti simulati']) {
-  assert.strictEqual(personas.filter(persona => persona.group === group).length, 25, group);
+  const members = personas.filter(persona => persona.group === group);
+  assert.strictEqual(members.length, 25, group);
+  assert.strictEqual(new Set(members.map(persona => persona.profile)).size, 25, group + ': profili distinti');
+  assert(new Set(members.map(persona => persona.score)).size > 1, group + ': punteggi individuali');
 }
 assert(personas.every(persona => persona.profile && persona.scenario && persona.focus && persona.observation));
 assert(personas.every(persona => persona.score >= 0 && persona.score <= 100));
@@ -23,4 +26,4 @@ assert.strictEqual(metricValues('uiux', { ui: { aria: 30, roles: 20, testHooks: 
 assert.strictEqual(summarizePersonas(personas).groups.length, 4);
 assert.strictEqual(summarizePersonas(personas).average >= 0, true);
 assert.deepStrictEqual(summarizePersonas([]), { groups: [], average: 0 });
-console.log('PASS 100 personas, 4 gruppi, ID unici, profili, punteggi, determinismo e riepilogo');
+console.log('PASS 100 personas, 4 gruppi, profili distinti, punteggi individuali, determinismo e riepilogo');
