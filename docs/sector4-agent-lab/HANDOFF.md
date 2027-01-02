@@ -6,6 +6,7 @@
 - I punteggi ora sono individuali e deterministici: medie pesate di segnali statici, non giudizi umani né 100 test autonomi. Il rapporto mostra focus e osservazione per ciascun profilo.
 - Aggiunto `test/unit/sector4-agent-personas.test.js`: verificati localmente sintassi, 100 profili, 25 per gruppo, unicità dei profili, variazione dei punteggi, determinismo e riepilogo. Esito locale: PASS.
 - Integrato il motore nel rapporto e aggiornato il README. Rimossi i vecchi calcoli di punteggio duplicati.
+- Corretto il formato del nuovo modulo dopo il controllo remoto: ora è un normale file JavaScript multilinea, non testo con sequenze `\\n` letterali.
 - Non eseguiti i test completi del repository, il browser, la build Android o workflow GitHub: non disponibili in questo ambiente. Stato generale dell'app: non verificato in questa sessione.
 
 Aggiorna questo file (non l'HANDOFF.md principale) dopo ogni passo: fatto, non fatto, prossimo passo, comando verificato.
