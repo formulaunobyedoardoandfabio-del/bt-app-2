@@ -54,12 +54,12 @@ async function watchAd(p) { await tapSel(p, '[data-premium-chip]'); await w(p, 5
 const screenOff = p => p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
 
 run({
-  async 'barra in basso: swipe a sinistra va alla pagina dopo, a destra a quella prima; il tocco resta'(b) {
+  async 'barra in basso (verso invertito il 2/1/2027, come la pallina): a destra la pagina dopo, a sinistra quella prima; il tocco resta'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await w(p, 300);
     const t0 = await tabNow(p);
-    await swipeBar(p, -220);
+    await swipeBar(p, 95);
     const t1 = await tabNow(p);
-    await swipeBar(p, 220);
+    await swipeBar(p, -95);
     const t2 = await tabNow(p);
     await swipeBar(p, 30, 500);   // corto e lento: niente
     const t3 = await tabNow(p);
@@ -67,8 +67,8 @@ run({
     const t4 = await tabNow(p);
     await ctx.close();
     assert(t0 === 'home', 'si parte dalla Home: ' + t0);
-    assert(t1 === 'garage', 'swipe a sinistra sulla barra: doveva andare al Garage, invece ' + t1);
-    assert(t2 === 'home', 'swipe a destra sulla barra: doveva tornare alla Home, invece ' + t2);
+    assert(t1 === 'garage', 'a destra sulla barra: doveva andare al Garage, invece ' + t1);
+    assert(t2 === 'home', 'a sinistra sulla barra: doveva tornare alla Home, invece ' + t2);
     assert(t3 === 'home', 'uno swipe corto e lento non deve cambiare pagina: ' + t3);
     assert(t4 === 'fanta', 'il tocco su FANTA deve ancora funzionare: ' + t4);
     assert(!errs.length, errs.join(' | '));
@@ -133,7 +133,7 @@ run({
 
   async 'vibrazioni F1: DRS con lo swipe; semaforo, via, pistola e bandiera a scacchi nel Pit Stop'(b) {
     const { ctx, p, errs } = await open(b, { init: FX_SPY }); await login(p); await w(p, 300);
-    await swipeBar(p, -220);
+    await swipeBar(p, 95);
     const swipe = await vibs(p);
     await openGame(p, 'pitstop');
     await tapSel(p, '[data-pit-start]');

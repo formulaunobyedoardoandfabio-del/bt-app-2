@@ -131,6 +131,7 @@ t('Cruciverba: errore solo a parola piena e sbagliata; cancellare, spostarsi e r
   const e = s.errors; s = go({ ...s, cell: w.cells[0], dir: w.dir }, { type: 'back' });
   assert.ok(s.fill[w.cells[0]] === w.answer[0] && s.errors === e, 'parola giusta bloccata');
 });
+const go2 = (p, s, ...es) => es.reduce((a, e) => X.reduce(p, a, e), s);
 t('Cruciverba: cominciando a metà parola il cursore torna alle caselle vuote', () => {
   const w = P.words[0], last = w.cells.length - 1;
   const s = go({ ...X.start(P), cell: w.cells[last], dir: w.dir }, { type: 'letter', l: w.answer[last] });
@@ -143,15 +144,20 @@ t('Cruciverba: la selezione tiene la direzione; il secondo tocco la gira solo a 
   Object.keys(P.letters).forEach(c => ['h', 'v'].forEach(dir => { const s = go({ ...X.start(P), cell: X.wordAt(P, cross, dir).cells.find(k => k !== c), dir }, { type: 'select', cell: c }); assert.ok(X.wordAt(P, s.cell, s.dir)); if (X.wordAt(P, c, dir)) assert.strictEqual(s.dir, dir); }));
   assert.strictEqual(go(X.start(P), { type: 'select', cell: '99,99' }).cell, X.start(P).cell);
 });
-t('Cruciverba: fino in fondo senza errori; tre suggerimenti al massimo; finito non cambia più', () => {
+t('Cruciverba: fino in fondo senza errori; un suggerimento per parola; finito non cambia più', () => {
   let s = X.start(P), n = 0;
   while (s.phase === 'playing' && n++ < 200) s = go(s, { type: 'letter', l: P.letters[s.cell] });
   assert.ok(s.phase === 'done' && s.errors === 0 && n < 120);
   assert.strictEqual(go(s, { type: 'tick', ms: 500 }), s);
   let h = X.start(P); for (let i = 0; i < 6; i++) h = go(h, { type: 'hint' });
   assert.ok(h.hints === 1 && h.helped.join() === '0', 'una volta sola per parola');
-  for (let i = 1; i < 6; i++) h = go(h, { type: 'word', i }, { type: 'hint' });
-  assert.ok(h.hints === 3 && h.errors === 0 && h.helped.join() === '0,1,2' && !Object.keys(h.fill).length, 'tre parole al massimo, mai una lettera scritta');
+  const themes = new Set();
+  for (let wk = 2960; wk < 2980; wk++) X.LEVELS.forEach(l => {
+    const q = X.puzzle(wk, l.id); themes.add(q.title); let a = { ...X.start(q), hints: 3 };   // anche con 3 aiuti già usati prima
+    q.words.forEach((v, i) => { a = go2(q, a, { type: 'word', i }, { type: 'hint' }); assert.ok(X.helped(a, i) && v.hint && v.hint !== v.clue, q.id + ' ' + v.answer + ': senza suggerimento'); });
+    assert.ok(a.hints === 3 + q.words.length && a.errors === 0 && !Object.keys(a.fill).length, 'mai una lettera scritta');
+  });
+  assert.strictEqual(themes.size, 4);
   const w0 = P.words[0], won = w0.cells.reduce((a, c, i) => go({ ...a, cell: c, dir: w0.dir }, { type: 'letter', l: w0.answer[i] }), X.start(P)), on0 = { ...won, cell: w0.cells[0], dir: w0.dir };
   assert.strictEqual(go(on0, { type: 'hint' }), on0, 'parola già trovata: niente da suggerire');
   const old = { ...X.start(P), fill: { [w0.cells[0]]: w0.answer[0] }, given: [w0.cells[0]], hints: 1 }; delete old.helped;   // partita di prima

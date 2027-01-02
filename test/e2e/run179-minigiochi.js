@@ -164,6 +164,18 @@ run({
     assert(k3 > 2 && s2 === s1 && k4 >= k3 - .01 && next, 'due dita: ' + [k3, s2, k4, next].join(' '));
     assert(!errs.length, errs.join(' | '));
   },
+  async '2/1/2027 sera, Cruciverba: ogni parola ha il suo suggerimento, in tutte le difficoltà e nelle quattro settimane'(b) {
+    const { ctx, p, errs } = await start(b, 'cross'), bad = []; let n = 0;
+    const ids = await p.evaluate(() => [...document.querySelectorAll('[data-cw-open]')].map(e => e.getAttribute('data-cw-open')));
+    for (const id of ids) {
+      const P = X.puzzle(...(([a, l]) => [Number(a), l])(id.split(':'))); await tapSel(p, `[data-cw-open="${id}"]`); await w(p, 120);
+      for (let i = 0; i < P.words.length; i++) { await click(p, '[data-cw-hint]'); await w(p, 25); const h = await txt(p, '[data-cw-help]'), c = await txt(p, '[data-cw-clue]'), v = P.words[i]; n++; if (h !== v.hint || !c.includes(v.clue) || h === v.clue) bad.push(id + ' ' + v.answer + ': ' + h); await click(p, '[aria-label="Parola successiva"]'); await w(p, 25); }
+      await tapSel(p, '[aria-label="Indietro"]'); await w(p, 120);
+    }
+    await ctx.close();
+    assert(ids.length === 12 && n > 80 && !bad.length, n + ' parole, senza suggerimento: ' + bad.slice(0, 5).join(' | '));
+    assert(!errs.length, errs.join(' | '));
+  },
   async '2/1/2027 sera, Cruciverba su telefoni bassi: la tastiera non copre la griglia e la casella scelta si vede'(b) {
     const out = [];
     for (const [width, height] of [[360, 640], [320, 568]]) {

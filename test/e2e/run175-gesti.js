@@ -32,6 +32,36 @@ run({
     assert(!errs.length, errs.join(' | '));
   },
 
+  async '2/1/2027 col dito vero: pallina e pagina vanno nel verso del dito, da qualunque punto della barra; due schede, colpo veloce, ripensamento'(b) {
+    const { ctx, p, errs } = await open(b); await login(p); await w(p, 600);
+    const cdp = await ctx.newCDPSession(p), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y, id: 1 })) });
+    const look = () => p.evaluate(() => { const t = [...document.querySelectorAll('[data-nav-tab]')].map(e => e.getBoundingClientRect()), q = document.querySelector('[data-nav-ball]').getBoundingClientRect(); return { ball: Math.round((q.left + q.width / 2 - t[0].left) / t[0].width * 100) / 100 - .5, x: parseFloat(document.querySelector('[data-tab-swipe]').style.getPropertyValue('--drag-x')) || 0 }; });
+    // from: scheda da cui parte il dito; d: spostamento in schede; hold: pausa prima di lasciare (niente colpo veloce)
+    const slide = async (from, d, { hold = 120, step = 20, n = 8 } = {}) => {
+      const c = await centerOf(p, `[data-nav-tab="${from}"]`); await touch('touchStart', [[c.x, c.y]]);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', [[c.x + d * c.w * i / n, c.y + 2]]); if (step) await w(p, step); }
+      if (!hold) { await touch('touchEnd', []); return null; }
+      await w(p, hold); const m = await look(); await touch('touchEnd', []); return m;
+    };
+    // colpo veloce: 38 px in 40 ms, con gli orari del dito decisi qui (il computer delle prove è lento a mandarli)
+    const flick = async (from, dx) => { const c = await centerOf(p, `[data-nav-tab="${from}"]`), at = Date.now() / 1000, t = (type, x, ms) => cdp.send('Input.dispatchTouchEvent', { type, timestamp: at + ms / 1000, touchPoints: x == null ? [] : [{ x, y: c.y, id: 1 }] }); await Promise.all([t('touchStart', c.x, 0), t('touchMove', c.x + dx / 2, 16), t('touchMove', c.x + dx, 32), t('touchEnd', null, 40)]); };
+    const out = {};
+    const m1 = await slide('home', 1); await w(p, 600); out.destra = await active(p);
+    const m2 = await slide('garage', 1); await w(p, 600); out.destra2 = await active(p);
+    const m3 = await slide('fanta', -1); await w(p, 600); out.sinistra = await active(p);
+    const m4 = await slide('race', -.35); await w(p, 600); out.ripensato = await active(p); const back = await look();   // il dito parte lontano dalla pallina
+    await slide('garage', 2); await w(p, 600); out.due = await active(p);
+    await flick('race', -38); await w(p, 600); out.veloce = await active(p);
+    await slide('fanta', -1, { hold: 0 }); await slide('garage', -1, { hold: 0 }); await w(p, 700); out.diFila = await active(p); const end = await look();
+    await slide('home', -1); await w(p, 500); out.bordo = await active(p);
+    await ctx.close();
+    assert(Math.abs(m1.ball - 1) < .1 && m1.x < -350 && Math.abs(m2.ball - 2) < .1 && m2.x < -350, 'a destra: pallina a destra e dentro la pagina di destra: ' + JSON.stringify([m1, m2]));
+    assert(Math.abs(m3.ball - 1) < .1 && m3.x > 350 && Math.abs(m4.ball - .65) < .12 && m4.x > 100 && m4.x < 180, 'a sinistra il contrario: ' + JSON.stringify([m3, m4]));
+    assert(JSON.stringify(out) === JSON.stringify({ destra: 'garage', destra2: 'fanta', sinistra: 'garage', ripensato: 'garage', due: 'race', veloce: 'fanta', diFila: 'home', bordo: 'home' }), JSON.stringify(out));
+    assert(Math.abs(back.ball - 1) < .05 && back.x === 0 && Math.abs(end.ball) < .05 && end.x === 0, 'alla fine tutto a posto: ' + JSON.stringify([back, end]));
+    assert(!errs.length, errs.join(' | '));
+  },
+
   async 'tocco vicino a un bottone (nel vuoto): vale per il bottone; lontano o sopra altro no'(b) {
     const { ctx, p, errs } = await open(b); await login(p); await w(p, 400);
     const r = await p.evaluate(() => {

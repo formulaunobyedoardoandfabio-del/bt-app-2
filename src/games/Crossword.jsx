@@ -70,11 +70,11 @@ function Play({ p, saved, store, onSave, onBack }) {
   const again = () => { const n = X.start(p); ref.current = n; setS(n); setAsk(false); };
   const go = d => send({ type: "word", i: (i + d + p.words.length) % p.words.length });
   return <>
-    <Top title={p.title} onBack={onBack} right={!done && <button type="button" className="lk" data-cw-hint="" disabled={s.hints >= X.HINTS || X.helped(s, i) || s.ok.includes(i)} onClick={() => send({ type: "hint" })}>Suggerimento</button>} />
+    <Top title={p.title} onBack={onBack} right={!done && <button type="button" className="lk" data-cw-hint="" disabled={X.helped(s, i) || s.ok.includes(i)} onClick={() => send({ type: "hint" })}>Suggerimento</button>} />
     <div data-cw-play={s.phase} className="cw" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8, padding: "0 16px 8px", overflowY: "auto" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <div style={{ flex: 1, minWidth: 0, fontSize: 14, color: "var(--muted)" }}>Settimana {week} - {levelName(p.level)}
-          <div style={{ display: "flex", gap: 12, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}><span data-cw-time="" style={{ color: "var(--text)" }}>{X.clock(s.ms)}</span><span data-cw-errors={s.errors}>{many(s.errors, "errore", "errori")}</span><span data-cw-hints={s.hints}>{s.hints}/{X.HINTS} aiuti</span></div>
+          <div style={{ display: "flex", gap: 12, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}><span data-cw-time="" style={{ color: "var(--text)" }}>{X.clock(s.ms)}</span><span data-cw-errors={s.errors}>{many(s.errors, "errore", "errori")}</span><span data-cw-hints={s.hints}>{many(s.hints, "aiuto", "aiuti")}</span></div>
         </div>
         <button type="button" className="pill" data-cw-zoom={zm.moved ? "in" : "out"} onClick={() => (zm.moved ? zm.reset() : setAim({ word: true }))}>{zm.moved ? "Vedi tutto" : "Ingrandisci"}</button>
       </div>
@@ -109,7 +109,7 @@ export default function Crossword({ store, who, onBack }) {
   return <>
     <Top title="Cruciverba" onBack={onBack} />
     <div className="body scrollcol" data-cw-hub="">
-      <p>Ogni lunedì un cruciverba nuovo. Restano aperti gli ultimi quattro. Il suggerimento dà un secondo indizio, mai le lettere: ne hai {X.HINTS} a partita. {whereSaved(who)}</p>
+      <p>Ogni lunedì un cruciverba nuovo. Restano aperti gli ultimi quattro. Ogni parola ha il suo suggerimento: un secondo indizio, mai le lettere. {whereSaved(who)}</p>
       {weeks.map(n => { const l = X.weekLabel(n); return (
         <div key={n} className="card" data-cw-week={l.week} style={{ paddingBottom: 4 }}>
           <div style={{ fontSize: 13, color: "var(--muted)" }}>{l.year}, settimana {l.week}</div>

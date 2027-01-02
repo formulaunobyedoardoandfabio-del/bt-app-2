@@ -4,7 +4,7 @@
 const BANK = require("./crossword-bank");
 
 const LEVELS = [{ id: "facile", name: "Facile", words: 6, max: 0 }, { id: "medio", name: "Medio", words: 8, max: 1 }, { id: "difficile", name: "Difficile", words: 9, max: 2 }];
-const SIZE = 11, HINTS = 3, WEEK = 7 * 864e5;
+const SIZE = 11, WEEK = 7 * 864e5;
 const K = (r, c) => r + "," + c;
 
 // Settimana ISO in ora di Roma non serve al minuto: cambia di lunedì (UTC).
@@ -90,7 +90,8 @@ const solved = (p, s, w) => textOf(s, w) === w.answer;
 // given: lettere regalate dai suggerimenti di prima del 2/1/2027 sera; restano valide nelle partite già cominciate.
 const locked = (p, s, cell) => !!(s.given && s.given.includes(cell)) || p.words.some(w => w.cells.includes(cell) && s.ok.includes(p.words.indexOf(w)));
 
-// Il suggerimento è un secondo indizio sulla parola, mai una lettera: helped = le parole per cui è stato chiesto.
+// Il suggerimento è un secondo indizio, mai una lettera: uno per OGNI parola, in ogni difficoltà e tema, senza limite a
+// partita (Edoardo, 2/1/2027). helped = le parole per cui è stato chiesto.
 const helped = (s, i) => !!s.helped && s.helped.includes(i);
 
 const start = p => ({ phase: "playing", id: p.id, fill: {}, cell: p.words[0].cells[0], dir: p.words[0].dir, ok: [], bad: [], given: [], helped: [], errors: 0, hints: 0, ms: 0 });
@@ -144,7 +145,7 @@ function reduce(p, s, e) {
   }
   if (e.type === "hint") {
     const i = p.words.indexOf(wordAt(p, s.cell, s.dir));
-    return s.hints >= HINTS || s.ok.includes(i) || helped(s, i) ? s : { ...s, helped: [...(s.helped || []), i], hints: s.hints + 1 };
+    return s.ok.includes(i) || helped(s, i) ? s : { ...s, helped: [...(s.helped || []), i], hints: s.hints + 1 };
   }
   return s;
 }
@@ -154,4 +155,4 @@ const wrong = (p, s, cell) => s.bad.includes(cell + ":" + s.fill[cell]);
 const clock = ms => { const t = Math.floor(ms / 1000); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
 const valid = (p, s) => !!s && s.id === p.id && ["playing", "done"].includes(s.phase) && !!p.letters[s.cell] && !!wordAt(p, s.cell, s.dir) && Array.isArray(s.ok) && Array.isArray(s.bad) && Array.isArray(s.given) && !!s.fill;
 
-module.exports = { BANK, LEVELS, SIZE, HINTS, weekNo, weekLabel, themeOf, puzzle, start, reduce, wordAt, solved, locked, wrong, helped, clock, valid };
+module.exports = { BANK, LEVELS, SIZE, weekNo, weekLabel, themeOf, puzzle, start, reduce, wordAt, solved, locked, wrong, helped, clock, valid };
